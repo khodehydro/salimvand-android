@@ -9,7 +9,7 @@ package com.hydro.salimvand.data.remote
 object ApiConfig {
 
     // TODO: آدرس واقعی سرور را اینجا تأیید کن
-    const val BASE_URL = "https://salimvand.ir"
+    const val BASE_URL = "https://api.salimvand.ir"
 
     const val API_PREFIX = "/api/v1"
 

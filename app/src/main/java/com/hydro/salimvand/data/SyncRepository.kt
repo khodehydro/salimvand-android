@@ -76,6 +76,15 @@ class SyncRepository(
         refreshConflicts()
     }
 
+    /** ورود: گرفتن توکن و ثبت دستگاه (بخش‌های ۳ و ۴ نقشهٔ راه) */
+    suspend fun login(username: String, password: String) {
+        api.login(username, password)
+        registerDeviceIfNeeded()
+    }
+
+    /** آیا تاکنون بوت‌استرپ موفق داشته‌ایم؟ */
+    suspend fun hasBootstrapped(): Boolean = syncDao.state(KEY_BOOTSTRAP) != null
+
     suspend fun registerDeviceIfNeeded() {
         if (store.deviceRegistered) return
         try {

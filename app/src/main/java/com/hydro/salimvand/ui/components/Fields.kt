@@ -37,6 +37,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.hydro.salimvand.ui.theme.Dimens
@@ -59,6 +60,8 @@ fun AppTextField(
     keyboardType: KeyboardType = KeyboardType.Text,
     maxLines: Int = 1,
     trailing: (@Composable () -> Unit)? = null,
+    enabled: Boolean = true,
+    visualTransformation: VisualTransformation = VisualTransformation.None,
     shape: Shape = RoundedCornerShape(Dimens.RadiusControl)
 ) {
     val colors = LocalAppColors.current
@@ -84,7 +87,7 @@ fun AppTextField(
         }
         Surface(
             shape = shape,
-            color = colors.surface,
+            color = if (enabled) colors.surface else colors.surface2,
             border = BorderStroke(1.dp, borderColor),
             contentColor = colors.text
         ) {
@@ -121,6 +124,8 @@ fun AppTextField(
                             .onFocusChanged { focused = it.isFocused },
                         textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.text),
                         keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+                        enabled = enabled,
+                        visualTransformation = visualTransformation,
                         singleLine = singleLine,
                         maxLines = if (singleLine) 1 else maxLines,
                         cursorBrush = SolidColor(colors.brand600)

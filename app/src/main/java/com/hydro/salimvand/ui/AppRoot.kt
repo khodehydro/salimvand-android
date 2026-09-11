@@ -21,6 +21,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.hydro.salimvand.state.AppSheetState
+import com.hydro.salimvand.state.AuthState
 import com.hydro.salimvand.state.AppState
 import com.hydro.salimvand.state.AppTab
 import com.hydro.salimvand.ui.components.AppFab
@@ -30,6 +31,7 @@ import com.hydro.salimvand.ui.components.AppToast
 import com.hydro.salimvand.ui.components.BottomNav
 import com.hydro.salimvand.ui.screens.CreateProductScreen
 import com.hydro.salimvand.ui.screens.InvoiceScreen
+import com.hydro.salimvand.ui.screens.LoginScreen
 import com.hydro.salimvand.ui.screens.ProductsScreen
 import com.hydro.salimvand.ui.sheets.CustomerPickerContent
 import com.hydro.salimvand.ui.sheets.ProductPickerContent
@@ -44,6 +46,15 @@ import com.hydro.salimvand.ui.theme.Motion
  */
 @Composable
 fun AppRoot(state: AppState) {
+    when (state.authState) {
+        AuthState.LOGGED_IN -> MainShell(state)
+        AuthState.LOGGED_OUT, AuthState.LOGGING_IN -> LoginScreen(state)
+    }
+}
+
+/** پوستهٔ اصلی برنامه: سه تب + شیت‌ها + پیام‌های لحظه‌ای */
+@Composable
+private fun MainShell(state: AppState) {
     val colors = LocalAppColors.current
 
     val navItems = remember {

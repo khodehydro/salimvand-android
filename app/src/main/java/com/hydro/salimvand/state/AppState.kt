@@ -5,6 +5,13 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.hydro.salimvand.data.CartLine
+import com.hydro.salimvand.data.CategoryIcon
+import com.hydro.salimvand.data.ProductStatus
+import com.hydro.salimvand.data.ServiceLocator
+import com.hydro.salimvand.data.SyncRepository
+import com.hydro.salimvand.data.local.ProductEntity
+import com.hydro.salimvand.data.remote.ApiConfig
+import com.hydro.salimvand.data.remote.ApiException
 import com.hydro.salimvand.data.Category
 import com.hydro.salimvand.data.ConflictDecision
 import com.hydro.salimvand.data.Customer
@@ -27,6 +34,9 @@ import kotlin.random.Random
 
 /** تب‌های اصلی اپلیکیشن — فقط سه بخش پرکاربرد */
 enum class AppTab { PRODUCTS, INVOICE, CREATE }
+
+/** وضعیت ورود کاربر */
+enum class AuthState { LOGGED_OUT, LOGGING_IN, LOGGED_IN }
 
 /** شیت‌های بازشونده */
 sealed class AppSheetState {
@@ -58,9 +68,9 @@ class AppState(private val scope: CoroutineScope) {
     var products by mutableStateOf(DemoData.products)
         private set
 
-    val categories: List<Category> = DemoData.categories
-    val shelves: List<Shelf> = DemoData.shelves
-    val customers: List<Customer> = DemoData.customers
+    val categories = mutableStateListOf<Category>().apply { addAll(DemoData.categories) }
+    val shelves = mutableStateListOf<Shelf>().apply { addAll(DemoData.shelves) }
+    val customers = mutableStateListOf<Customer>().apply { addAll(DemoData.customers) }
 
     /** صف عملیات محلی (SyncQueue) */
     val operations = mutableStateListOf<OperationLog>()
@@ -85,6 +95,24 @@ class AppState(private val scope: CoroutineScope) {
     val conflicts = mutableStateListOf<SyncConflict>()
     var isRefreshing by mutableStateOf(false)
         private set
+
+    // ---------- احراز هویت ----------
+    private val repositoryOrNull: SyncRepository?
+        get() = if (ServiceLocator.isReady()) ServiceLocator.repository() else null
+
+    var authState by mutableStateOf(
+        if (repositoryOrNull?.isLoggedIn() == true) AuthState.LOGGED_IN else AuthState.LOGGED_OUT
+    )
+        private set
+    var authError by mutableStateOf<String?>(null)
+        private set
+
+    init {
+        if (authState == AuthState.LOGGED_IN) {
+            observeLocalData()
+            refreshProducts(silent = true)
+        }
+    }
 
     // ---------- شناسه‌ها ----------
     val deviceId: String = "android-${UUID.randomUUID()}"
@@ -343,15 +371,179 @@ class AppState(private val scope: CoroutineScope) {
         }
     }
 
+    // ---------- ورود و خروج ----------
+    fun login(username: String, password: String) {
+        if (authState == AuthState.LOGGING_IN) return
+        val repository = repositoryOrNull
+        if (repository == null) {
+            showToast("لایهٔ داده آماده نیست.")
+            return
+        }
+        authError = null
+        authState = AuthState.LOGGING_IN
+        scope.launch {
+            try {
+                repository.login(username, password)
+                authState = AuthState.LOGGED_IN
+                observeLocalData()
+                showToast("ورود موفق؛ در حال دریافت اطلاعات از سرور…")
+                refreshProducts(silent = true)
+            } catch (e: Exception) {
+                authState = AuthState.LOGGED_OUT
+                authError = errorMessage(e)
+            }
+        }
+    }
+
+    fun logout() {
+        scope.launch {
+            repositoryOrNull?.logout()
+            authState = AuthState.LOGGED_OUT
+            authError = null
+            operations.clear()
+            conflicts.clear()
+            cart.clear()
+            products = DemoData.products
+            showToast("خروج انجام شد.")
+        }
+    }
+
+    /** مشاهدهٔ جداول محلی (Room) و انعکاس آن‌ها در رابط کاربری */
+    private fun observeLocalData() {
+        val repository = repositoryOrNull ?: return
+        scope.launch {
+            repository.observeProducts().collect { list ->
+                val bootstrapped = repository.hasBootstrapped()
+                if (list.isNotEmpty() || bootstrapped) {
+                    products = list.map { it.toProduct() }
+                }
+            }
+        }
+        scope.launch {
+            repository.observeCategories().collect { list ->
+                if (list.isNotEmpty()) {
+                    categories.clear()
+                    categories.addAll(
+                        list.map {
+                            Category(
+                                id = it.id,
+                                name = it.name,
+                                icon = runCatching { CategoryIcon.valueOf(it.icon) }.getOrDefault(CategoryIcon.ALL)
+                            )
+                        }
+                    )
+                }
+            }
+        }
+        scope.launch {
+            repository.observeShelves().collect { list ->
+                if (list.isNotEmpty()) {
+                    shelves.clear()
+                    shelves.addAll(list.map { Shelf(code = it.code.ifBlank { it.name }) })
+                }
+            }
+        }
+        scope.launch {
+            repository.observeCustomers().collect { list ->
+                if (list.isNotEmpty()) {
+                    customers.clear()
+                    customers.addAll(
+                        list.map { Customer(id = it.id, name = it.name, phone = it.phone, balance = it.balance) }
+                    )
+                }
+            }
+        }
+        scope.launch {
+            repository.observeQueue().collect { list ->
+                operations.clear()
+                operations.addAll(
+                    list.map { entity ->
+                        OperationLog(
+                            operationId = entity.operationId,
+                            type = entity.type,
+                            title = entity.title.ifBlank { SyncRepository.titleForType(entity.type) },
+                            status = statusFrom(entity.status),
+                            createdAt = entity.createdAt
+                        )
+                    }
+                )
+            }
+        }
+        scope.launch {
+            repository.observeOpenConflicts().collect { list ->
+                conflicts.clear()
+                conflicts.addAll(
+                    list.map { entity ->
+                        SyncConflict(
+                            id = entity.id,
+                            operationId = entity.operationId,
+                            type = entity.type.orEmpty(),
+                            code = entity.code.orEmpty(),
+                            title = entity.title,
+                            serverStateJson = entity.serverStateJson,
+                            status = entity.status,
+                            resolution = entity.resolutionJson,
+                            createdAt = entity.createdAt
+                        )
+                    }
+                )
+            }
+        }
+    }
+
+    private fun statusFrom(value: String): SyncStatus = when (value) {
+        ApiConfig.STATUS_DRAFT -> SyncStatus.DRAFT
+        ApiConfig.STATUS_PENDING -> SyncStatus.PENDING
+        ApiConfig.STATUS_SENDING -> SyncStatus.SENDING
+        ApiConfig.STATUS_APPLIED -> SyncStatus.APPLIED
+        ApiConfig.STATUS_CONFLICT -> SyncStatus.CONFLICT
+        ApiConfig.STATUS_FAILED -> SyncStatus.FAILED
+        ApiConfig.STATUS_WAITING_AUTH -> SyncStatus.WAITING_AUTH
+        else -> SyncStatus.NONE
+    }
+
+    private fun errorMessage(e: Exception): String = when (e) {
+        is ApiException -> when (e.statusCode) {
+            401 -> "نام کاربری یا رمز عبور اشتباه است."
+            403 -> "دسترسی به این حساب مجاز نیست."
+            in 500..599 -> "سرور در دسترس نیست؛ کمی بعد دوباره تلاش کنید."
+            else -> e.message.takeIf { !it.isNullOrBlank() } ?: "خطا در برقراری ارتباط با سرور."
+        }
+        else -> "ارتباط با سرور برقرار نشد؛ اتصال اینترنت را بررسی کنید."
+    }
+
     // ---------- به‌روزرسانی ----------
-    /** اجرای Pull تغییرات (در این نسخه شبیه‌سازی شده) */
-    fun refreshProducts() {
+    /**
+     * اجرای Pull تغییرات از سرور (بخش‌های ۶ و ۷ نقشهٔ راه).
+     * کِرسور تنها پس از اعمال موفق تغییرات جلو می‌رود.
+     */
+    fun refreshProducts(silent: Boolean = false) {
         if (isRefreshing) return
+        val repository = repositoryOrNull
+        if (repository == null) {
+            scope.launch {
+                isRefreshing = true
+                delay(650)
+                isRefreshing = false
+                if (!silent) showToast("فهرست به‌روز شد (دادهٔ نمونه).")
+            }
+            return
+        }
         scope.launch {
             isRefreshing = true
-            delay(950)
-            isRefreshing = false
-            showToast("موجودی و قیمت‌ها با سرور به‌روزرسانی شد.")
+            try {
+                repository.registerDeviceIfNeeded()
+                repository.bootstrapIfNeeded()
+                repository.pull()
+                repository.pushPending()
+                repository.pull()
+                repository.refreshConflicts()
+                if (!silent) showToast("موجودی و قیمت‌ها از سرور به‌روزرسانی شد.")
+            } catch (e: Exception) {
+                if (!silent) showToast("به‌روزرسانی ناموفق: ${errorMessage(e)}")
+            } finally {
+                isRefreshing = false
+            }
         }
     }
 
@@ -415,3 +607,25 @@ private fun String.farsi(): String {
     val digits = charArrayOf('۰', '۱', '۲', '۳', '۴', '۵', '۶', '۷', '۸', '۹')
     return map { if (it in '0'..'9') digits[it - '0'] else it }.joinToString("")
 }
+
+private fun ProductEntity.toProduct(): Product = Product(
+    id = id,
+    name = name,
+    code = code,
+    partNumber = partNumber,
+    barcode = barcode,
+    categoryId = categoryId,
+    brand = brand,
+    shelf = shelf,
+    buyPrice = buyPrice,
+    sellPrice = sellPrice,
+    stock = stock,
+    minStock = minStock,
+    unit = unit,
+    status = if (status.equals("hidden", ignoreCase = true) || status.equals("inactive", ignoreCase = true)) {
+        ProductStatus.HIDDEN
+    } else {
+        ProductStatus.ACTIVE
+    },
+    isLocalDraft = isLocalDraft
+)
