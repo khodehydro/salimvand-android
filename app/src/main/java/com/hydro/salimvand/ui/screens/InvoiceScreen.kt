@@ -27,7 +27,7 @@ import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.CreditCard
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Person
-import androidx.compose.material.icons.outlined.ReceiptLong
+import androidx.compose.material.icons.outlined.Receipt
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -122,7 +122,7 @@ fun InvoiceScreen(state: AppState) {
             item {
                 AppCard(modifier = Modifier.fillMaxWidth()) {
                     EmptyState(
-                        icon = Icons.Outlined.ReceiptLong,
+                        icon = Icons.Outlined.Receipt,
                         message = "هنوز کالایی به فاکتور اضافه نشده است.",
                         hint = "روی «افزودن کالا» بزنید و از لیست محصولات انتخاب کنید."
                     )
@@ -262,7 +262,7 @@ fun InvoiceScreen(state: AppState) {
             AppButton(
                 text = if (submitting) "در حال ارسال…" else "ثبت فاکتور",
                 onClick = { state.submitInvoice() },
-                icon = Icons.Outlined.ReceiptLong,
+                icon = Icons.Outlined.Receipt,
                 enabled = state.cart.isNotEmpty() && !submitting,
                 modifier = Modifier.fillMaxWidth(),
                 minHeight = 50.dp
@@ -379,7 +379,7 @@ private fun DraftBanner(draftNumber: String?, officialNumber: String?, status: S
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconTile(
-                icon = Icons.Outlined.ReceiptLong,
+                icon = Icons.Outlined.Receipt,
                 size = 36.dp,
                 iconSize = 18.dp,
                 tint = colors.brand600,
@@ -415,7 +415,7 @@ private fun CartLineRow(
     AppCard(modifier = Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconTile(
-                icon = Icons.Outlined.ReceiptLong,
+                icon = Icons.Outlined.Receipt,
                 size = 40.dp,
                 iconSize = 18.dp
             )

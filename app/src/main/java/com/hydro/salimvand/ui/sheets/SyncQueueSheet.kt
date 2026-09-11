@@ -9,7 +9,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.CloudDone
+import androidx.compose.material.icons.outlined.Done
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.Warning
@@ -82,7 +82,7 @@ fun SyncQueueContent(state: AppState) {
             QueueStat(
                 label = "ثبت‌شده",
                 value = operations.count { it.status == SyncStatus.APPLIED }.num(),
-                icon = Icons.Outlined.CloudDone,
+                icon = Icons.Outlined.Done,
                 tint = colors.ok,
                 background = colors.okSoft,
                 modifier = Modifier.weight(1f)
@@ -113,7 +113,7 @@ fun SyncQueueContent(state: AppState) {
 
         if (operations.isEmpty()) {
             EmptyState(
-                icon = Icons.Outlined.CloudDone,
+                icon = Icons.Outlined.Done,
                 message = "همهٔ تغییرها با سرور همگام است.",
                 hint = "عملیات جدید ابتدا در این صف قرار می‌گیرد و سپس ارسال می‌شود."
             )

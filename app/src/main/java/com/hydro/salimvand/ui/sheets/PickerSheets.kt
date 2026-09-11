@@ -15,7 +15,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.Inventory2
+import androidx.compose.material.icons.outlined.Inbox
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material.icons.outlined.Search
@@ -80,7 +80,7 @@ fun ProductPickerContent(state: AppState) {
             title = "افزودن کالا",
             subtitle = "از موجودی انبار انتخاب کنید",
             onClose = { state.closeSheet() },
-            icon = Icons.Outlined.Inventory2
+            icon = Icons.Outlined.Inbox
         )
 
         Spacer(modifier = Modifier.height(12.dp))

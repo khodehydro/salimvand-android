@@ -16,6 +16,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Remove
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -156,7 +159,7 @@ fun QuantityStepper(
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         SquareIconButton(
-            icon = androidx.compose.material.icons.Icons.Outlined.Remove,
+            icon = Icons.Outlined.Remove,
             onClick = { if (value > min) onValueChange(value - 1) },
             enabled = value > min,
             size = buttonSize,
@@ -170,7 +173,7 @@ fun QuantityStepper(
             modifier = androidx.compose.ui.Modifier.width(34.dp)
         )
         SquareIconButton(
-            icon = androidx.compose.material.icons.Icons.Outlined.Add,
+            icon = Icons.Outlined.Add,
             onClick = { if (value < max) onValueChange(value + 1) },
             enabled = value < max,
             size = buttonSize,

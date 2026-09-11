@@ -9,9 +9,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.AddCircle
-import androidx.compose.material.icons.outlined.Inventory2
-import androidx.compose.material.icons.outlined.ReceiptLong
+import androidx.compose.material.icons.outlined.AddCircleOutline
+import androidx.compose.material.icons.outlined.Inbox
+import androidx.compose.material.icons.outlined.Receipt
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -48,9 +48,9 @@ fun AppRoot(state: AppState) {
 
     val navItems = remember {
         listOf(
-            Triple(AppTab.PRODUCTS, "محصولات", Icons.Outlined.Inventory2),
-            Triple(AppTab.INVOICE, "فاکتور", Icons.Outlined.ReceiptLong),
-            Triple(AppTab.CREATE, "محصول جدید", Icons.Outlined.AddCircle)
+            Triple(AppTab.PRODUCTS, "محصولات", Icons.Outlined.Inbox),
+            Triple(AppTab.INVOICE, "فاکتور", Icons.Outlined.Receipt),
+            Triple(AppTab.CREATE, "محصول جدید", Icons.Outlined.AddCircleOutline)
         )
     }
 

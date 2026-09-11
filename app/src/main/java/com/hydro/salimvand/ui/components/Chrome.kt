@@ -25,9 +25,8 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.DarkMode
-import androidx.compose.material.icons.outlined.LightMode
+import androidx.compose.material.icons.outlined.Brightness4
+import androidx.compose.material.icons.outlined.WbSunny
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -87,7 +86,7 @@ fun AppHeader(
                 )
             }
             HeaderIconButton(
-                icon = if (darkTheme) Icons.Outlined.LightMode else Icons.Outlined.DarkMode,
+                icon = if (darkTheme) Icons.Outlined.WbSunny else Icons.Outlined.Brightness4,
                 onClick = onToggleTheme,
                 contentDescription = "تغییر پوسته"
             )

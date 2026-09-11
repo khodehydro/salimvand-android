@@ -29,8 +29,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.ErrorOutline
-import androidx.compose.material.icons.outlined.Inventory2
-import androidx.compose.material.icons.outlined.QrCodeScanner
+import androidx.compose.material.icons.outlined.Inbox
+import androidx.compose.material.icons.outlined.CameraAlt
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Remove
 import androidx.compose.material.icons.outlined.Search
@@ -184,7 +184,7 @@ fun ProductsScreen(state: AppState) {
                     modifier = Modifier.weight(1f),
                     trailing = {
                         SquareIconButton(
-                            icon = Icons.Outlined.QrCodeScanner,
+                            icon = Icons.Outlined.CameraAlt,
                             onClick = { state.showToast("بارکدخوان در نسخهٔ بعدی فعال می‌شود.") },
                             size = 38.dp,
                             iconSize = 19.dp,
@@ -248,7 +248,7 @@ fun ProductsScreen(state: AppState) {
                 item {
                     AppFilterChip(
                         text = if (shelfFilter == "all") "قفسه" else "قفسهٔ ${shelfFilter.fa()}",
-                        icon = Icons.Outlined.Inventory2,
+                        icon = Icons.Outlined.Inbox,
                         selected = shelfFilter != "all",
                         onClick = {
                             shelfFilterVisible = !shelfFilterVisible
@@ -493,7 +493,7 @@ private fun ProductCard(
                     )
                     InfoPill(
                         text = product.shelf.fa(),
-                        icon = Icons.Outlined.Inventory2,
+                        icon = Icons.Outlined.Inbox,
                         tint = colors.text2,
                         background = colors.surface3
                     )

@@ -17,9 +17,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.material.icons.outlined.Inventory2
-import androidx.compose.material.icons.outlined.QrCodeScanner
+import androidx.compose.material.icons.outlined.Inbox
+import androidx.compose.material.icons.outlined.CameraAlt
 import androidx.compose.material.icons.outlined.Save
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -143,7 +142,7 @@ fun CreateProductScreen(state: AppState) {
                                 onClick = { state.showToast("بارکدخوان در نسخهٔ بعدی فعال می‌شود.") }
                             ) {
                                 Icon(
-                                    imageVector = Icons.Outlined.QrCodeScanner,
+                                    imageVector = Icons.Outlined.CameraAlt,
                                     contentDescription = null,
                                     tint = colors.text3,
                                     modifier = Modifier.size(18.dp)
@@ -263,7 +262,7 @@ fun CreateProductScreen(state: AppState) {
                 Spacer(modifier = Modifier.height(12.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
-                        imageVector = Icons.Outlined.Inventory2,
+                        imageVector = Icons.Outlined.Inbox,
                         contentDescription = null,
                         tint = colors.text3,
                         modifier = Modifier.size(16.dp)
