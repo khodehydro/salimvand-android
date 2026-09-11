@@ -1,5 +1,6 @@
 package com.hydro.salimvand.ui.sheets
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,6 +35,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.hydro.salimvand.data.CategoryIcon
 import com.hydro.salimvand.data.Customer
 import com.hydro.salimvand.data.Product
 import com.hydro.salimvand.state.AppState
@@ -126,6 +128,7 @@ fun ProductPickerContent(state: AppState) {
 private fun PickerProductRow(
     product: Product,
     categoryName: String,
+    icon: CategoryIcon,
     onAdd: () -> Unit
 ) {
     val colors = LocalAppColors.current

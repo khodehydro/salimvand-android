@@ -5,6 +5,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -31,6 +32,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Schedule
@@ -107,6 +109,12 @@ fun SyncBadge(status: SyncStatus, modifier: Modifier = Modifier) {
             foreground = colors.warn
             icon = Icons.Outlined.Lock
             label = "نیاز به ورود"
+        }
+        SyncStatus.DRAFT -> {
+            background = colors.infoSoft
+            foreground = if (colors.isDark) colors.brand300 else colors.brand700
+            icon = Icons.Outlined.Edit
+            label = "پیش‌نویس"
         }
         SyncStatus.NONE -> return
     }
