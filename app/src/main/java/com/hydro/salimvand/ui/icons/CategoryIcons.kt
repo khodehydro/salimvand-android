@@ -5,7 +5,7 @@ import androidx.compose.material.icons.outlined.AllInclusive
 import androidx.compose.material.icons.outlined.BatteryFull
 import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.DirectionsCar
-import androidx.compose.material.icons.outlined.DiscFull
+import androidx.compose.material.icons.outlined.Circle
 import androidx.compose.material.icons.outlined.FilterAlt
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Settings
@@ -18,7 +18,7 @@ import com.hydro.salimvand.data.CategoryIcon
 @Composable
 fun categoryIcon(icon: CategoryIcon): ImageVector = when (icon) {
     CategoryIcon.ALL -> Icons.Outlined.GridView
-    CategoryIcon.BRAKE -> Icons.Outlined.DiscFull
+    CategoryIcon.BRAKE -> Icons.Outlined.Circle
     CategoryIcon.FILTER -> Icons.Outlined.FilterAlt
     CategoryIcon.OIL -> Icons.Outlined.WaterDrop
     CategoryIcon.BATTERY -> Icons.Outlined.BatteryFull
