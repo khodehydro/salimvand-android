@@ -30,6 +30,12 @@ fun Int.fa(): String = toLong().money()
 /** نمایش مبلغ با واحد پول */
 fun Long.price(): String = "${money()} تومان"
 
+/** ساعت به صورت فارسی (مثل ۱۴:۰۵) */
+fun Long.timeFa(): String {
+    val formatter = java.text.SimpleDateFormat("HH:mm", java.util.Locale.US)
+    return formatter.format(java.util.Date(this)).fa()
+}
+
 /** تبدیل ارقام فارسی/عربی به انگلیسی برای جست‌وجو */
 fun String.normalizeDigits(): String = buildString(length) {
     for (char in this@normalizeDigits) {

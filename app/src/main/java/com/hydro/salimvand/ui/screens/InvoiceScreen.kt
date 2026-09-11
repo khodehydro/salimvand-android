@@ -24,6 +24,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.CreditCard
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.ReceiptLong
@@ -273,6 +275,98 @@ fun InvoiceScreen(state: AppState) {
                 color = colors.text3
             )
         }
+
+        // پرداخت فقط بعد از ثبت قطعی فاکتور در سرور مجاز است
+        if (state.officialNumber != null) {
+            item {
+                PaymentCard(state = state)
+            }
+        }
+    }
+}
+
+@Composable
+private fun PaymentCard(state: AppState) {
+    val colors = LocalAppColors.current
+    val paid = state.paymentStatus == SyncStatus.APPLIED
+
+    AppCard(
+        modifier = Modifier.fillMaxWidth(),
+        containerColor = if (paid) colors.okSoft else colors.surface2,
+        borderColor = if (paid) colors.ok.copy(alpha = 0.35f) else colors.border
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconTile(
+                icon = Icons.Outlined.CreditCard,
+                size = 38.dp,
+                iconSize = 18.dp,
+                tint = if (paid) colors.ok else colors.brand600,
+                background = colors.surface
+            )
+            Spacer(modifier = Modifier.width(9.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "پرداخت فاکتور",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = colors.text
+                )
+                Text(
+                    text = "شمارهٔ ${state.officialNumber.orEmpty().fa()} • روش: ${state.paymentMethod.label}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.text3
+                )
+            }
+            if (state.paymentStatus != SyncStatus.NONE) {
+                SyncBadge(status = state.paymentStatus)
+            }
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "مبلغ قابل پرداخت",
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.text2,
+                modifier = Modifier.weight(1f)
+            )
+            Text(
+                text = "${state.lastInvoiceTotal.money()} تومان",
+                style = MaterialTheme.typography.titleMedium,
+                color = colors.text
+            )
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        if (paid) {
+            InfoPill(
+                text = "پرداخت با موفقیت ثبت شد",
+                icon = Icons.Outlined.CheckCircle,
+                tint = colors.ok,
+                background = colors.surface
+            )
+        } else {
+            val sending = state.paymentStatus == SyncStatus.PENDING ||
+                state.paymentStatus == SyncStatus.SENDING
+            AppButton(
+                text = if (sending) "در حال ارسال…" else "ثبت پرداخت",
+                onClick = { state.submitPayment() },
+                icon = Icons.Outlined.CreditCard,
+                enabled = !sending,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = "پرداخت یک عملیات مستقل (invoice.pay) است و فقط بعد از موفقیت invoice.create ارسال می‌شود.",
+            style = MaterialTheme.typography.labelSmall,
+            color = colors.text3
+        )
     }
 }
 

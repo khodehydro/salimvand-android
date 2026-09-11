@@ -2,6 +2,10 @@ package com.hydro.salimvand.ui.screens
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateFloatAsState
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -28,6 +32,7 @@ import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.outlined.QrCodeScanner
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Remove
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.SwapHoriz
@@ -45,6 +50,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -110,6 +116,16 @@ fun ProductsScreen(state: AppState) {
             matchesQuery && matchesCategory && matchesStock && matchesShelf
         }
     }
+
+    val infiniteTransition = rememberInfiniteTransition(label = "refreshSpin")
+    val refreshAngle by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1000, easing = LinearEasing)
+        ),
+        label = "refreshAngle"
+    )
 
     val lowCount = remember(state.products) {
         state.products.count { it.stock > 0 && it.stock <= it.minStock }
@@ -272,6 +288,16 @@ fun ProductsScreen(state: AppState) {
                     text = "برای تغییر موجودی روی + یا − بزنید",
                     style = MaterialTheme.typography.labelSmall,
                     color = colors.text3
+                )
+                Spacer(modifier = Modifier.weight(1f))
+                SquareIconButton(
+                    icon = Icons.Outlined.Refresh,
+                    onClick = { state.refreshProducts() },
+                    contentDescription = "به‌روزرسانی",
+                    size = 30.dp,
+                    tint = colors.text2,
+                    background = colors.surface3,
+                    modifier = Modifier.rotate(if (state.isRefreshing) refreshAngle else 0f)
                 )
             }
         }

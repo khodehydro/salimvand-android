@@ -6,7 +6,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.hydro.salimvand.data.CartLine
 import com.hydro.salimvand.data.Category
+import com.hydro.salimvand.data.ConflictDecision
 import com.hydro.salimvand.data.Customer
+import com.hydro.salimvand.data.SyncConflict
 import com.hydro.salimvand.data.DemoData
 import com.hydro.salimvand.data.OperationLog
 import com.hydro.salimvand.data.PaymentMethod
@@ -72,6 +74,15 @@ class AppState(private val scope: CoroutineScope) {
     var officialNumber by mutableStateOf<String?>(null)
         private set
     var invoiceStatus by mutableStateOf(SyncStatus.NONE)
+        private set
+    var paymentStatus by mutableStateOf(SyncStatus.NONE)
+        private set
+    var lastInvoiceTotal by mutableStateOf(0L)
+        private set
+
+    /** تضادهای همگام‌سازی (بخش ۱۵ نقشهٔ راه) */
+    val conflicts = mutableStateListOf<SyncConflict>()
+    var isRefreshing by mutableStateOf(false)
         private set
 
     // ---------- شناسه‌ها ----------
@@ -245,6 +256,8 @@ class AppState(private val scope: CoroutineScope) {
         draftNumber = temp
         invoiceStatus = SyncStatus.PENDING
         officialNumber = null
+        paymentStatus = SyncStatus.NONE
+        lastInvoiceTotal = cart.sumOf { it.unitPrice * it.quantity }
         val lines = cart.toList()
 
         enqueue("invoice.create", "صدور فاکتور ${lines.size} قلمی") {
@@ -262,6 +275,83 @@ class AppState(private val scope: CoroutineScope) {
             }
         }
         showToast("پیش‌نویس فاکتور ثبت شد؛ شمارهٔ رسمی بعد از تأیید سرور نمایش داده می‌شود.")
+    }
+
+    /**
+     * پرداخت فاکتور: فقط بعد از این‌که invoice.create در سرور با موفقیت ثبت شد
+     * ارسال می‌شود (بخش ۱۱ نقشهٔ راه).
+     */
+    fun submitPayment() {
+        val number = officialNumber
+        if (number == null || invoiceStatus != SyncStatus.APPLIED) {
+            showToast("ابتدا باید فاکتور در سرور ثبت شود.")
+            return
+        }
+        if (paymentStatus == SyncStatus.PENDING || paymentStatus == SyncStatus.SENDING) {
+            showToast("پرداخت در حال ارسال است؛ کمی صبر کنید.")
+            return
+        }
+        val amount = lastInvoiceTotal
+        paymentStatus = SyncStatus.PENDING
+        enqueue("invoice.pay", "پرداخت فاکتور $number") {
+            paymentStatus = SyncStatus.APPLIED
+            showToast("پرداخت ${amount.money()} تومان با روش «${paymentMethod.label}» ثبت شد.")
+            scope.launch {
+                delay(3400)
+                paymentStatus = SyncStatus.NONE
+            }
+        }
+    }
+
+    // ---------- تضادها ----------
+    /** ثبت یک تضاد نمونه برای تست رابط کاربری */
+    fun simulateConflict() {
+        val id = "conf-${System.currentTimeMillis()}"
+        conflicts.add(
+            0,
+            SyncConflict(
+                id = id,
+                operationId = nextOperationId("inventory.adjust"),
+                type = "inventory.adjust",
+                code = "STOCK_MISMATCH",
+                title = "موجودی این کالا در دستگاه دیگر تغییر کرده است",
+                serverStateJson = "{\"stock\": 12, \"updatedAt\": \"${System.currentTimeMillis()}\"}"
+            )
+        )
+        showToast("یک تضاد نمونه ثبت شد.")
+    }
+
+    /**
+     * حل تضاد: تا زمانی که سرور تصمیم را نپذیرد، تضاد به‌صورت محلی resolved نمی‌شود
+     * و با Last-Write-Wins ساده حل نمی‌گردد.
+     */
+    fun resolveConflict(id: String, decision: ConflictDecision) {
+        val index = conflicts.indexOfFirst { it.id == id }
+        if (index < 0) return
+        if (conflicts[index].status != "open") return
+        scope.launch {
+            conflicts[index] = conflicts[index].copy(status = "resolving")
+            delay(850)
+            conflicts[index] = conflicts[index].copy(
+                status = "resolved",
+                resolution = decision.apiValue
+            )
+            showToast("تصمیم «${decision.label}» برای سرور ارسال شد.")
+            delay(2600)
+            conflicts.removeAll { it.id == id }
+        }
+    }
+
+    // ---------- به‌روزرسانی ----------
+    /** اجرای Pull تغییرات (در این نسخه شبیه‌سازی شده) */
+    fun refreshProducts() {
+        if (isRefreshing) return
+        scope.launch {
+            isRefreshing = true
+            delay(950)
+            isRefreshing = false
+            showToast("موجودی و قیمت‌ها با سرور به‌روزرسانی شد.")
+        }
     }
 
     // ---------- صف عملیات (شبیه‌سازی ارسال) ----------

@@ -35,6 +35,7 @@ import com.hydro.salimvand.ui.screens.ProductsScreen
 import com.hydro.salimvand.ui.sheets.CustomerPickerContent
 import com.hydro.salimvand.ui.sheets.ProductPickerContent
 import com.hydro.salimvand.ui.sheets.StockSheetContent
+import com.hydro.salimvand.ui.sheets.SyncQueueContent
 import com.hydro.salimvand.ui.theme.LocalAppColors
 import com.hydro.salimvand.ui.theme.Motion
 

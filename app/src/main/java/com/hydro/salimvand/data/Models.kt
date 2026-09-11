@@ -88,6 +88,29 @@ data class OperationLog(
     val createdAt: Long = System.currentTimeMillis()
 )
 
+/** تضاد همگام‌سازی — مطابق بخش ۱۵ نقشهٔ راه */
+data class SyncConflict(
+    val id: String,
+    val operationId: String,
+    val type: String,
+    val code: String,
+    val title: String,
+    val serverStateJson: String? = null,
+    val status: String = "open", // open | resolving | resolved
+    val resolution: String? = null,
+    val createdAt: Long = System.currentTimeMillis()
+) {
+    val isOpen: Boolean get() = status != "resolved"
+}
+
+/** تصمیم‌های مجاز برای حل تضاد */
+enum class ConflictDecision(val label: String, val apiValue: String) {
+    RETRY("تکرار تلاش", "retry"),
+    REJECT("رد عملیات", "reject"),
+    ACCEPT_SERVER("پذیرش وضعیت سرور", "accept_server_state"),
+    NEW_DRAFT("ساخت پیش‌نویس جدید", "create_new_draft")
+}
+
 /** فرم ایجاد محصول */
 data class ProductDraft(
     val name: String = "",
