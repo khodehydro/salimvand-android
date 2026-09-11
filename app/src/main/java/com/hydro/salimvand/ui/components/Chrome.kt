@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -267,7 +268,7 @@ fun BrandSummaryCard(
         Box(
             modifier = Modifier
                 .align(Alignment.BottomStart)
-                .padding(start = (-48).dp, bottom = (-72).dp)
+                .offset(x = (-48).dp, y = (-72).dp)
                 .size(190.dp)
                 .clip(RoundedCornerShape(99.dp))
                 .background(Color.White.copy(alpha = 0.035f))
