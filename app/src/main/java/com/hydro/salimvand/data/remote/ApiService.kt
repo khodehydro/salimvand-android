@@ -6,6 +6,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
+import kotlinx.serialization.serializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import okhttp3.MediaType.Companion.toMediaType
@@ -78,7 +79,7 @@ class ApiService(private val store: SecureStore) {
         if (!response.isSuccessful) throw ApiException(response.code, raw)
         if (T::class == Unit::class) return Unit as T
         val element = if (raw.isBlank()) JsonObject(emptyMap()) else json.parseToJsonElement(raw)
-        return json.decodeFromJsonElement(dataNode(element))
+        return json.decodeFromJsonElement(json.serializersModule.serializer<T>(), dataNode(element))
     }
 
     private suspend inline fun <reified T> get(path: String, query: Map<String, String> = emptyMap()): T {
@@ -156,7 +157,10 @@ class ApiService(private val store: SecureStore) {
         ).use { it.body?.string().orEmpty() }
         val node = dataNode(json.parseToJsonElement(raw))
         val list = if (node is JsonObject && node["operations"] != null) node["operations"]!! else node
-        return json.decodeFromJsonElement(list)
+        return json.decodeFromJsonElement(
+            json.serializersModule.serializer<List<OperationStatusDto>>(),
+            list
+        )
     }
 
     suspend fun conflicts(status: String = "open"): List<ConflictDto> {
@@ -164,7 +168,10 @@ class ApiService(private val store: SecureStore) {
             .use { it.body?.string().orEmpty() }
         val node = dataNode(json.parseToJsonElement(raw))
         val list = if (node is JsonObject && node["conflicts"] != null) node["conflicts"]!! else node
-        return json.decodeFromJsonElement(list)
+        return json.decodeFromJsonElement(
+            json.serializersModule.serializer<List<ConflictDto>>(),
+            list
+        )
     }
 
     suspend fun resolveConflict(conflictId: String, decision: String, reason: String?) {
