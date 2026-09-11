@@ -1,0 +1,45 @@
+package com.hydro.salimvand.util
+
+private const val SEPARATOR = '٬'
+private val PERSIAN_DIGITS = charArrayOf('۰', '۱', '۲', '۳', '۴', '۵', '۶', '۷', '۸', '۹')
+
+/** تبدیل ارقام انگلیسی به فارسی */
+fun String.fa(): String = buildString(length) {
+    for (char in this@fa) {
+        append(if (char in '0'..'9') PERSIAN_DIGITS[char - '0'] else char)
+    }
+}
+
+/** عدد با جداکنندهٔ هزارگان و ارقام فارسی */
+fun Long.money(): String {
+    val negative = this < 0
+    val digits = kotlin.math.abs(this).toString()
+    val grouped = buildString {
+        digits.forEachIndexed { index, char ->
+            if (index > 0 && (digits.length - index) % 3 == 0) append(SEPARATOR)
+            append(char)
+        }
+    }
+    return (if (negative) "−" else "") + grouped.fa()
+}
+
+fun Int.num(): String = toLong().money()
+fun Long.num(): String = money()
+fun Int.fa(): String = toLong().money()
+
+/** نمایش مبلغ با واحد پول */
+fun Long.price(): String = "${money()} تومان"
+
+/** تبدیل ارقام فارسی/عربی به انگلیسی برای جست‌وجو */
+fun String.normalizeDigits(): String = buildString(length) {
+    for (char in this@normalizeDigits) {
+        append(
+            when (char) {
+                in '۰'..'۹' -> (char - '۰' + '0'.code).toChar()
+                in '٠'..'٩' -> (char - '٠' + '0'.code).toChar()
+                else -> char
+            }
+        )
+    }
+}
+

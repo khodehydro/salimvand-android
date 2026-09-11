@@ -1,0 +1,571 @@
+package com.hydro.salimvand.ui.screens
+
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateFloatAsState
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.weight
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.Inventory2
+import androidx.compose.material.icons.outlined.QrCodeScanner
+import androidx.compose.material.icons.outlined.Remove
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.SwapHoriz
+import androidx.compose.material.icons.outlined.TrendingDown
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.hydro.salimvand.data.Category
+import com.hydro.salimvand.data.Product
+import com.hydro.salimvand.data.StockFilter
+import com.hydro.salimvand.data.StockMode
+import com.hydro.salimvand.state.AppSheetState
+import com.hydro.salimvand.state.AppState
+import com.hydro.salimvand.ui.components.AppCard
+import com.hydro.salimvand.ui.components.AppFilterChip
+import com.hydro.salimvand.ui.components.bouncyClick
+import com.hydro.salimvand.ui.components.AppTextField
+import com.hydro.salimvand.ui.components.BrandSummaryCard
+import com.hydro.salimvand.ui.components.EmptyState
+import com.hydro.salimvand.ui.components.IconTile
+import com.hydro.salimvand.ui.components.InfoPill
+import com.hydro.salimvand.ui.components.ScreenHeading
+import com.hydro.salimvand.ui.components.StockLevel
+import com.hydro.salimvand.ui.components.StockProgress
+import com.hydro.salimvand.ui.components.SquareIconButton
+import com.hydro.salimvand.ui.components.SyncBadge
+import com.hydro.salimvand.ui.icons.categoryIcon
+import com.hydro.salimvand.ui.theme.Dimens
+import com.hydro.salimvand.ui.theme.LocalAppColors
+import com.hydro.salimvand.ui.theme.Motion
+import com.hydro.salimvand.util.fa
+import com.hydro.salimvand.util.money
+import com.hydro.salimvand.util.normalizeDigits
+import com.hydro.salimvand.util.num
+
+/** تب ۱: محصولات و موجودی */
+@Composable
+fun ProductsScreen(state: AppState) {
+    var query by rememberSaveable { mutableStateOf("") }
+    var categoryId by rememberSaveable { mutableStateOf("all") }
+    var stockFilter by rememberSaveable { mutableStateOf(StockFilter.ALL) }
+    var shelfFilter by rememberSaveable { mutableStateOf("all") }
+    var shelfFilterVisible by rememberSaveable { mutableStateOf(false) }
+
+    val colors = LocalAppColors.current
+
+    val filtered = remember(state.products, query, categoryId, stockFilter, shelfFilter) {
+        val q = query.normalizeDigits().trim()
+        state.products.filter { product ->
+            val matchesQuery = q.isEmpty() ||
+                product.name.contains(q, ignoreCase = true) ||
+                product.code.contains(q, ignoreCase = true) ||
+                product.partNumber.contains(q, ignoreCase = true) ||
+                product.barcode.contains(q, ignoreCase = true) ||
+                product.brand.contains(q, ignoreCase = true) ||
+                product.shelf.contains(q, ignoreCase = true)
+            val matchesCategory = categoryId == "all" || product.categoryId == categoryId
+            val matchesStock = when (stockFilter) {
+                StockFilter.ALL -> true
+                StockFilter.LOW -> product.stock > 0 && product.stock <= product.minStock
+                StockFilter.OUT -> product.stock <= 0
+            }
+            val matchesShelf = shelfFilter == "all" || product.shelf == shelfFilter
+            matchesQuery && matchesCategory && matchesStock && matchesShelf
+        }
+    }
+
+    val lowCount = remember(state.products) {
+        state.products.count { it.stock > 0 && it.stock <= it.minStock }
+    }
+    val outCount = remember(state.products) { state.products.count { it.stock <= 0 } }
+    val stockValue = remember(state.products) {
+        state.products.sumOf { it.sellPrice * it.stock.toLong() }
+    }
+
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(colors.background),
+        contentPadding = PaddingValues(
+            start = Dimens.ScreenPadding,
+            end = Dimens.ScreenPadding,
+            top = 16.dp,
+            bottom = Dimens.BottomSafeSpace
+        ),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        item {
+            ScreenHeading(
+                eyebrow = "انبار و کاتالوگ",
+                title = "محصولات",
+                subtitle = "جست‌وجو، فیلتر و تغییر موجودی"
+            )
+        }
+
+        item {
+            BrandSummaryCard(
+                label = "ارزش موجودی انبار",
+                value = stockValue.money(),
+                unit = "تومان",
+                meta = "آخرین همگام‌سازی: همین لحظه",
+                stats = listOf(
+                    state.products.size.num() to "کالا",
+                    lowCount.num() to "کم‌موجود",
+                    outCount.num() to "ناموجود"
+                ),
+                modifier = Modifier.padding(top = 14.dp)
+            )
+        }
+
+        item {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 14.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                AppTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    placeholder = "جست‌وجو با نام، کد، بارکد یا شماره قطعه…",
+                    leadingIcon = Icons.Outlined.Search,
+                    modifier = Modifier.weight(1f),
+                    trailing = {
+                        SquareIconButton(
+                            icon = Icons.Outlined.QrCodeScanner,
+                            onClick = { state.showToast("بارکدخوان در نسخهٔ بعدی فعال می‌شود.") },
+                            size = 38.dp,
+                            iconSize = 19.dp,
+                            tint = colors.softFg,
+                            background = colors.surface3
+                        )
+                    }
+                )
+            }
+        }
+
+        item {
+            LazyRow(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                contentPadding = PaddingValues(vertical = 4.dp)
+            ) {
+                items(state.categories) { category ->
+                    CategoryPill(
+                        category = category,
+                        selected = categoryId == category.id,
+                        onClick = { categoryId = category.id }
+                    )
+                }
+            }
+        }
+
+        item {
+            LazyRow(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                contentPadding = PaddingValues(vertical = 4.dp)
+            ) {
+                item {
+                    AppFilterChip(
+                        text = "همه",
+                        selected = stockFilter == StockFilter.ALL,
+                        onClick = { stockFilter = StockFilter.ALL }
+                    )
+                }
+                item {
+                    AppFilterChip(
+                        text = "کمبود موجودی",
+                        icon = Icons.Outlined.TrendingDown,
+                        selected = stockFilter == StockFilter.LOW,
+                        onClick = { stockFilter = StockFilter.LOW }
+                    )
+                }
+                item {
+                    AppFilterChip(
+                        text = "ناموجود",
+                        icon = Icons.Outlined.ErrorOutline,
+                        selected = stockFilter == StockFilter.OUT,
+                        onClick = { stockFilter = StockFilter.OUT }
+                    )
+                }
+                item {
+                    AppFilterChip(
+                        text = if (shelfFilter == "all") "قفسه" else "قفسهٔ ${shelfFilter.fa()}",
+                        icon = Icons.Outlined.Inventory2,
+                        selected = shelfFilter != "all",
+                        onClick = {
+                            shelfFilterVisible = !shelfFilterVisible
+                            if (!shelfFilterVisible) shelfFilter = "all"
+                        }
+                    )
+                }
+            }
+        }
+
+        if (shelfFilterVisible) {
+            item {
+                ShelfFilterGrid(
+                    shelves = state.shelves.map { it.code },
+                    selected = shelfFilter,
+                    onSelect = { shelfFilter = it },
+                    onClear = { shelfFilter = "all" }
+                )
+            }
+        }
+
+        item {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 12.dp, bottom = 2.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "${filtered.size.num()} کالا",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = colors.text
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "برای تغییر موجودی روی + یا − بزنید",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.text3
+                )
+            }
+        }
+
+        if (filtered.isEmpty()) {
+            item {
+                EmptyState(
+                    icon = Icons.Outlined.Search,
+                    message = "کالایی با این فیلترها پیدا نشد.",
+                    hint = "فیلترها را تغییر دهید یا عبارت جست‌وجو را پاک کنید."
+                )
+            }
+        } else {
+            items(filtered, key = { it.id }) { product ->
+                ProductCard(
+                    product = product,
+                    category = state.categoryById(product.categoryId),
+                    onReceive = {
+                        state.openSheet(
+                            AppSheetState.Stock(product.id, StockMode.RECEIVE)
+                        )
+                    },
+                    onAdjust = {
+                        state.openSheet(
+                            AppSheetState.Stock(product.id, StockMode.ADJUST)
+                        )
+                    },
+                    onTransfer = {
+                        state.openSheet(
+                            AppSheetState.Stock(product.id, StockMode.TRANSFER)
+                        )
+                    }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CategoryPill(
+    category: Category,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    val colors = LocalAppColors.current
+    val border by animateColorAsState(
+        targetValue = if (selected) colors.brand300 else colors.border,
+        animationSpec = Motion.Color,
+        label = "categoryBorder"
+    )
+    val foreground by animateColorAsState(
+        targetValue = if (selected) colors.chipActiveFg else colors.text2,
+        animationSpec = Motion.Color,
+        label = "categoryForeground"
+    )
+    val scale by animateFloatAsState(
+        targetValue = if (selected) 1.05f else 1f,
+        animationSpec = Motion.bouncy(),
+        label = "categoryScale"
+    )
+    Surface(
+        modifier = Modifier
+            .widthIn(min = 74.dp)
+            .scale(scale)
+            .bouncyClick(scale = 0.94f, onClick = onClick),
+        shape = RoundedCornerShape(13.dp),
+        color = colors.surface,
+        contentColor = foreground,
+        border = BorderStroke(1.dp, border)
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            IconTile(
+                icon = categoryIcon(category.icon),
+                size = 27.dp,
+                iconSize = 15.dp,
+                tint = foreground,
+                background = colors.tileBg
+            )
+            Spacer(modifier = Modifier.height(3.dp))
+            Text(
+                text = category.name,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
+private fun ShelfFilterGrid(
+    shelves: List<String>,
+    selected: String,
+    onSelect: (String) -> Unit,
+    onClear: () -> Unit
+) {
+    val colors = LocalAppColors.current
+    AppCard(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(10.dp)) {
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = "انتخاب قفسه",
+                style = MaterialTheme.typography.labelMedium,
+                color = colors.text2,
+                modifier = Modifier.weight(1f)
+            )
+            AppFilterChip(text = "همهٔ قفسه‌ها", selected = selected == "all", onClick = onClear)
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            shelves.chunked(4).forEach { row ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    row.forEach { shelf ->
+                        Box(modifier = Modifier.weight(1f)) {
+                            AppFilterChip(
+                                text = shelf.fa(),
+                                selected = selected == shelf,
+                                onClick = { onSelect(if (selected == shelf) "all" else shelf) },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProductCard(
+    product: Product,
+    category: Category?,
+    onReceive: () -> Unit,
+    onAdjust: () -> Unit,
+    onTransfer: () -> Unit
+) {
+    val colors = LocalAppColors.current
+    val level = when {
+        product.stock <= 0 -> StockLevel.DANGER
+        product.stock <= product.minStock -> StockLevel.WARN
+        else -> StockLevel.OK
+    }
+    val stockColor = when (level) {
+        StockLevel.OK -> colors.text
+        StockLevel.WARN -> colors.warn
+        StockLevel.DANGER -> colors.danger
+    }
+    val fraction = if (product.minStock <= 0) {
+        1f
+    } else {
+        (product.stock.toFloat() / (product.minStock * 3f)).coerceIn(0f, 1f)
+    }
+
+    AppCard(modifier = Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            ProductThumb(product = product, category = category)
+            Spacer(modifier = Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = product.name,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = colors.text,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    if (product.isLocalDraft) {
+                        Spacer(modifier = Modifier.width(4.dp))
+                        InfoPill(text = "جدید", tint = colors.brand700, background = colors.infoSoft)
+                    }
+                    if (product.syncStatus != com.hydro.salimvand.data.SyncStatus.NONE) {
+                        Spacer(modifier = Modifier.width(4.dp))
+                        SyncBadge(status = product.syncStatus)
+                    }
+                }
+                Text(
+                    text = "کد ${product.code.fa()} • ${product.brand} • ${product.partNumber}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.text3,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(modifier = Modifier.height(5.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    InfoPill(
+                        text = category?.name.orEmpty().ifEmpty { "بدون دسته" },
+                        icon = categoryIcon(category?.icon ?: com.hydro.salimvand.data.CategoryIcon.ALL)
+                    )
+                    InfoPill(
+                        text = product.shelf.fa(),
+                        icon = Icons.Outlined.Inventory2,
+                        tint = colors.text2,
+                        background = colors.surface3
+                    )
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = product.sellPrice.money(),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = colors.text
+                    )
+                    Spacer(modifier = Modifier.width(3.dp))
+                    Text(
+                        text = "تومان",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.text3
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "خرید ${product.buyPrice.money()}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.text3
+                    )
+                }
+                Spacer(modifier = Modifier.height(7.dp))
+                StockProgress(fraction = fraction, level = level)
+                Spacer(modifier = Modifier.height(3.dp))
+                Text(
+                    text = "موجودی ${product.stock.num()} ${product.unit} • حداقل ${product.minStock.num()}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (level == StockLevel.OK) colors.text3 else stockColor
+                )
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = product.stock.num(),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = stockColor
+                )
+                Text(
+                    text = product.unit,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.text3
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    SquareIconButton(
+                        icon = Icons.Outlined.Add,
+                        onClick = onReceive,
+                        contentDescription = "افزایش موجودی",
+                        size = 32.dp
+                    )
+                    SquareIconButton(
+                        icon = Icons.Outlined.Remove,
+                        onClick = onAdjust,
+                        contentDescription = "کاهش موجودی",
+                        size = 32.dp
+                    )
+                }
+                SquareIconButton(
+                    icon = Icons.Outlined.SwapHoriz,
+                    onClick = onTransfer,
+                    contentDescription = "انتقال به قفسهٔ دیگر",
+                    size = 32.dp,
+                    tint = colors.text2,
+                    background = colors.surface3
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProductThumb(product: Product, category: Category?) {
+    val colors = LocalAppColors.current
+    val accent = if (colors.isDark) colors.surface3 else colors.brand50
+    Box(
+        modifier = Modifier
+            .size(56.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .border(1.dp, colors.border, RoundedCornerShape(14.dp))
+            .background(colors.surface2),
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .background(Brush.radialGradient(0f to accent, 0.65f to Color.Transparent))
+        )
+        Icon(
+            imageVector = categoryIcon(category?.icon ?: com.hydro.salimvand.data.CategoryIcon.ALL),
+            contentDescription = null,
+            tint = colors.brand500,
+            modifier = Modifier.size(24.dp)
+        )
+    }
+}

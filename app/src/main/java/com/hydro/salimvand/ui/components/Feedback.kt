@@ -1,0 +1,338 @@
+package com.hydro.salimvand.ui.components
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.weight
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.Sync
+import androidx.compose.material.icons.outlined.Warning
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.dp
+import com.hydro.salimvand.data.SyncStatus
+import com.hydro.salimvand.ui.theme.Dimens
+import com.hydro.salimvand.ui.theme.LocalAppColors
+import com.hydro.salimvand.ui.theme.Motion
+import kotlinx.coroutines.delay
+
+/** نشان وضعیت یک عملیات — معادل SyncStatusBadge در نقشهٔ راه */
+@Composable
+fun SyncBadge(status: SyncStatus, modifier: Modifier = Modifier) {
+    if (status == SyncStatus.NONE) return
+
+    val colors = LocalAppColors.current
+    val background: Color
+    val foreground: Color
+    val icon: ImageVector
+    val label: String
+
+    when (status) {
+        SyncStatus.PENDING -> {
+            background = colors.infoSoft
+            foreground = if (colors.isDark) colors.brand300 else colors.brand700
+            icon = Icons.Outlined.Schedule
+            label = "در انتظار ارسال"
+        }
+        SyncStatus.SENDING -> {
+            background = colors.infoSoft
+            foreground = if (colors.isDark) colors.brand300 else colors.brand700
+            icon = Icons.Outlined.Sync
+            label = "در حال ارسال"
+        }
+        SyncStatus.APPLIED -> {
+            background = colors.okSoft
+            foreground = colors.ok
+            icon = Icons.Outlined.CheckCircle
+            label = "ثبت شد"
+        }
+        SyncStatus.CONFLICT -> {
+            background = colors.warnSoft
+            foreground = colors.warn
+            icon = Icons.Outlined.Warning
+            label = "تضاد"
+        }
+        SyncStatus.FAILED -> {
+            background = colors.dangerSoft
+            foreground = colors.danger
+            icon = Icons.Outlined.ErrorOutline
+            label = "خطا"
+        }
+        SyncStatus.WAITING_AUTH -> {
+            background = colors.warnSoft
+            foreground = colors.warn
+            icon = Icons.Outlined.Lock
+            label = "نیاز به ورود"
+        }
+        SyncStatus.NONE -> return
+    }
+
+    val infiniteTransition = rememberInfiniteTransition(label = "syncRotation")
+    val rotation by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(durationMillis = 1400, easing = LinearEasing)),
+        label = "rotation"
+    )
+
+    Surface(
+        shape = RoundedCornerShape(99.dp),
+        color = background,
+        contentColor = foreground,
+        modifier = modifier
+    ) {
+        Row(
+            modifier = Modifier
+                .heightIn(min = 22.dp)
+                .padding(horizontal = 8.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(4.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                modifier = Modifier
+                    .size(12.dp)
+                    .then(if (status == SyncStatus.SENDING) Modifier.rotate(rotation) else Modifier)
+            )
+            Text(text = label, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+        }
+    }
+}
+
+/**
+ * شیت پایین — معادل .overlay / .sheet در پنل وب.
+ * با حرکت فنری از پایین بالا می‌آید و با دکمهٔ بازگشت هم بسته می‌شود.
+ */
+@Composable
+fun AppSheet(
+    visible: Boolean,
+    onDismissRequest: () -> Unit,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    BackHandler(enabled = visible) { onDismissRequest() }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        AnimatedVisibility(
+            visible = visible,
+            enter = fadeIn(Motion.Fade),
+            exit = fadeOut(Motion.Fade)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color(0x8A04121F))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) { onDismissRequest() }
+            )
+        }
+
+        AnimatedVisibility(
+            visible = visible,
+            modifier = Modifier.align(Alignment.BottomCenter),
+            enter = slideInVertically(Motion.Sheet) { it } + fadeIn(Motion.Fade),
+            exit = slideOutVertically(Motion.Sheet) { it } + fadeOut(Motion.Fade)
+        ) {
+            val colors = LocalAppColors.current
+            Surface(
+                shape = RoundedCornerShape(
+                    topStart = Dimens.RadiusSheet,
+                    topEnd = Dimens.RadiusSheet
+                ),
+                color = colors.surface,
+                contentColor = colors.text,
+                shadowElevation = 24.dp,
+                tonalElevation = 0.dp
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 620.dp)
+                        .padding(top = 7.dp, bottom = 18.dp, start = 16.dp, end = 16.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(width = 38.dp, height = 4.dp)
+                            .align(Alignment.CenterHorizontally)
+                            .clip(RoundedCornerShape(99.dp))
+                            .background(colors.border2)
+                    )
+                    Spacer(modifier = Modifier.size(12.dp))
+                    Column(
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .verticalScroll(rememberScrollState()),
+                        content = content
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** هدر شیت — معادل .sheet-header */
+@Composable
+fun SheetHeader(
+    title: String,
+    subtitle: String? = null,
+    onClose: () -> Unit,
+    icon: ImageVector? = null
+) {
+    val colors = LocalAppColors.current
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (icon != null) {
+            IconTile(icon = icon, size = 39.dp, iconSize = 19.dp)
+            Spacer(modifier = Modifier.width(9.dp))
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(text = title, style = MaterialTheme.typography.titleLarge, color = colors.text)
+            if (subtitle != null) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.text3,
+                    maxLines = 2
+                )
+            }
+        }
+        IconButton(onClick = onClose) {
+            Icon(
+                imageVector = Icons.Outlined.Close,
+                contentDescription = "بستن",
+                tint = colors.text2,
+                modifier = Modifier.size(22.dp)
+            )
+        }
+    }
+}
+
+/** پیام لحظه‌ای — معادل .toast */
+@Composable
+fun AppToast(
+    message: String?,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = LocalAppColors.current
+    AnimatedVisibility(
+        visible = message != null,
+        modifier = modifier
+            .padding(horizontal = 16.dp)
+            .padding(bottom = 84.dp),
+        enter = slideInVertically(Motion.Sheet) { 40 } + fadeIn(Motion.Fade),
+        exit = slideOutVertically(Motion.Sheet) { 40 } + fadeOut(Motion.Fade)
+    ) {
+        Surface(
+            shape = RoundedCornerShape(Dimens.RadiusPill),
+            color = colors.brand900,
+            contentColor = Color.White,
+            shadowElevation = 18.dp,
+            tonalElevation = 0.dp
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 13.dp, vertical = 11.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.CheckCircle,
+                    contentDescription = null,
+                    tint = Color(0xFF8CE5B8),
+                    modifier = Modifier.size(17.dp)
+                )
+                Text(
+                    text = message.orEmpty(),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = Color.White,
+                    modifier = Modifier.weight(1f)
+                )
+                Icon(
+                    imageVector = Icons.Outlined.Close,
+                    contentDescription = "بستن",
+                    tint = Color.White.copy(alpha = 0.75f),
+                    modifier = Modifier
+                        .size(16.dp)
+                        .bouncyClick(scale = 0.9f, onClick = onDismiss)
+                )
+            }
+        }
+    }
+
+    LaunchedEffect(message) {
+        if (message != null) {
+            delay(3300)
+            onDismiss()
+        }
+    }
+}
+
+/** ورود/خروج نرم برای محتوای صفحه‌ها */
+@Composable
+fun PageEnter(content: @Composable () -> Unit) {
+    var visible by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { visible = true }
+    val offset by animateFloatAsState(
+        targetValue = if (visible) 0f else 14f,
+        animationSpec = Motion.Float,
+        label = "pageEnter"
+    )
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(top = offset.dp)
+    ) {
+        content()
+    }
+}

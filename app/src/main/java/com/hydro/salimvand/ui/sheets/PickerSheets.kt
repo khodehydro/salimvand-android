@@ -1,0 +1,291 @@
+package com.hydro.salimvand.ui.sheets
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.weight
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Inventory2
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.PersonAdd
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.hydro.salimvand.data.Customer
+import com.hydro.salimvand.data.Product
+import com.hydro.salimvand.state.AppState
+import com.hydro.salimvand.ui.components.AppButton
+import com.hydro.salimvand.ui.components.AppButtonVariant
+import com.hydro.salimvand.ui.components.AppCard
+import com.hydro.salimvand.ui.components.AppTextField
+import com.hydro.salimvand.ui.components.EmptyState
+import com.hydro.salimvand.ui.components.IconTile
+import com.hydro.salimvand.ui.components.InfoPill
+import com.hydro.salimvand.ui.components.SheetHeader
+import com.hydro.salimvand.ui.components.SquareIconButton
+import com.hydro.salimvand.ui.icons.categoryIcon
+import com.hydro.salimvand.ui.theme.Dimens
+import com.hydro.salimvand.ui.theme.LocalAppColors
+import com.hydro.salimvand.util.fa
+import com.hydro.salimvand.util.money
+import com.hydro.salimvand.util.normalizeDigits
+import com.hydro.salimvand.util.num
+
+/** انتخاب کالا برای فاکتور */
+@Composable
+fun ProductPickerContent(state: AppState) {
+    val colors = LocalAppColors.current
+    var query by remember { mutableStateOf("") }
+
+    val results = remember(state.products, query) {
+        val q = query.normalizeDigits().trim()
+        if (q.isEmpty()) {
+            state.products
+        } else {
+            state.products.filter {
+                it.name.contains(q, ignoreCase = true) ||
+                    it.code.contains(q, ignoreCase = true) ||
+                    it.partNumber.contains(q, ignoreCase = true) ||
+                    it.barcode.contains(q, ignoreCase = true) ||
+                    it.brand.contains(q, ignoreCase = true)
+            }
+        }
+    }
+
+    Column {
+        SheetHeader(
+            title = "افزودن کالا",
+            subtitle = "از موجودی انبار انتخاب کنید",
+            onClose = { state.closeSheet() },
+            icon = Icons.Outlined.Inventory2
+        )
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        AppTextField(
+            value = query,
+            onValueChange = { query = it },
+            placeholder = "جست‌وجوی محصول…",
+            leadingIcon = Icons.Outlined.Search
+        )
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        if (results.isEmpty()) {
+            EmptyState(
+                icon = Icons.Outlined.Search,
+                message = "محصولی پیدا نشد.",
+                hint = "نام، کد یا بارکد را بررسی کنید."
+            )
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                results.forEach { product ->
+                    PickerProductRow(
+                        product = product,
+                        categoryName = state.categoryById(product.categoryId)?.name.orEmpty(),
+                        onAdd = {
+                            if (product.stock <= 0) {
+                                state.showToast("موجودی «${product.name}» صفر است.")
+                            } else {
+                                state.addToCart(product)
+                                state.showToast("«${product.name}» به فاکتور اضافه شد.")
+                                state.closeSheet()
+                            }
+                        }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PickerProductRow(
+    product: Product,
+    categoryName: String,
+    onAdd: () -> Unit
+) {
+    val colors = LocalAppColors.current
+    val outOfStock = product.stock <= 0
+    AppCard(
+        modifier = Modifier.fillMaxWidth(),
+        contentPadding = PaddingValues(10.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconTile(
+                icon = categoryIcon(icon),
+                size = 42.dp,
+                iconSize = 19.dp
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = product.name,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = colors.text,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = "$categoryName • ${product.sellPrice.money()} تومان",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.text3,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                InfoPill(
+                    text = if (outOfStock) "ناموجود" else "موجودی ${product.stock.num()} ${product.unit}",
+                    tint = if (outOfStock) colors.danger else colors.text2,
+                    background = if (outOfStock) colors.dangerSoft else colors.surface3
+                )
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            SquareIconButton(
+                icon = Icons.Outlined.Add,
+                onClick = onAdd,
+                enabled = !outOfStock,
+                contentDescription = "افزودن",
+                size = 36.dp
+            )
+        }
+    }
+}
+
+/** انتخاب یا ثبت سریع مشتری */
+@Composable
+fun CustomerPickerContent(state: AppState) {
+    val colors = LocalAppColors.current
+    var newName by remember { mutableStateOf("") }
+    var newPhone by remember { mutableStateOf("") }
+
+    Column {
+        SheetHeader(
+            title = "انتخاب مشتری",
+            subtitle = "مشتری موجود را انتخاب کنید یا جدید ثبت کنید",
+            onClose = { state.closeSheet() },
+            icon = Icons.Outlined.Person
+        )
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        state.customers.forEach { customer ->
+            AppCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 8.dp),
+                contentPadding = PaddingValues(10.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(androidx.compose.foundation.shape.RoundedCornerShape(10.dp))
+                            .background(colors.brand800),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = customer.name.take(1),
+                            style = MaterialTheme.typography.titleSmall,
+                            color = Color.White
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = customer.name,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = colors.text,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = if (customer.phone.isEmpty()) "بدون شماره" else customer.phone.fa(),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.text3
+                        )
+                    }
+                    if (customer.balance > 0L) {
+                        InfoPill(
+                            text = "بدهکار ${customer.balance.money()}",
+                            tint = colors.warn,
+                            background = colors.warnSoft
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                    }
+                    AppButton(
+                        text = "انتخاب",
+                        onClick = { state.selectCustomer(customer) },
+                        variant = AppButtonVariant.Soft
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(6.dp))
+
+        Text(
+            text = "ثبت مشتری جدید",
+            style = MaterialTheme.typography.titleSmall,
+            color = colors.text
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        AppTextField(
+            value = newName,
+            onValueChange = { newName = it },
+            label = "نام مشتری",
+            placeholder = "مثال: حسن رضایی"
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        AppTextField(
+            value = newPhone,
+            onValueChange = { newPhone = it },
+            label = "شماره تماس",
+            placeholder = "۰۹۱۲…",
+            keyboardType = KeyboardType.Phone
+        )
+        Spacer(modifier = Modifier.height(12.dp))
+        AppButton(
+            text = "ثبت و انتخاب",
+            onClick = {
+                if (newName.trim().length < 3) {
+                    state.showToast("نام مشتری را کامل کنید.")
+                    return@AppButton
+                }
+                state.selectCustomer(
+                    Customer(
+                        id = "c-new-${System.currentTimeMillis()}",
+                        name = newName.trim(),
+                        phone = newPhone.trim()
+                    )
+                )
+            },
+            icon = Icons.Outlined.PersonAdd,
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
+}

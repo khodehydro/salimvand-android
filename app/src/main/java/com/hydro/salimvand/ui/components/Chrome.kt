@@ -1,0 +1,343 @@
+package com.hydro.salimvand.ui.components
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.weight
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.DarkMode
+import androidx.compose.material.icons.outlined.LightMode
+import androidx.compose.material.icons.outlined.Sync
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import com.hydro.salimvand.ui.theme.Brand
+import com.hydro.salimvand.ui.theme.Dimens
+import com.hydro.salimvand.ui.theme.LocalAppColors
+import com.hydro.salimvand.ui.theme.Motion
+
+/** هدر اپلیکیشن — معادل .app-header در پنل وب */
+@Composable
+fun AppHeader(
+    title: String,
+    subtitle: String,
+    darkTheme: Boolean,
+    onToggleTheme: () -> Unit,
+    pendingCount: Int,
+    onPendingClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = LocalAppColors.current
+    Column(modifier = modifier.fillMaxWidth().background(colors.surface)) {
+        Row(
+            modifier = Modifier
+                .statusBarsPadding()
+                .fillMaxWidth()
+                .heightIn(min = Dimens.HeaderHeight)
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            AppLogo()
+            Spacer(modifier = Modifier.width(9.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = colors.text,
+                    maxLines = 1
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.text3,
+                    maxLines = 1
+                )
+            }
+            HeaderIconButton(
+                icon = if (darkTheme) Icons.Outlined.LightMode else Icons.Outlined.DarkMode,
+                onClick = onToggleTheme,
+                contentDescription = "تغییر پوسته"
+            )
+            HeaderIconButton(
+                icon = Icons.Outlined.Sync,
+                onClick = onPendingClick,
+                contentDescription = "وضعیت همگام‌سازی",
+                badgeCount = pendingCount
+            )
+        }
+        AppDivider()
+    }
+}
+
+/** لوگو — معادل .logo در پنل وب */
+@Composable
+fun AppLogo(modifier: Modifier = Modifier, size: androidx.compose.ui.unit.Dp = 39.dp) {
+    val colors = LocalAppColors.current
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(RoundedCornerShape(13.dp))
+            .background(
+                Brush.linearGradient(
+                    listOf(colors.brand900, colors.brand800)
+                )
+            ),
+        contentAlignment = Alignment.CenterStart
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxHeight()
+                .fillMaxWidth(0.36f)
+                .background(colors.brand500.copy(alpha = 0.72f))
+        )
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Text(
+                text = "س",
+                style = MaterialTheme.typography.titleLarge,
+                color = Color.White
+            )
+        }
+    }
+}
+
+/** نوار ناوبری پایین — معادل .bottom-nav (برای سه تب) */
+@Composable
+fun <T : Enum<T>> BottomNav(
+    items: List<Triple<T, String, ImageVector>>,
+    selected: T,
+    onSelect: (T) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = LocalAppColors.current
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(colors.surface)
+            .navigationBarsPadding()
+    ) {
+        AppDivider()
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(Dimens.NavHeight)
+                .padding(horizontal = 8.dp, vertical = 7.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            items.forEach { (item, label, icon) ->
+                val isSelected = item == selected
+                val background by animateColorAsState(
+                    targetValue = if (isSelected) colors.navActiveBg else Color.Transparent,
+                    animationSpec = Motion.Color,
+                    label = "navBackground"
+                )
+                val foreground by animateColorAsState(
+                    targetValue = if (isSelected) colors.navActiveFg else colors.text3,
+                    animationSpec = Motion.Color,
+                    label = "navForeground"
+                )
+                val iconScale by animateFloatAsState(
+                    targetValue = if (isSelected) 1.08f else 1f,
+                    animationSpec = Motion.bouncy(),
+                    label = "navIconScale"
+                )
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(Dimens.RadiusNavItem))
+                        .background(background)
+                        .bouncyClick(scale = 0.95f, onClick = { onSelect(item) })
+                        .padding(vertical = 3.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = label,
+                        tint = foreground,
+                        modifier = Modifier
+                            .size(20.dp)
+                            .scale(iconScale)
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = foreground,
+                        maxLines = 1,
+                        textAlign = TextAlign.Center
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** دکمهٔ شناور — معادل .fab */
+@Composable
+fun AppFab(
+    visible: Boolean,
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = LocalAppColors.current
+    AnimatedVisibility(
+        visible = visible,
+        modifier = modifier,
+        enter = scaleIn(Motion.bouncy()) + fadeIn(Motion.Fade),
+        exit = scaleOut(Motion.gooey()) + fadeOut(Motion.Fade)
+    ) {
+        Surface(
+            modifier = Modifier
+                .size(56.dp)
+                .bouncyClick(scale = 0.92f, onClick = onClick),
+            shape = RoundedCornerShape(18.dp),
+            color = colors.primary,
+            contentColor = colors.primaryFg,
+            shadowElevation = 12.dp,
+            tonalElevation = 0.dp
+        ) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = contentDescription,
+                    modifier = Modifier.size(25.dp)
+                )
+            }
+        }
+    }
+}
+
+/** کارت خلاصهٔ برندی — معادل .summary-card */
+@Composable
+fun BrandSummaryCard(
+    label: String,
+    value: String,
+    unit: String,
+    meta: String,
+    modifier: Modifier = Modifier,
+    stats: List<Pair<String, String>> = emptyList()
+) {
+    val colors = LocalAppColors.current
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(
+                Brush.linearGradient(
+                    listOf(colors.brand900, colors.brand800)
+                )
+            )
+    ) {
+        // حلقه‌های تزئینی گوشه (مانند ::after در CSS)
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .padding(start = (-48).dp, bottom = (-72).dp)
+                .size(190.dp)
+                .clip(RoundedCornerShape(99.dp))
+                .background(Color.White.copy(alpha = 0.035f))
+        )
+        Column(modifier = Modifier.padding(start = 17.dp, end = 17.dp, top = 18.dp, bottom = 15.dp)) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = Color.White.copy(alpha = 0.68f)
+            )
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text(
+                    text = value,
+                    style = MaterialTheme.typography.displaySmall,
+                    color = Color.White
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = unit,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White.copy(alpha = 0.63f)
+                )
+            }
+            Text(
+                text = meta,
+                style = MaterialTheme.typography.labelSmall,
+                color = Color.White.copy(alpha = 0.67f)
+            )
+            if (stats.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(13.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(1.dp)
+                        .background(Color.White.copy(alpha = 0.12f))
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                Row(modifier = Modifier.fillMaxWidth()) {
+                    stats.forEachIndexed { index, (statValue, statLabel) ->
+                        if (index > 0) {
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Box(
+                                modifier = Modifier
+                                    .width(1.dp)
+                                    .height(30.dp)
+                                    .background(Color.White.copy(alpha = 0.13f))
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = statValue,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = Color.White
+                            )
+                            Text(
+                                text = statLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White.copy(alpha = 0.57f)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** تزئینات برند برای پس‌زمینه */
+val BrandGradientColors: List<Color>
+    @Composable
+    get() = listOf(LocalAppColors.current.brand900, LocalAppColors.current.brand800)
