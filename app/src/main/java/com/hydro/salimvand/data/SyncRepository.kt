@@ -1,0 +1,522 @@
+package com.hydro.salimvand.data
+
+import android.content.Context
+import android.util.Log
+import androidx.room.withTransaction
+import com.hydro.salimvand.data.local.AppDatabase
+import com.hydro.salimvand.data.local.CategoryEntity
+import com.hydro.salimvand.data.local.CustomerEntity
+import com.hydro.salimvand.data.local.DraftInvoiceEntity
+import com.hydro.salimvand.data.local.ProductEntity
+import com.hydro.salimvand.data.local.ShelfEntity
+import com.hydro.salimvand.data.local.SyncConflictEntity
+import com.hydro.salimvand.data.local.SyncQueueEntity
+import com.hydro.salimvand.data.local.SyncStateEntity
+import com.hydro.salimvand.data.remote.ApiConfig
+import com.hydro.salimvand.data.remote.ApiException
+import com.hydro.salimvand.data.remote.ApiService
+import com.hydro.salimvand.data.remote.CategoryDto
+import com.hydro.salimvand.data.remote.ChangeDto
+import com.hydro.salimvand.data.remote.CustomerDto
+import com.hydro.salimvand.data.remote.InventoryDto
+import com.hydro.salimvand.data.remote.OperationRequest
+import com.hydro.salimvand.data.remote.ProductDto
+import com.hydro.salimvand.data.remote.asIntOrNull
+import com.hydro.salimvand.data.remote.asLongOrNull
+import com.hydro.salimvand.sync.SyncScheduler
+import kotlinx.coroutines.flow.Flow
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
+import java.util.UUID
+
+/**
+ * مغز همگام‌سازی آفلاین-اول.
+ *
+ * اصول رعایت‌شده از نقشهٔ راه:
+ *  - هیچ عملیاتی Last-Write-Wins نیست؛ همه به‌صورت Command با operationId ثابت ثبت می‌شوند.
+ *  - موجودی محلی فقط Cache است و مقدار معتبر را سرور تعیین می‌کند.
+ *  - Cursor تنها پس از اعمال موفق تغییرات جلو می‌رود.
+ *  - تضادها هرگز خودکار حل نمی‌شوند؛ تا تأیید سرور، محلاً resolved نمی‌شوند.
+ *  - تلاش مجدد با Backoff؛ برای خطای اعتبارسنجی تلاش بی‌انتها انجام نمی‌شود.
+ */
+class SyncRepository(
+    private val context: Context,
+    private val db: AppDatabase,
+    private val api: ApiService,
+    private val store: SecureStore
+) {
+
+    private val syncDao get() = db.syncDao()
+    private val catalogDao get() = db.catalogDao()
+    private val json get() = api.json
+
+    // ------------------------------------------------------------------ مشاهده (برای UI)
+
+    fun observeQueue(): Flow<List<SyncQueueEntity>> = syncDao.observeQueue()
+    fun observePendingCount(): Flow<Int> = syncDao.observePendingCount()
+    fun observeOpenConflicts(): Flow<List<SyncConflictEntity>> = syncDao.observeOpenConflicts()
+    fun observeProducts() = catalogDao.observeProducts()
+    fun observeCategories() = catalogDao.observeCategories()
+    fun observeShelves() = catalogDao.observeShelves()
+    fun observeCustomers() = catalogDao.observeCustomers()
+    fun observeDrafts() = catalogDao.observeDrafts()
+
+    fun isLoggedIn(): Boolean = store.isLoggedIn()
+
+    // ------------------------------------------------------------------ چرخهٔ کامل
+
+    suspend fun syncOnce() {
+        if (!store.isLoggedIn()) return
+        registerDeviceIfNeeded()
+        recoverStuckOperations()
+        bootstrapIfNeeded()
+        pull()
+        pushPending()
+        pull()
+        refreshConflicts()
+    }
+
+    suspend fun registerDeviceIfNeeded() {
+        if (store.deviceRegistered) return
+        try {
+            api.registerDevice("Android")
+            store.deviceRegistered = true
+        } catch (e: Exception) {
+            Log.w(TAG, "ثبت دستگاه انجام نشد", e)
+        }
+    }
+
+    // ------------------------------------------------------------------ بوت‌استرپ و Pull
+
+    suspend fun bootstrapIfNeeded(force: Boolean = false) {
+        if (!force && syncDao.state(KEY_BOOTSTRAP) != null) return
+        val data = api.bootstrap()
+        db.withTransaction {
+            applyProducts(data.products, data.inventory)
+            applyCategories(data.categories)
+            applyShelves(data.locations)
+            applyCustomers(data.customers)
+            syncDao.upsertState(SyncStateEntity(KEY_CURSOR, data.cursor))
+            syncDao.upsertState(SyncStateEntity(KEY_BOOTSTRAP, System.currentTimeMillis().toString()))
+        }
+    }
+
+    suspend fun pull(maxPages: Int = 20) {
+        var pages = 0
+        while (pages < maxPages) {
+            val cursor = syncDao.state(KEY_CURSOR)?.stateValue ?: "0"
+            val data = api.pull(cursor)
+            // Cursor فقط بعد از اعمال موفق تغییرات جلو می‌رود
+            db.withTransaction {
+                applyChanges(data.changes)
+                syncDao.upsertState(SyncStateEntity(KEY_CURSOR, data.cursor))
+            }
+            pages++
+            if (!data.hasMore || data.changes.isEmpty()) break
+        }
+    }
+
+    private suspend fun applyChanges(changes: List<ChangeDto>) {
+        val now = System.currentTimeMillis()
+        changes.forEach { change ->
+            val payload = change.payload?.jsonObject
+            when (change.entityType.lowercase()) {
+                "product" -> {
+                    if (change.action.equals("deleted", ignoreCase = true)) {
+                        catalogDao.softDeleteProduct(change.entityId, now)
+                    } else if (payload != null) {
+                        val dto = json.decodeFromJsonElement(ProductDto.serializer(), payload)
+                        catalogDao.upsertProducts(listOf(dto.toEntity(now)))
+                    }
+                }
+                "category" -> {
+                    if (change.action.equals("deleted", ignoreCase = true)) {
+                        catalogDao.softDeleteCategory(change.entityId, now)
+                    } else if (payload != null) {
+                        val dto = json.decodeFromJsonElement(CategoryDto.serializer(), payload)
+                        catalogDao.upsertCategories(listOf(dto.toEntity(now)))
+                    }
+                }
+                "customer" -> if (payload != null) {
+                    val dto = json.decodeFromJsonElement(CustomerDto.serializer(), payload)
+                    catalogDao.upsertCustomers(listOf(dto.toEntity(now)))
+                }
+                "inventory" -> if (payload != null) {
+                    val dto = json.decodeFromJsonElement(InventoryDto.serializer(), payload)
+                    applyInventory(listOf(dto), now)
+                }
+            }
+        }
+    }
+
+    private suspend fun applyProducts(products: List<ProductDto>, inventory: List<InventoryDto>) {
+        val now = System.currentTimeMillis()
+        val byProduct = inventory.associateBy { it.productId ?: "" }
+        val entities = products.map { dto ->
+            val inv = byProduct[dto.id]
+            dto.toEntity(
+                now = now,
+                serverStock = inv?.quantity.asIntOrNull(),
+                itemId = inv?.id?.takeIf { it.isNotBlank() } ?: inv?.itemId.orEmpty()
+            )
+        }
+        catalogDao.upsertProducts(entities)
+    }
+
+    private suspend fun applyInventory(inventory: List<InventoryDto>, now: Long = System.currentTimeMillis()) {
+        inventory.forEach { inv ->
+            val productId = inv.productId
+            if (productId.isNullOrBlank()) return@forEach
+            val current = catalogDao.product(productId) ?: return@forEach
+            val qty = inv.quantity.asIntOrNull() ?: current.stock
+            val itemId = inv.id.takeIf { it.isNotBlank() } ?: inv.itemId?.takeIf { it.isNotBlank() } ?: current.itemId
+            catalogDao.upsertProducts(listOf(current.copy(stock = qty, itemId = itemId, updatedAt = now)))
+        }
+    }
+
+    private suspend fun applyCategories(items: List<CategoryDto>) {
+        val now = System.currentTimeMillis()
+        catalogDao.upsertCategories(items.map { it.toEntity(now) })
+    }
+
+    private suspend fun applyShelves(items: List<com.hydro.salimvand.data.remote.LocationDto>) {
+        val now = System.currentTimeMillis()
+        catalogDao.upsertShelves(
+            items.map { ShelfEntity(id = it.id, name = it.name, code = it.code ?: it.name, updatedAt = now) }
+        )
+    }
+
+    private suspend fun applyCustomers(items: List<CustomerDto>) {
+        val now = System.currentTimeMillis()
+        catalogDao.upsertCustomers(items.map { it.toEntity(now) })
+    }
+
+    // ------------------------------------------------------------------ صف عملیات
+
+    /**
+     * ثبت یک Command جدید در صف.
+     * operationId یکتا ساخته می‌شود و در تمام تلاش‌های مجدد ثابت می‌ماند.
+     */
+    suspend fun enqueue(type: String, payload: JsonObject, title: String = ""): String {
+        val counter = nextCounter()
+        val operationId = "${store.deviceId}-$counter"
+        val now = System.currentTimeMillis()
+        syncDao.insert(
+            SyncQueueEntity(
+                id = UUID.randomUUID().toString(),
+                operationId = operationId,
+                deviceId = store.deviceId,
+                type = type,
+                payloadJson = payload.toString(),
+                title = title,
+                status = ApiConfig.STATUS_PENDING,
+                createdAt = now,
+                updatedAt = now
+            )
+        )
+        SyncScheduler.enqueueImmediate(context)
+        return operationId
+    }
+
+    private suspend fun nextCounter(): Long {
+        val current = syncDao.state(KEY_COUNTER)?.stateValue?.toLongOrNull() ?: 0L
+        val next = current + 1
+        syncDao.upsertState(SyncStateEntity(KEY_COUNTER, next.toString()))
+        return next
+    }
+
+    /** ارسال صف به‌صورت FIFO — ترتیب برای یک کالا یا یک فاکتور حفظ می‌شود */
+    suspend fun pushPending(limit: Int = 25) {
+        val now = System.currentTimeMillis()
+        val items = syncDao.dueOperations(now, limit)
+        for (item in items) {
+            syncDao.update(item.copy(status = ApiConfig.STATUS_SENDING, updatedAt = System.currentTimeMillis()))
+            try {
+                val payload = runCatching { json.parseToJsonElement(item.payloadJson).jsonObject }
+                    .getOrElse { JsonObject(emptyMap()) }
+                val ack = api.sendOperation(
+                    OperationRequest(
+                        operationId = item.operationId,
+                        deviceId = item.deviceId,
+                        type = item.type,
+                        payload = payload
+                    )
+                )
+                val resultJson = runCatching { json.encodeToString(ack) }.getOrNull()
+                syncDao.update(
+                    item.copy(
+                        status = ApiConfig.STATUS_APPLIED,
+                        resultJson = resultJson,
+                        lastError = null,
+                        updatedAt = System.currentTimeMillis()
+                    )
+                )
+                onApplied(item, ack.result)
+            } catch (e: ApiException) {
+                when (e.statusCode) {
+                    401 -> markWaitingAuth(item, e.message)
+                    408, 429 -> scheduleRetry(item, e.message)
+                    409 -> markConflict(item, e.message)
+                    in 400..499 -> markFailed(item, e.message)
+                    else -> scheduleRetry(item, e.message)
+                }
+            } catch (e: Exception) {
+                scheduleRetry(item, e.message ?: "خطای شبکه")
+            }
+        }
+    }
+
+    /** پس از تأیید سرور: پیش‌نویس مرتبط به‌روزرسانی و بخشی از نتیجه در کش اعمال می‌شود */
+    private suspend fun onApplied(item: SyncQueueEntity, result: kotlinx.serialization.json.JsonElement?) {
+        try {
+            when (item.type) {
+                ApiConfig.OP_INVOICE_CREATE -> {
+                    val node = result?.jsonObject
+                    val invoiceId = node?.get("invoiceId")?.toString()?.trim('"')
+                        ?: node?.get("id")?.toString()?.trim('"')
+                    if (!invoiceId.isNullOrBlank()) {
+                        val draft = catalogDao.draftByOperationId(item.operationId)
+                        if (draft != null) {
+                            catalogDao.upsertDraft(
+                                draft.copy(
+                                    status = ApiConfig.STATUS_APPLIED,
+                                    serverInvoiceId = invoiceId,
+                                    officialNumber = node["number"]?.toString()?.trim('"')
+                                        ?: node["invoiceNumber"]?.toString()?.trim('"'),
+                                    updatedAt = System.currentTimeMillis()
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "به‌روزرسانی نتیجه روی کش انجام نشد", e)
+        }
+    }
+
+    private suspend fun markWaitingAuth(item: SyncQueueEntity, message: String) {
+        syncDao.update(
+            item.copy(
+                status = ApiConfig.STATUS_WAITING_AUTH,
+                lastError = message,
+                updatedAt = System.currentTimeMillis()
+            )
+        )
+    }
+
+    private suspend fun markFailed(item: SyncQueueEntity, message: String) {
+        syncDao.update(
+            item.copy(
+                status = ApiConfig.STATUS_FAILED,
+                lastError = message,
+                updatedAt = System.currentTimeMillis()
+            )
+        )
+    }
+
+    private suspend fun scheduleRetry(item: SyncQueueEntity, message: String) {
+        val attempts = item.attempts + 1
+        syncDao.update(
+            item.copy(
+                status = ApiConfig.STATUS_PENDING,
+                attempts = attempts,
+                nextRetryAt = System.currentTimeMillis() + backoffDelay(attempts),
+                lastError = message,
+                updatedAt = System.currentTimeMillis()
+            )
+        )
+    }
+
+    private suspend fun markConflict(item: SyncQueueEntity, message: String) {
+        syncDao.update(
+            item.copy(status = ApiConfig.STATUS_CONFLICT, lastError = message, updatedAt = System.currentTimeMillis())
+        )
+        syncDao.upsertConflict(
+            SyncConflictEntity(
+                id = "local-${item.operationId}",
+                operationId = item.operationId,
+                type = item.type,
+                code = "SYNC_CONFLICT",
+                title = item.title.ifBlank { item.type },
+                payloadJson = item.payloadJson,
+                serverStateJson = message,
+                status = "open",
+                createdAt = System.currentTimeMillis()
+            )
+        )
+        refreshConflicts()
+    }
+
+    /** بازیابی پس از بسته شدن برنامه در وضعیت sending (تست Crash در نقشهٔ راه) */
+    private suspend fun recoverStuckOperations() {
+        val stuck = syncDao.stuckOperations()
+        if (stuck.isEmpty()) return
+        val now = System.currentTimeMillis()
+        try {
+            val statuses = api.operationStatuses(stuck.map { it.operationId }).associateBy { it.operationId }
+            stuck.forEach { op ->
+                val status = statuses[op.operationId]?.status
+                val result = statuses[op.operationId]?.result?.toString()
+                syncDao.update(
+                    op.copy(
+                        status = when (status) {
+                            "applied" -> ApiConfig.STATUS_APPLIED
+                            "conflict" -> ApiConfig.STATUS_CONFLICT
+                            "failed" -> ApiConfig.STATUS_FAILED
+                            else -> ApiConfig.STATUS_PENDING
+                        },
+                        resultJson = result ?: op.resultJson,
+                        nextRetryAt = 0,
+                        updatedAt = now
+                    )
+                )
+            }
+        } catch (e: Exception) {
+            // اگر وضعیت را نتوانستیم بپرسیم، با همان operationId دوباره امتحان می‌کنیم
+            stuck.forEach { op ->
+                syncDao.update(op.copy(status = ApiConfig.STATUS_PENDING, nextRetryAt = 0, updatedAt = now))
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ تضادها
+
+    suspend fun refreshConflicts() {
+        try {
+            val list = api.conflicts("open")
+            list.forEach { c ->
+                syncDao.upsertConflict(
+                    SyncConflictEntity(
+                        id = c.id,
+                        operationId = c.operationId.orEmpty(),
+                        type = c.type.orEmpty(),
+                        code = c.code.orEmpty(),
+                        title = titleForType(c.type),
+                        payloadJson = c.payload?.toString(),
+                        serverStateJson = c.serverState?.toString(),
+                        status = "open"
+                    )
+                )
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "دریافت تضادها ناموفق بود", e)
+        }
+    }
+
+    suspend fun resolveConflict(conflictId: String, decision: String, reason: String? = null) {
+        api.resolveConflict(conflictId, decision, reason)
+        val entity = syncDao.conflict(conflictId) ?: return
+        syncDao.upsertConflict(
+            entity.copy(status = "resolved", resolutionJson = decision, serverStateJson = entity.serverStateJson)
+        )
+        val op = syncDao.byOperationId(entity.operationId) ?: return
+        when (decision) {
+            ApiConfig.DECISION_RETRY -> syncDao.update(
+                op.copy(
+                    status = ApiConfig.STATUS_PENDING,
+                    attempts = 0,
+                    nextRetryAt = 0,
+                    lastError = null,
+                    updatedAt = System.currentTimeMillis()
+                )
+            )
+            ApiConfig.DECISION_REJECT, ApiConfig.DECISION_ACCEPT_SERVER -> syncDao.update(
+                op.copy(
+                    status = ApiConfig.STATUS_FAILED,
+                    lastError = "تصمیم کاربر: $decision",
+                    updatedAt = System.currentTimeMillis()
+                )
+            )
+        }
+        SyncScheduler.enqueueImmediate(context)
+    }
+
+    // ------------------------------------------------------------------ پیش‌نویس فاکتور
+
+    suspend fun saveDraft(draft: DraftInvoiceEntity) = catalogDao.upsertDraft(draft)
+
+    suspend fun draft(id: String): DraftInvoiceEntity? = catalogDao.draft(id)
+
+    suspend fun deleteDraft(id: String) = catalogDao.deleteDraft(id)
+
+    suspend fun logout() {
+        store.clearSession()
+        db.clearAllTables()
+    }
+
+    companion object {
+        private const val TAG = "SyncRepository"
+        private const val KEY_CURSOR = "cursor"
+        private const val KEY_COUNTER = "operation_counter"
+        private const val KEY_BOOTSTRAP = "last_bootstrap_at"
+
+        /** Backoff پیشنهادی نقشهٔ راه: ۱، ۲، ۵، ۱۵، ۳۰ و ۶۰ دقیقه */
+        private val BACKOFF_MS = longArrayOf(60_000L, 120_000L, 300_000L, 900_000L, 1_800_000L, 3_600_000L)
+
+        fun backoffDelay(attempts: Int): Long {
+            val index = (attempts - 1).coerceIn(0, BACKOFF_MS.lastIndex)
+            return BACKOFF_MS[index]
+        }
+
+        fun titleForType(type: String?): String = when (type) {
+            ApiConfig.OP_INVENTORY_RECEIVE -> "افزایش موجودی"
+            ApiConfig.OP_INVENTORY_ADJUST -> "اصلاح موجودی"
+            ApiConfig.OP_INVENTORY_TRANSFER -> "انتقال موجودی"
+            ApiConfig.OP_PRODUCT_CREATE -> "ایجاد محصول"
+            ApiConfig.OP_PRODUCT_UPDATE -> "ویرایش محصول"
+            ApiConfig.OP_INVOICE_CREATE -> "صدور فاکتور"
+            ApiConfig.OP_INVOICE_PAY -> "پرداخت فاکتور"
+            else -> type ?: "عملیات"
+        }
+    }
+}
+
+// --------------------------------------------------------------------------- نگاشت DTO به Entity
+
+private fun ProductDto.toEntity(now: Long, serverStock: Int? = null, itemId: String = ""): ProductEntity =
+    ProductEntity(
+        id = id,
+        name = name,
+        code = code.orEmpty(),
+        partNumber = partNumber.orEmpty(),
+        barcode = barcode.orEmpty(),
+        categoryId = categoryId.orEmpty(),
+        brand = brand.orEmpty(),
+        shelf = shelfId ?: locationId.orEmpty(),
+        buyPrice = buyPrice.asLongOrNull() ?: 0L,
+        sellPrice = (sellPrice ?: price).asLongOrNull() ?: 0L,
+        stock = serverStock ?: ((stock ?: quantity).asIntOrNull() ?: 0),
+        minStock = minStock.asIntOrNull() ?: 0,
+        unit = unit ?: "عدد",
+        status = status ?: "active",
+        itemId = itemId,
+        locationId = locationId.orEmpty(),
+        imageUrl = imageUrl ?: image.orEmpty(),
+        updatedAt = now,
+        deletedAt = if (deletedAt.isNullOrBlank()) null else now,
+        isLocalDraft = false
+    )
+
+private fun CategoryDto.toEntity(now: Long): CategoryEntity =
+    CategoryEntity(
+        id = id,
+        name = name,
+        icon = safeIcon(icon),
+        updatedAt = now,
+        deletedAt = if (deletedAt.isNullOrBlank()) null else now
+    )
+
+private fun CustomerDto.toEntity(now: Long): CustomerEntity =
+    CustomerEntity(
+        id = id,
+        name = name,
+        phone = phone.orEmpty(),
+        updatedAt = now,
+        deletedAt = if (deletedAt.isNullOrBlank()) null else now
+    )
+
+private fun safeIcon(raw: String?): String {
+    if (raw.isNullOrBlank()) return CategoryIcon.ALL.name
+    return runCatching { CategoryIcon.valueOf(raw.uppercase()).name }.getOrDefault(CategoryIcon.ALL.name)
+}

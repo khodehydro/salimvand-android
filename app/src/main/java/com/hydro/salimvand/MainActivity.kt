@@ -9,6 +9,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
+import com.hydro.salimvand.data.ServiceLocator
 import com.hydro.salimvand.state.AppState
 import com.hydro.salimvand.ui.AppRoot
 import com.hydro.salimvand.ui.theme.SalimvandTheme
@@ -16,6 +17,8 @@ import com.hydro.salimvand.ui.theme.SalimvandTheme
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // آماده‌سازی پایگاه داده، ذخیره‌سازی امن و زمان‌بندی همگام‌سازی
+        ServiceLocator.init(this)
         enableEdgeToEdge()
         setContent {
             // اپلیکیشن کاملاً راست‌چین و فارسی است

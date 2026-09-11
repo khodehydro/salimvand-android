@@ -1,19 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?><!--
-   Sample data extraction rules file; uncomment and customize as necessary.
-   See https://developer.android.com/about/versions/12/backup-restore#xml-changes
-   for details.
+   قوانین استخراج داده برای بکاپ ابری و انتقال دستگاه (اندروید ۱۲ به بالا).
+   طبق بخش ۱۷ نقشهٔ راه: هیچ اعتبارنامه‌ای (توکن، رمز عبور، کلید API) بکاپ نمی‌شود.
 -->
 <data-extraction-rules>
     <cloud-backup>
-        <!-- TODO: Use <include> and <exclude> to control what is backed up.
-        <include .../>
-        <exclude .../>
-        -->
+        <exclude domain="sharedpref" path="salimvand_secure.xml" />
     </cloud-backup>
-    <!--
     <device-transfer>
-        <include .../>
-        <exclude .../>
+        <exclude domain="sharedpref" path="salimvand_secure.xml" />
     </device-transfer>
-    -->
 </data-extraction-rules>

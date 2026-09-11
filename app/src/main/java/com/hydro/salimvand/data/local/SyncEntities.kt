@@ -1,0 +1,135 @@
+package com.hydro.salimvand.data.local
+
+import androidx.room.Entity
+import androidx.room.Index
+import androidx.room.PrimaryKey
+
+/**
+ * جدول‌های محلی — مطابق بخش ۵ نقشهٔ راه.
+ * اینجا فقط Cache، Draft و صف عملیات ذخیره می‌شود؛ هرگز توکن یا رمز عبور.
+ */
+
+/** وضعیت‌های کلی و Cursor در قالب کلید-مقدار (cursor، شمارندهٔ عملیات، زمان بوت‌استرپ) */
+@Entity(tableName = "sync_state")
+data class SyncStateEntity(
+    @PrimaryKey val stateKey: String,
+    val stateValue: String = "",
+    val updatedAt: Long = System.currentTimeMillis()
+)
+
+/**
+ * صف ارسال عملیات.
+ * مقدار operationId یکتا است و در تمام تلاش‌های مجدد ثابت می‌ماند (بخش ۲ و ۸ نقشهٔ راه).
+ */
+@Entity(
+    tableName = "sync_queue",
+    indices = [Index(value = ["operationId"], unique = true)]
+)
+data class SyncQueueEntity(
+    @PrimaryKey val id: String,
+    val operationId: String,
+    val deviceId: String,
+    val type: String,
+    val payloadJson: String,
+    val title: String = "",
+    /** pending | sending | applied | conflict | failed | waiting_auth */
+    val status: String = "pending",
+    val attempts: Int = 0,
+    val nextRetryAt: Long = 0,
+    val lastError: String? = null,
+    val resultJson: String? = null,
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis()
+)
+
+/** تضادها — تا زمانی که سرور تصمیم را نپذیرفته، هرگز محلاً resolved نمی‌شوند */
+@Entity(tableName = "sync_conflicts")
+data class SyncConflictEntity(
+    @PrimaryKey val id: String,
+    val operationId: String = "",
+    val type: String? = null,
+    val code: String? = null,
+    val title: String = "",
+    val payloadJson: String? = null,
+    val serverStateJson: String? = null,
+    /** open | resolved */
+    val status: String = "open",
+    val resolutionJson: String? = null,
+    val createdAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "products")
+data class ProductEntity(
+    @PrimaryKey val id: String,
+    val name: String = "",
+    val code: String = "",
+    val partNumber: String = "",
+    val barcode: String = "",
+    val categoryId: String = "",
+    val brand: String = "",
+    val shelf: String = "",
+    val buyPrice: Long = 0L,
+    val sellPrice: Long = 0L,
+    val stock: Int = 0,
+    val minStock: Int = 0,
+    val unit: String = "عدد",
+    val status: String = "active",
+    /** شناسهٔ آیتم موجودی در سرور — برای عملیات inventory.* لازم است */
+    val itemId: String = "",
+    val locationId: String = "",
+    val imageUrl: String = "",
+    val updatedAt: Long = 0L,
+    /** حذف نرم سرور */
+    val deletedAt: Long? = null,
+    /** اگر محصول روی خود دستگاه ساخته شده و هنوز تأیید نشده باشد */
+    val isLocalDraft: Boolean = false,
+    val pendingOperationId: String? = null
+)
+
+@Entity(tableName = "categories")
+data class CategoryEntity(
+    @PrimaryKey val id: String,
+    val name: String = "",
+    val icon: String = "ALL",
+    val updatedAt: Long = 0L,
+    val deletedAt: Long? = null
+)
+
+@Entity(tableName = "shelves")
+data class ShelfEntity(
+    @PrimaryKey val id: String,
+    val name: String = "",
+    val code: String = "",
+    val updatedAt: Long = 0L,
+    val deletedAt: Long? = null
+)
+
+@Entity(tableName = "customers")
+data class CustomerEntity(
+    @PrimaryKey val id: String,
+    val name: String = "",
+    val phone: String = "",
+    val balance: Long = 0L,
+    val updatedAt: Long = 0L,
+    val deletedAt: Long? = null
+)
+
+/** پیش‌نویس فاکتور آفلاین (بخش ۱۱ نقشهٔ راه) */
+@Entity(tableName = "draft_invoices")
+data class DraftInvoiceEntity(
+    @PrimaryKey val id: String,
+    val localNumber: String = "",
+    val customerId: String = "",
+    val customerName: String = "",
+    val itemsJson: String = "[]",
+    val total: Long = 0L,
+    val notes: String = "",
+    val paymentMethod: String = "cash",
+    /** draft | pending | applied | conflict | failed */
+    val status: String = "draft",
+    val operationId: String? = null,
+    val serverInvoiceId: String? = null,
+    val officialNumber: String? = null,
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis()
+)
