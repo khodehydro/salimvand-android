@@ -108,6 +108,7 @@ fun ProductPickerContent(state: AppState) {
                     PickerProductRow(
                         product = product,
                         categoryName = state.categoryById(product.categoryId)?.name.orEmpty(),
+                        icon = state.categoryById(product.categoryId)?.icon ?: CategoryIcon.ALL,
                         onAdd = {
                             if (product.stock <= 0) {
                                 state.showToast("موجودی «${product.name}» صفر است.")
