@@ -16,7 +16,7 @@ import androidx.room.RoomDatabase
         CustomerEntity::class,
         DraftInvoiceEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {

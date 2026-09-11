@@ -207,7 +207,12 @@ class SyncRepository(
      * ثبت یک Command جدید در صف.
      * operationId یکتا ساخته می‌شود و در تمام تلاش‌های مجدد ثابت می‌ماند.
      */
-    suspend fun enqueue(type: String, payload: JsonObject, title: String = ""): String {
+    suspend fun enqueue(
+        type: String,
+        payload: JsonObject,
+        title: String = "",
+        relatedId: String = ""
+    ): String {
         val counter = nextCounter()
         val operationId = "${store.deviceId}-$counter"
         val now = System.currentTimeMillis()
@@ -219,6 +224,7 @@ class SyncRepository(
                 type = type,
                 payloadJson = payload.toString(),
                 title = title,
+                relatedId = relatedId,
                 status = ApiConfig.STATUS_PENDING,
                 createdAt = now,
                 updatedAt = now

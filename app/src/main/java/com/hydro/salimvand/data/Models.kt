@@ -44,7 +44,8 @@ data class Category(
     val icon: CategoryIcon
 )
 
-data class Shelf(val code: String)
+/** قفسه/مکان انبار — id برای ارسال عملیات به سرور لازم است */
+data class Shelf(val code: String, val id: String = "")
 
 data class Product(
     val id: String,
@@ -62,7 +63,9 @@ data class Product(
     val unit: String = "عدد",
     val status: ProductStatus = ProductStatus.ACTIVE,
     val syncStatus: SyncStatus = SyncStatus.NONE,
-    val isLocalDraft: Boolean = false
+    val isLocalDraft: Boolean = false,
+    /** شناسهٔ آیتم موجودی در سرور (برای inventory.*) */
+    val itemId: String = ""
 )
 
 data class Customer(

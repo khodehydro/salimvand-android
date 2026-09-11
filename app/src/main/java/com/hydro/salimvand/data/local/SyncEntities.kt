@@ -32,6 +32,8 @@ data class SyncQueueEntity(
     val type: String,
     val payloadJson: String,
     val title: String = "",
+    /** شناسهٔ موجودیت مرتبط (مثلاً محصول) برای نمایش وضعیت در رابط کاربری */
+    val relatedId: String = "",
     /** pending | sending | applied | conflict | failed | waiting_auth */
     val status: String = "pending",
     val attempts: Int = 0,

@@ -12,6 +12,7 @@ import com.hydro.salimvand.data.SyncRepository
 import com.hydro.salimvand.data.local.ProductEntity
 import com.hydro.salimvand.data.remote.ApiConfig
 import com.hydro.salimvand.data.remote.ApiException
+import com.hydro.salimvand.data.remote.OperationPayloads
 import com.hydro.salimvand.data.Category
 import com.hydro.salimvand.data.ConflictDecision
 import com.hydro.salimvand.data.Customer
@@ -193,12 +194,52 @@ class AppState(private val scope: CoroutineScope) {
             StockMode.TRANSFER -> "انتقال ${product.name} به قفسهٔ ${newShelf.farsi()}"
         }
 
-        enqueue(mode.operationType, title) {
-            updateProduct(productId) { it.copy(syncStatus = SyncStatus.APPLIED) }
-            showToast("$title ثبت شد.")
-            clearStatusLater(productId)
+        val repository = repositoryOrNull
+        if (repository == null) {
+            // حالت نمونه (بدون اتصال به سرور)
+            enqueue(mode.operationType, title) {
+                updateProduct(productId) { it.copy(syncStatus = SyncStatus.APPLIED) }
+                showToast("$title ثبت شد.")
+                clearStatusLater(productId)
+            }
+            showToast("عملیات در صف همگام‌سازی قرار گرفت.")
+            return true
         }
-        showToast("عملیات در صف همگام‌سازی قرار گرفت.")
+
+        if (product.itemId.isBlank()) {
+            // سرور منبع حقیقت است؛ بدون شناسهٔ آیتم موجودی نمی‌توان عملیات معتبر فرستاد
+            updateProduct(productId) {
+                it.copy(stock = it.stock - delta, shelf = product.shelf, syncStatus = SyncStatus.NONE)
+            }
+            showToast("این کالا هنوز شناسهٔ موجودی سرور را ندارد؛ پس از همگام‌سازی دوباره تلاش کنید.")
+            return false
+        }
+
+        val detail = if (note.isBlank()) reason.label else "${reason.label} — $note"
+        val locationId = shelves.firstOrNull { it.code == newShelf }?.id?.takeIf { it.isNotBlank() } ?: newShelf
+        val payload = when (mode) {
+            StockMode.RECEIVE -> OperationPayloads.inventoryReceive(product.itemId, quantity, detail)
+            StockMode.ADJUST -> OperationPayloads.inventoryAdjust(product.itemId, -quantity, detail)
+            StockMode.TRANSFER -> OperationPayloads.inventoryTransfer(product.itemId, locationId)
+        }
+
+        scope.launch {
+            try {
+                // operationId در خود مخزن ساخته می‌شود و در همهٔ تلاش‌ها ثابت می‌ماند
+                repository.enqueue(
+                    type = mode.operationType,
+                    payload = payload,
+                    title = title,
+                    relatedId = productId
+                )
+                showToast("عملیات در صف همگام‌سازی قرار گرفت.")
+            } catch (e: Exception) {
+                updateProduct(productId) {
+                    it.copy(stock = it.stock - delta, shelf = product.shelf, syncStatus = SyncStatus.FAILED)
+                }
+                showToast("ثبت عملیات ناموفق بود: ${errorMessage(e)}")
+            }
+        }
         return true
     }
 
@@ -439,7 +480,7 @@ class AppState(private val scope: CoroutineScope) {
             repository.observeShelves().collect { list ->
                 if (list.isNotEmpty()) {
                     shelves.clear()
-                    shelves.addAll(list.map { Shelf(code = it.code.ifBlank { it.name }) })
+                    shelves.addAll(list.map { Shelf(code = it.code.ifBlank { it.name }, id = it.id) })
                 }
             }
         }
@@ -467,6 +508,7 @@ class AppState(private val scope: CoroutineScope) {
                         )
                     }
                 )
+                applyOperationStatuses(list)
             }
         }
         scope.launch {
@@ -487,6 +529,42 @@ class AppState(private val scope: CoroutineScope) {
                         )
                     }
                 )
+            }
+        }
+    }
+
+    /**
+     * وضعیت عملیات‌های جاری را روی کارت محصول منعکس می‌کند.
+     * مقدار قطعی موجودی فقط از سرور می‌آید؛ این فقط نمایش وضعیت است.
+     */
+    private fun applyOperationStatuses(list: List<com.hydro.salimvand.data.local.SyncQueueEntity>) {
+        val active = list.filter {
+            it.relatedId.isNotBlank() && it.status != ApiConfig.STATUS_APPLIED
+        }
+        if (active.isEmpty()) {
+            products = products.map {
+                if (it.syncStatus != SyncStatus.NONE) it.copy(syncStatus = SyncStatus.NONE) else it
+            }
+            return
+        }
+        val statusByProduct = active.groupBy { it.relatedId }.mapValues { (_, items) ->
+            val statuses = items.map { statusFrom(it.status) }
+            when {
+                statuses.any { it == SyncStatus.CONFLICT } -> SyncStatus.CONFLICT
+                statuses.any { it == SyncStatus.FAILED } -> SyncStatus.FAILED
+                statuses.any { it == SyncStatus.SENDING } -> SyncStatus.SENDING
+                statuses.any { it == SyncStatus.WAITING_AUTH } -> SyncStatus.WAITING_AUTH
+                else -> SyncStatus.PENDING
+            }
+        }
+        products = products.map { product ->
+            val status = statusByProduct[product.id]
+            if (status != null) {
+                product.copy(syncStatus = status)
+            } else if (product.syncStatus != SyncStatus.NONE) {
+                product.copy(syncStatus = SyncStatus.NONE)
+            } else {
+                product
             }
         }
     }
@@ -617,6 +695,7 @@ private fun ProductEntity.toProduct(): Product = Product(
     categoryId = categoryId,
     brand = brand,
     shelf = shelf,
+    itemId = itemId,
     buyPrice = buyPrice,
     sellPrice = sellPrice,
     stock = stock,
