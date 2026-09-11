@@ -3,7 +3,6 @@ package com.hydro.salimvand.data.remote
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
@@ -72,17 +71,15 @@ object OperationPayloads {
         customerId: String?,
         notes: String?
     ): JsonObject {
-        val itemsArray: JsonArray = buildJsonArray {
-            items.forEach { (itemId, quantity, unitPrice) ->
-                add(
-                    buildJsonObject {
-                        put("inventoryItemId", itemId)
-                        put("quantity", quantity)
-                        put("unitPrice", unitPrice.toString())
-                    }
-                )
+        val itemsArray = JsonArray(
+            items.map { (itemId, quantity, unitPrice) ->
+                buildJsonObject {
+                    put("inventoryItemId", itemId)
+                    put("quantity", quantity)
+                    put("unitPrice", unitPrice.toString())
+                }
             }
-        }
+        )
         return buildJsonObject {
             put("items", itemsArray)
             if (!customerId.isNullOrBlank()) put("customerId", customerId)

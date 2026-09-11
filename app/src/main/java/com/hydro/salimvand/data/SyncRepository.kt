@@ -26,6 +26,7 @@ import com.hydro.salimvand.data.remote.asLongOrNull
 import com.hydro.salimvand.sync.SyncScheduler
 import kotlinx.coroutines.flow.Flow
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.jsonObject
 import java.util.UUID
 
@@ -290,8 +291,8 @@ class SyncRepository(
                                 draft.copy(
                                     status = ApiConfig.STATUS_APPLIED,
                                     serverInvoiceId = invoiceId,
-                                    officialNumber = node["number"]?.toString()?.trim('"')
-                                        ?: node["invoiceNumber"]?.toString()?.trim('"'),
+                                    officialNumber = node?.get("number")?.toString()?.trim('"')
+                                        ?: node?.get("invoiceNumber")?.toString()?.trim('"'),
                                     updatedAt = System.currentTimeMillis()
                                 )
                             )
