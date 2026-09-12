@@ -383,6 +383,29 @@ class SyncRepository(
                         }
                     }
                 }
+
+                ApiConfig.OP_PRODUCT_CREATE -> {
+                    // پیش‌نویس محلی با شناسهٔ اصلی سرور جایگزین می‌شود
+                    val node = result?.jsonObject
+                    val productId = node?.get("productId")?.toString()?.trim('"')
+                        ?: node?.get("id")?.toString()?.trim('"')
+                    if (!productId.isNullOrBlank() && item.relatedId.isNotBlank() && productId != item.relatedId) {
+                        val draft = catalogDao.product(item.relatedId)
+                        if (draft != null) {
+                            catalogDao.upsertProducts(
+                                listOf(
+                                    draft.copy(
+                                        id = productId,
+                                        isLocalDraft = false,
+                                        pendingOperationId = null,
+                                        updatedAt = System.currentTimeMillis()
+                                    )
+                                )
+                            )
+                            catalogDao.softDeleteProduct(item.relatedId, System.currentTimeMillis())
+                        }
+                    }
+                }
             }
         } catch (e: Exception) {
             Log.w(TAG, "به‌روزرسانی نتیجه روی کش انجام نشد", e)
@@ -529,6 +552,12 @@ class SyncRepository(
     // ------------------------------------------------------------------ پیش‌نویس فاکتور
 
     suspend fun saveDraft(draft: DraftInvoiceEntity) = catalogDao.upsertDraft(draft)
+
+    /**
+     * ذخیرهٔ محصولی که روی خود دستگاه ساخته شده است.
+     * تا زمان تأیید سرور به‌عنوان پیش‌نویس محلی باقی می‌ماند (بخش ۱۲ نقشهٔ راه).
+     */
+    suspend fun saveLocalProduct(entity: ProductEntity) = catalogDao.upsertProducts(listOf(entity))
 
     suspend fun draft(id: String): DraftInvoiceEntity? = catalogDao.draft(id)
 

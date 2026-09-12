@@ -33,6 +33,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import com.hydro.salimvand.data.local.DraftInvoiceEntity
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import java.util.UUID
 import kotlin.random.Random
 
@@ -93,6 +96,11 @@ class AppState(private val scope: CoroutineScope) {
     var paymentStatus by mutableStateOf(SyncStatus.NONE)
         private set
     var lastInvoiceTotal by mutableStateOf(0L)
+    /** شناسهٔ فاکتور در سرور — فقط بعد از تأیید invoice.create مقدار می‌گیرد */
+    var lastInvoiceServerId by mutableStateOf<String?>(null)
+    private var lastDraftId: String? = null
+    /** برای ذخیرهٔ خطوط سبد در پیش‌نویس محلی */
+    private val draftJson = Json { }
         private set
 
     /** تضادهای همگام‌سازی (بخش ۱۵ نقشهٔ راه) */
@@ -289,13 +297,86 @@ class AppState(private val scope: CoroutineScope) {
         )
         products = listOf(product) + products
 
-        enqueue("product.create", "ایجاد محصول ${product.name}") {
-            updateProduct(id) { it.copy(isLocalDraft = false, syncStatus = SyncStatus.APPLIED) }
-            showToast("محصول «${product.name}» در سرور ثبت شد.")
-            clearStatusLater(id)
+        val repository = repositoryOrNull
+        if (repository == null) {
+            // حالت نمونه (بدون اتصال به سرور)
+            enqueue("product.create", "ایجاد محصول ${product.name}") {
+                updateProduct(id) { it.copy(isLocalDraft = false, syncStatus = SyncStatus.APPLIED) }
+                showToast("محصول «${product.name}» در سرور ثبت شد.")
+                clearStatusLater(id)
+            }
+            showToast("محصول جدید در صف ارسال قرار گرفت.")
+            return true
         }
-        showToast("محصول جدید در صف ارسال قرار گرفت.")
+
+        scope.launch {
+            try {
+                val operationId = repository.enqueue(
+                    type = ApiConfig.OP_PRODUCT_CREATE,
+                    payload = OperationPayloads.productCreate(
+                        name = product.name,
+                        categoryId = product.categoryId.ifBlank { null },
+                        partNumber = product.partNumber.takeIf { it.isNotBlank() && it != "—" },
+                        barcode = product.barcode.takeIf { it.isNotBlank() },
+                        buyPrice = product.buyPrice.takeIf { it > 0 },
+                        sellPrice = product.sellPrice.takeIf { it > 0 },
+                        initialStock = product.stock.takeIf { it > 0 },
+                        locationId = shelves.firstOrNull { it.code == product.shelf || it.name == product.shelf }
+                            ?.id?.takeIf { it.isNotBlank() },
+                        minStock = product.minStock.takeIf { it > 0 },
+                        description = null
+                    ),
+                    title = "ایجاد محصول ${product.name}",
+                    relatedId = id
+                )
+                // پیش‌نویس محلی تا تأیید سرور در پایگاه داده می‌ماند
+                repository.saveLocalProduct(
+                    ProductEntity(
+                        id = id,
+                        name = product.name,
+                        code = product.code,
+                        partNumber = product.partNumber,
+                        barcode = product.barcode,
+                        categoryId = product.categoryId,
+                        brand = product.brand,
+                        shelf = product.shelf,
+                        buyPrice = product.buyPrice,
+                        sellPrice = product.sellPrice,
+                        stock = product.stock,
+                        minStock = product.minStock,
+                        status = product.status.name.lowercase(),
+                        updatedAt = System.currentTimeMillis(),
+                        isLocalDraft = true,
+                        pendingOperationId = operationId
+                    )
+                )
+                showToast("محصول جدید در صف ارسال قرار گرفت.")
+                repository.pushNow()
+            } catch (e: Exception) {
+                updateProduct(id) { it.copy(syncStatus = SyncStatus.FAILED) }
+                showToast("ثبت محصول ناموفق بود: ${errorMessage(e)}")
+            }
+        }
         return true
+    }
+
+    /** ویرایش محصول: فقط فیلدهای تغییر یافته به‌صورت Command ارسال می‌شود */
+    fun updateProductOnServer(productId: String, fields: Map<String, String>) {
+        val repository = repositoryOrNull ?: return
+        scope.launch {
+            try {
+                repository.enqueue(
+                    type = ApiConfig.OP_PRODUCT_UPDATE,
+                    payload = OperationPayloads.productUpdate(productId, fields),
+                    title = "ویرایش محصول",
+                    relatedId = productId
+                )
+                showToast("ویرایش در صف ارسال قرار گرفت.")
+                repository.pushNow()
+            } catch (e: Exception) {
+                showToast("ثبت ویرایش ناموفق بود: ${errorMessage(e)}")
+            }
+        }
     }
 
     // ---------- فاکتور ----------
@@ -350,24 +431,80 @@ class AppState(private val scope: CoroutineScope) {
         invoiceStatus = SyncStatus.PENDING
         officialNumber = null
         paymentStatus = SyncStatus.NONE
-        lastInvoiceTotal = cart.sumOf { it.unitPrice * it.quantity }
+        lastInvoiceServerId = null
         val lines = cart.toList()
+        val total = lines.sumOf { it.unitPrice * it.quantity }
+        lastInvoiceTotal = total
 
-        enqueue("invoice.create", "صدور فاکتور ${lines.size} قلمی") {
-            invoiceStatus = SyncStatus.APPLIED
-            officialNumber = "SLM-${(1400 + invoiceCounter)}-${(1000 + invoiceCounter)}"
-            cart.clear()
-            customer = null
-            invoiceNotes = ""
-            showToast("فاکتور با شمارهٔ $officialNumber صادر شد.")
-            scope.launch {
-                delay(3400)
-                invoiceStatus = SyncStatus.NONE
-                draftNumber = null
-                officialNumber = null
+        val repository = repositoryOrNull
+        if (repository == null) {
+            // حالت نمونه (بدون اتصال به سرور)
+            enqueue("invoice.create", "صدور فاکتور ${lines.size} قلمی") {
+                invoiceStatus = SyncStatus.APPLIED
+                officialNumber = "SLM-${(1400 + invoiceCounter)}-${(1000 + invoiceCounter)}"
+                cart.clear()
+                customer = null
+                invoiceNotes = ""
+                showToast("فاکتور با شمارهٔ $officialNumber صادر شد.")
+                scope.launch {
+                    delay(3400)
+                    invoiceStatus = SyncStatus.NONE
+                    draftNumber = null
+                    officialNumber = null
+                }
+            }
+            showToast("پیش‌نویس فاکتور ثبت شد؛ شمارهٔ رسمی بعد از تأیید سرور نمایش داده می‌شود.")
+            return
+        }
+
+        // حالت واقعی: هر قلم باید شناسهٔ آیتم موجودیِ سرور را داشته باشد
+        val items = lines.mapNotNull { line ->
+            val itemId = productById(line.productId)?.itemId
+            if (itemId.isNullOrBlank()) null else Triple(itemId, line.quantity, line.unitPrice)
+        }
+        if (items.size != lines.size) {
+            invoiceStatus = SyncStatus.NONE
+            draftNumber = null
+            showToast("یکی از کالاها شناسهٔ موجودیِ سرور را ندارد؛ پس از همگام‌سازی دوباره تلاش کنید.")
+            return
+        }
+
+        scope.launch {
+            try {
+                // پیش‌نویس محلی: تا تأیید سرور رسمی نیست (بخش ۱۱ نقشهٔ راه)
+                val draftId = UUID.randomUUID().toString()
+                val draft = DraftInvoiceEntity(
+                    id = draftId,
+                    localNumber = temp,
+                    customerId = customer?.id.orEmpty(),
+                    customerName = customer?.name.orEmpty(),
+                    itemsJson = draftJson.encodeToString(lines),
+                    total = total,
+                    notes = invoiceNotes,
+                    paymentMethod = paymentMethod.apiValue,
+                    status = ApiConfig.STATUS_PENDING
+                )
+                repository.saveDraft(draft)
+                val operationId = repository.enqueue(
+                    type = ApiConfig.OP_INVOICE_CREATE,
+                    payload = OperationPayloads.invoiceCreate(
+                        items = items,
+                        customerId = customer?.id,
+                        notes = invoiceNotes.ifBlank { null }
+                    ),
+                    title = "صدور فاکتور ${lines.size} قلمی",
+                    relatedId = draftId
+                )
+                repository.saveDraft(draft.copy(operationId = operationId))
+                lastDraftId = draftId
+                showToast("پیش‌نویس فاکتور ثبت شد؛ شمارهٔ رسمی بعد از تأیید سرور نمایش داده می‌شود.")
+                // ارسال بی‌درنگ
+                repository.pushNow()
+            } catch (e: Exception) {
+                invoiceStatus = SyncStatus.FAILED
+                showToast("ثبت فاکتور ناموفق بود: ${errorMessage(e)}")
             }
         }
-        showToast("پیش‌نویس فاکتور ثبت شد؛ شمارهٔ رسمی بعد از تأیید سرور نمایش داده می‌شود.")
     }
 
     /**
@@ -375,23 +512,52 @@ class AppState(private val scope: CoroutineScope) {
      * ارسال می‌شود (بخش ۱۱ نقشهٔ راه).
      */
     fun submitPayment() {
-        val number = officialNumber
-        if (number == null || invoiceStatus != SyncStatus.APPLIED) {
-            showToast("ابتدا باید فاکتور در سرور ثبت شود.")
-            return
-        }
         if (paymentStatus == SyncStatus.PENDING || paymentStatus == SyncStatus.SENDING) {
             showToast("پرداخت در حال ارسال است؛ کمی صبر کنید.")
             return
         }
+        val repository = repositoryOrNull
+        if (repository == null) {
+            // حالت نمونه (بدون اتصال به سرور)
+            val demoNumber = officialNumber
+            if (demoNumber == null || invoiceStatus != SyncStatus.APPLIED) {
+                showToast("ابتدا باید فاکتور در سرور ثبت شود.")
+                return
+            }
+            val amount = lastInvoiceTotal
+            paymentStatus = SyncStatus.PENDING
+            enqueue("invoice.pay", "پرداخت فاکتور $demoNumber") {
+                paymentStatus = SyncStatus.APPLIED
+                showToast("پرداخت ${amount.money()} تومان با روش «${paymentMethod.label}» ثبت شد.")
+                scope.launch {
+                    delay(3400)
+                    paymentStatus = SyncStatus.NONE
+                }
+            }
+            return
+        }
+
+        // حالت واقعی: پرداخت فقط بعد از Applied شدن invoice.create ارسال می‌شود
+        val invoiceId = lastInvoiceServerId
+        if (invoiceId.isNullOrBlank() || invoiceStatus != SyncStatus.APPLIED) {
+            showToast("پرداخت فقط بعد از ثبت قطعی فاکتور در سرور ممکن است.")
+            return
+        }
         val amount = lastInvoiceTotal
         paymentStatus = SyncStatus.PENDING
-        enqueue("invoice.pay", "پرداخت فاکتور $number") {
-            paymentStatus = SyncStatus.APPLIED
-            showToast("پرداخت ${amount.money()} تومان با روش «${paymentMethod.label}» ثبت شد.")
-            scope.launch {
-                delay(3400)
-                paymentStatus = SyncStatus.NONE
+        scope.launch {
+            try {
+                repository.enqueue(
+                    type = ApiConfig.OP_INVOICE_PAY,
+                    payload = OperationPayloads.invoicePay(invoiceId, amount, paymentMethod.apiValue),
+                    title = "پرداخت فاکتور ${officialNumber ?: draftNumber.orEmpty()}",
+                    relatedId = lastDraftId.orEmpty()
+                )
+                showToast("پرداخت ثبت شد و در صف ارسال قرار گرفت.")
+                repository.pushNow()
+            } catch (e: Exception) {
+                paymentStatus = SyncStatus.FAILED
+                showToast("ثبت پرداخت ناموفق بود: ${errorMessage(e)}")
             }
         }
     }
@@ -547,6 +713,25 @@ class AppState(private val scope: CoroutineScope) {
                 if (list.isNotEmpty()) {
                     shelves.clear()
                     shelves.addAll(list.map { Shelf(code = it.code.ifBlank { it.name }, name = it.name, id = it.id) })
+                }
+            }
+        }
+        scope.launch {
+            repository.observeDrafts().collect { list ->
+                // آخرین پیش‌نویس وضعیتِ فاکتور را تعیین می‌کند
+                val latest = list.firstOrNull() ?: return@collect
+                draftNumber = latest.localNumber
+                officialNumber = latest.officialNumber
+                lastInvoiceServerId = latest.serverInvoiceId
+                lastInvoiceTotal = latest.total
+                invoiceStatus = when (latest.status) {
+                    ApiConfig.STATUS_APPLIED -> SyncStatus.APPLIED
+                    ApiConfig.STATUS_CONFLICT -> SyncStatus.CONFLICT
+                    ApiConfig.STATUS_FAILED -> SyncStatus.FAILED
+                    ApiConfig.STATUS_SENDING -> SyncStatus.SENDING
+                    ApiConfig.STATUS_WAITING_AUTH -> SyncStatus.WAITING_AUTH
+                    ApiConfig.STATUS_PENDING, ApiConfig.STATUS_DRAFT -> SyncStatus.PENDING
+                    else -> SyncStatus.NONE
                 }
             }
         }

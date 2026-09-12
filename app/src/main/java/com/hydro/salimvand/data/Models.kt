@@ -76,6 +76,7 @@ data class Customer(
     val isWalkIn: Boolean = false
 )
 
+@kotlinx.serialization.Serializable
 data class CartLine(
     val productId: String,
     val quantity: Int,
