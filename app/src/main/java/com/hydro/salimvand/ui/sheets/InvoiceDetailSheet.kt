@@ -35,6 +35,7 @@ import com.hydro.salimvand.ui.theme.LocalAppColors
 import com.hydro.salimvand.util.dateTimeFa
 import com.hydro.salimvand.util.fa
 import com.hydro.salimvand.util.money
+import com.hydro.salimvand.util.moneyRial
 import com.hydro.salimvand.util.num
 
 /** جزئیات فاکتور صادرشده + پرداخت مانده */
@@ -44,8 +45,9 @@ fun InvoiceDetailContent(state: AppState, invoiceId: String) {
     val invoice = state.selectedInvoice?.takeIf { it.id == invoiceId }
         ?: state.serverInvoices.firstOrNull { it.id == invoiceId }
 
+    // مانده به ریال است؛ ورودی کاربر تومان (تبدیل فقط در UI)
     var amount by remember(invoiceId, invoice?.remaining) {
-        mutableStateOf((invoice?.remaining ?: 0L).toString())
+        mutableStateOf(com.hydro.salimvand.util.rialToTomanText(invoice?.remaining ?: 0L).toString())
     }
     var method by remember(invoiceId) { mutableStateOf(PaymentMethod.CASH) }
     val paymentItems = remember {
@@ -130,13 +132,13 @@ fun InvoiceDetailContent(state: AppState, invoiceId: String) {
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "${item.quantity.num()} × ${item.unitPrice.money()}",
+                                text = "${item.quantity.num()} × ${item.unitPrice.moneyRial()}",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = colors.text3
                             )
                         }
                         Text(
-                            text = (item.unitPrice * item.quantity).money(),
+                            text = (item.unitPrice * item.quantity).moneyRial(),
                             style = MaterialTheme.typography.titleSmall,
                             color = colors.text
                         )
@@ -151,9 +153,9 @@ fun InvoiceDetailContent(state: AppState, invoiceId: String) {
         Spacer(modifier = Modifier.height(8.dp))
 
         AppCard(modifier = Modifier.fillMaxWidth()) {
-            InvoiceTotalRow(label = "جمع فاکتور", value = "${invoice.total.money()} تومان")
+            InvoiceTotalRow(label = "جمع فاکتور", value = "${invoice.total.moneyRial()} تومان")
             Spacer(modifier = Modifier.height(6.dp))
-            InvoiceTotalRow(label = "پرداخت‌شده", value = "${invoice.paidAmount.money()} تومان")
+            InvoiceTotalRow(label = "پرداخت‌شده", value = "${invoice.paidAmount.moneyRial()} تومان")
             Spacer(modifier = Modifier.height(6.dp))
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(
@@ -163,7 +165,7 @@ fun InvoiceDetailContent(state: AppState, invoiceId: String) {
                     modifier = Modifier.weight(1f)
                 )
                 Text(
-                    text = "${invoice.remaining.money()} تومان",
+                    text = "${invoice.remaining.moneyRial()} تومان",
                     style = MaterialTheme.typography.titleMedium,
                     color = if (invoice.remaining > 0L) colors.danger else colors.ok
                 )
@@ -199,7 +201,8 @@ fun InvoiceDetailContent(state: AppState, invoiceId: String) {
                 AppButton(
                     text = "ثبت پرداخت",
                     onClick = {
-                        val value = amount.filter(Char::isDigit).toLongOrNull() ?: 0L
+                        val value = com.hydro.salimvand.util.normalizeDigits(amount)
+                            .filter(Char::isDigit).toLongOrNull() ?: 0L
                         if (value <= 0L) {
                             state.showToast("مبلغ پرداخت معتبر نیست.")
                             return@AppButton

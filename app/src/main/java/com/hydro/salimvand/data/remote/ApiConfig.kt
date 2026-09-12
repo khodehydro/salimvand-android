@@ -23,9 +23,8 @@ object ApiConfig {
     // ---- مسیرها ----
     const val AUTH_LOGIN = "/auth/login"
     const val AUTH_LOGOUT = "/auth/logout"
+    /** تنها مسیر رسمی تمدید نشست (قرارداد بک‌اند 5d71ef4): بدنه {"refreshToken": "..."} */
     const val AUTH_REFRESH = "/auth/refresh"
-    /** طبق داکیومنت رسمی مسیر تمدید نشست همین است؛ بقیه فقط برای احتیاط امتحان می‌شوند */
-    val AUTH_REFRESH_PATHS = listOf("/auth/refresh", "/auth/refresh-token", "/auth/token/refresh")
 
     const val SYNC_DEVICES = "/sync/devices"
     const val SYNC_BOOTSTRAP = "/sync/bootstrap"
@@ -33,8 +32,8 @@ object ApiConfig {
     const val SYNC_OPERATIONS = "/sync/operations"
     const val SYNC_OPERATIONS_STATUS = "/sync/operations/status"
     const val SYNC_CONFLICTS = "/sync/conflicts"
-    const val SYNC_OPERATIONS_LIST = "/sync/operations"
-    const val SYNC_OPERATIONS_RECOVER = "/sync/operations/recover"
+    // ممنوع (قرارداد 5d71ef4): GET /sync/operations وجود ندارد و
+    // POST /sync/operations/recover فقط مدیریتیِ بک‌اند است؛ اندروید صدا نمی‌زند.
 
     // ---- کاتالوگ و موجودی (داکیومنت رسمی API) ----
     const val INVENTORY_ITEMS = "/inventory/items"
@@ -58,6 +57,12 @@ object ApiConfig {
 
     /** جزئیات یک فاکتور صادرشده: GET /invoices/{id} */
     fun invoiceDetail(invoiceId: String): String = "/invoices/$invoiceId"
+
+    /**
+     * آپلود تصویر محصول (قرارداد 5d71ef4): فقط «بعد» از applied شدن product.create،
+     * به‌صورت multipart روی همین مسیر: POST /media/products/{productId}/upload
+     */
+    fun productImageUpload(productId: String): String = "/media/products/$productId/upload"
 
     fun conflictResolve(conflictId: String): String = "/sync/conflicts/$conflictId/resolve"
 

@@ -61,7 +61,9 @@ import com.hydro.salimvand.ui.theme.LocalAppColors
 import com.hydro.salimvand.util.dateTimeFa
 import com.hydro.salimvand.util.fa
 import com.hydro.salimvand.util.money
+import com.hydro.salimvand.util.moneyRial
 import com.hydro.salimvand.util.num
+import com.hydro.salimvand.util.rialToTomanText
 
 /** جزئیات محصول: نمایش کامل + ویرایش + تاریخچه + عملیات موجودی */
 @Composable
@@ -90,20 +92,24 @@ fun ProductDetailContent(state: AppState, productId: String) {
 
         Spacer(modifier = Modifier.height(12.dp))
 
-        // تصویر
-        if (product.imageUrl.isNotBlank()) {
-            AsyncImage(
-                model = product.imageUrl,
-                contentDescription = product.name,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(170.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(colors.surface2),
-                contentScale = ContentScale.Crop
+        // تصویر با سه وضعیت loaded / placeholder / error (قرارداد 5d71ef4 §۷)
+        AsyncImage(
+            model = product.imageUrl.ifBlank { product.pendingImagePath }.ifBlank { null },
+            contentDescription = product.name,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(170.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(colors.surface2),
+            contentScale = ContentScale.Crop,
+            placeholder = androidx.compose.ui.res.painterResource(
+                com.hydro.salimvand.R.drawable.product_placeholder
+            ),
+            error = androidx.compose.ui.res.painterResource(
+                com.hydro.salimvand.R.drawable.product_placeholder
             )
-            Spacer(modifier = Modifier.height(12.dp))
-        }
+        )
+        Spacer(modifier = Modifier.height(12.dp))
 
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -133,6 +139,9 @@ fun ProductDetailContent(state: AppState, productId: String) {
             DetailRow(label = "شماره قطعه", value = product.partNumber.ifEmpty { "—" })
             DetailRow(label = "بارکد", value = product.barcode.ifEmpty { "—" })
             DetailRow(label = "قفسه", value = product.shelf.fa().ifEmpty { "—" })
+            if (product.warehouse.isNotBlank()) {
+                DetailRow(label = "انبار", value = product.warehouse.fa())
+            }
             DetailRow(label = "واحد", value = product.unit)
             DetailRow(label = "برند", value = product.brand.ifEmpty { "—" }, last = true)
         }
@@ -144,7 +153,7 @@ fun ProductDetailContent(state: AppState, productId: String) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(text = "قیمت خرید", style = MaterialTheme.typography.labelSmall, color = colors.text3)
                     Text(
-                        text = "${product.buyPrice.money()} تومان",
+                        text = "${product.buyPrice.moneyRial()} تومان",
                         style = MaterialTheme.typography.titleSmall,
                         color = colors.text2
                     )
@@ -152,7 +161,7 @@ fun ProductDetailContent(state: AppState, productId: String) {
                 Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.End) {
                     Text(text = "قیمت فروش", style = MaterialTheme.typography.labelSmall, color = colors.text3)
                     Text(
-                        text = "${product.sellPrice.money()} تومان",
+                        text = "${product.sellPrice.moneyRial()} تومان",
                         style = MaterialTheme.typography.titleMedium,
                         color = colors.text
                     )
@@ -256,8 +265,9 @@ fun EditProductContent(state: AppState, productId: String) {
     var brand by remember(productId) { mutableStateOf(product.brand) }
     var partNumber by remember(productId) { mutableStateOf(product.partNumber) }
     var barcode by remember(productId) { mutableStateOf(product.barcode) }
-    var buyPrice by remember(productId) { mutableStateOf(product.buyPrice.toString()) }
-    var sellPrice by remember(productId) { mutableStateOf(product.sellPrice.toString()) }
+    // قیمت‌های دامین ریال‌اند؛ فرم ویرایش تومان نشان می‌دهد
+    var buyPrice by remember(productId) { mutableStateOf(rialToTomanText(product.buyPrice).toString()) }
+    var sellPrice by remember(productId) { mutableStateOf(rialToTomanText(product.sellPrice).toString()) }
     var minStock by remember(productId) { mutableStateOf(product.minStock.toString()) }
     var description by remember(productId) { mutableStateOf(product.description) }
     var status by remember(productId) { mutableStateOf(product.status) }
@@ -384,9 +394,9 @@ fun EditProductContent(state: AppState, productId: String) {
                     if (partNumber.trim() != product.partNumber) fields["partNumber"] = partNumber.trim()
                     if (barcode.trim() != product.barcode) fields["barcode"] = barcode.trim()
                     val buy = buyPrice.filter(Char::isDigit)
-                    if (buy != product.buyPrice.toString()) fields["buyPrice"] = buy
+                    if (buy != rialToTomanText(product.buyPrice).toString()) fields["buyPrice"] = buy
                     val sell = sellPrice.filter(Char::isDigit)
-                    if (sell != product.sellPrice.toString()) fields["sellPrice"] = sell
+                    if (sell != rialToTomanText(product.sellPrice).toString()) fields["sellPrice"] = sell
                     val min = minStock.filter(Char::isDigit)
                     if (min != product.minStock.toString()) fields["minStock"] = min
                     val newStatus = if (status == ProductStatus.ACTIVE) "active" else "hidden"
@@ -581,7 +591,7 @@ fun BarcodeContent(state: AppState) {
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "${product.sellPrice.money()} تومان • موجودی ${product.stock.num()}",
+                            text = "${product.sellPrice.moneyRial()} تومان • موجودی ${product.stock.num()}",
                             style = MaterialTheme.typography.labelSmall,
                             color = colors.text3
                         )

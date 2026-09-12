@@ -69,6 +69,7 @@ import com.hydro.salimvand.ui.theme.Motion
 import com.hydro.salimvand.util.dateFa
 import com.hydro.salimvand.util.fa
 import com.hydro.salimvand.util.money
+import com.hydro.salimvand.util.moneyRial
 import com.hydro.salimvand.util.num
 
 /** تب ۲: صدور فاکتور */
@@ -152,7 +153,7 @@ fun InvoiceScreen(state: AppState) {
                     Column {
                         TotalRow(label = "تعداد اقلام", value = state.cartCount.num())
                         Spacer(modifier = Modifier.height(6.dp))
-                        TotalRow(label = "جمع کل", value = "${state.cartTotal.money()} تومان")
+                        TotalRow(label = "جمع کل", value = "${state.cartTotal.moneyRial()} تومان")
                         Spacer(modifier = Modifier.height(8.dp))
                         Box(
                             modifier = Modifier
@@ -172,7 +173,7 @@ fun InvoiceScreen(state: AppState) {
                                 modifier = Modifier.weight(1f)
                             )
                             Text(
-                                text = "${state.cartTotal.money()} تومان",
+                                text = "${state.cartTotal.moneyRial()} تومان",
                                 style = MaterialTheme.typography.displaySmall,
                                 color = colors.text
                             )
@@ -233,7 +234,7 @@ fun InvoiceScreen(state: AppState) {
                 if (state.customer != null && (state.customer?.balance ?: 0L) > 0L) {
                     Spacer(modifier = Modifier.height(8.dp))
                     InfoPill(
-                        text = "بدهکاری قبلی: ${(state.customer?.balance ?: 0L).money()} تومان",
+                        text = "بدهکاری قبلی: ${(state.customer?.balance ?: 0L).moneyRial()} تومان",
                         tint = colors.warn,
                         background = colors.warnSoft
                     )
@@ -360,7 +361,7 @@ private fun PaymentCard(state: AppState) {
                 modifier = Modifier.weight(1f)
             )
             Text(
-                text = "${state.lastInvoiceTotal.money()} تومان",
+                text = "${state.lastInvoiceTotal.moneyRial()} تومان",
                 style = MaterialTheme.typography.titleMedium,
                 color = colors.text
             )
@@ -458,7 +459,7 @@ private fun CartLineRow(
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                    text = "قیمت واحد: ${line.unitPrice.money()} تومان",
+                    text = "قیمت واحد: ${line.unitPrice.moneyRial()} تومان",
                     style = MaterialTheme.typography.labelSmall,
                     color = colors.text3
                 )
@@ -482,7 +483,7 @@ private fun CartLineRow(
             Spacer(modifier = Modifier.width(8.dp))
             Column(horizontalAlignment = Alignment.End) {
                 Text(
-                    text = (line.unitPrice * line.quantity).money(),
+                    text = (line.unitPrice * line.quantity).moneyRial(),
                     style = MaterialTheme.typography.titleMedium,
                     color = colors.text
                 )
@@ -576,7 +577,7 @@ private fun DraftRow(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = "${draft.customerName} • ${draft.itemCount.num()} قلم • ${draft.total.money()} تومان",
+                    text = "${draft.customerName} • ${draft.itemCount.num()} قلم • ${draft.total.moneyRial()} تومان",
                     style = MaterialTheme.typography.labelSmall,
                     color = colors.text3,
                     maxLines = 1,
@@ -686,14 +687,14 @@ private fun IssuedInvoiceRow(invoice: ServerInvoice, onClick: () -> Unit) {
             }
             Column(horizontalAlignment = Alignment.End) {
                 Text(
-                    text = invoice.total.money(),
+                    text = invoice.total.moneyRial(),
                     style = MaterialTheme.typography.titleSmall,
                     color = colors.text
                 )
                 InfoPill(
                     text = when {
                         invoice.isPaid -> "تسویه شده"
-                        invoice.paidAmount > 0L -> "مانده ${invoice.remaining.money()}"
+                        invoice.paidAmount > 0L -> "مانده ${invoice.remaining.moneyRial()}"
                         else -> "پرداخت نشده"
                     },
                     tint = when {

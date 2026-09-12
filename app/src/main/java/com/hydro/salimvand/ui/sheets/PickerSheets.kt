@@ -54,6 +54,7 @@ import com.hydro.salimvand.ui.theme.Dimens
 import com.hydro.salimvand.ui.theme.LocalAppColors
 import com.hydro.salimvand.util.fa
 import com.hydro.salimvand.util.money
+import com.hydro.salimvand.util.moneyRial
 import com.hydro.salimvand.util.normalizeDigits
 import com.hydro.salimvand.util.num
 
@@ -155,7 +156,7 @@ private fun PickerProductRow(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = "$categoryName • ${product.sellPrice.money()} تومان",
+                    text = "$categoryName • ${product.sellPrice.moneyRial()} تومان",
                     style = MaterialTheme.typography.labelSmall,
                     color = colors.text3,
                     maxLines = 1,
@@ -330,7 +331,7 @@ private fun CustomerRow(customer: Customer, onSelect: () -> Unit) {
             }
             if (customer.balance > 0L) {
                 InfoPill(
-                    text = "بدهکار ${customer.balance.money()}",
+                    text = "بدهکار ${customer.balance.moneyRial()}",
                     tint = colors.warn,
                     background = colors.warnSoft
                 )

@@ -7,9 +7,10 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 /**
- * سازنده‌های Payload برای هر نوع عملیات، مطابق با قرارداد سرور (بخش‌های ۹ تا ۱۲ نقشهٔ راه).
+ * سازنده‌های Payload برای هر نوع عملیات (قرارداد بک‌اند 5d71ef4).
  *
- * مبالغ در برنامه تومان هستند و مطابق داکیومنت با واحد ریال ارسال می‌شوند.
+ * قرارداد پول: مبالغ دامین «ریال»‌اند و همان‌طور (رشتهٔ ریالی) ارسال می‌شوند.
+ * استثنا: ورودی‌های متنی کاربر (تومان) که در productUpdate/ادغام، همان‌جا به ریال می‌روند.
  *
  * هر Command یک Payload مشخص دارد؛ OperationId جداگانه و ثابت تولید می‌شود
  * و اینجا فقط بدنهٔ عملیات ساخته می‌شود.
@@ -37,42 +38,48 @@ object OperationPayloads {
             put("locationId", locationId)
         }
 
+    /**
+     * قیمت‌ها ورودی «ریال» می‌گیرند (از دامین) و همان‌طور رشته‌ای ارسال می‌شوند.
+     * تصویر جزو create نیست و جداگانه آپلود می‌شود (قرارداد 5d71ef4 §۷).
+     */
     fun productCreate(
         name: String,
         categoryId: String?,
         partNumber: String?,
         barcode: String?,
-        buyPrice: Long?,
-        sellPrice: Long?,
+        buyPriceRial: Long?,
+        sellPriceRial: Long?,
         initialStock: Int?,
         locationId: String?,
         minStock: Int?,
-        description: String?
+        description: String?,
+        status: String? = null
     ): JsonObject = buildJsonObject {
         put("name", name)
         if (!categoryId.isNullOrBlank()) put("categoryId", categoryId)
         if (!partNumber.isNullOrBlank()) put("partNumber", partNumber)
         if (!barcode.isNullOrBlank()) put("barcode", barcode)
-        if (buyPrice != null) put("buyPrice", EntityMapper.tomanToRial(buyPrice).toString())
-        if (sellPrice != null) put("sellPrice", EntityMapper.tomanToRial(sellPrice).toString())
+        if (buyPriceRial != null) put("buyPrice", buyPriceRial.toString())
+        if (sellPriceRial != null) put("sellPrice", sellPriceRial.toString())
         if (initialStock != null) put("initialStock", initialStock)
         if (!locationId.isNullOrBlank()) put("locationId", locationId)
         if (minStock != null) put("minStock", minStock)
         if (!description.isNullOrBlank()) put("description", description)
+        if (!status.isNullOrBlank()) put("status", status)
     }
 
     private val PRICE_KEYS = setOf("buyPrice", "purchasePrice", "sellPrice", "salePrice", "price")
 
     /**
      * ویرایش محصول: فقط فیلدهای تغییریافته.
-     * قیمت‌ها در رابط تومان‌اند و به ریالِ رشته‌ای تبدیل می‌شوند.
+     * قیمت‌ها در رابط تومان‌اند (حتی با ارقام فارسی) و به ریالِ رشته‌ای تبدیل می‌شوند.
      */
     fun productUpdate(productId: String, fields: Map<String, String>): JsonObject =
         buildJsonObject {
             put("productId", productId)
             fields.forEach { (key, value) ->
                 if (key in PRICE_KEYS) {
-                    val toman = value.filter(Char::isDigit).toLongOrNull()
+                    val toman = com.hydro.salimvand.util.normalizeDigits(value).filter(Char::isDigit).toLongOrNull()
                     if (toman != null) put(key, EntityMapper.tomanToRial(toman).toString())
                     else put(key, value)
                 } else {
@@ -82,23 +89,24 @@ object OperationPayloads {
         }
 
     /**
-     * items: سه‌تایی (شناسهٔ آیتم موجودی، تعداد، قیمت واحد به تومان).
-     * برای مشتری حضوری/جدید که شناسهٔ سروری ندارد، نام و شماره ارسال می‌شود
-     * تا سرور به‌جای customerId نامعتبر، فروش نقدی/مشتری جدید را ثبت کند.
+     * items: سه‌تایی (شناسهٔ آیتم موجودی، تعداد، قیمت واحد به «ریال» از سبد).
+     * قرارداد رسمی: {items, customerName, customerMobile, notes}.
+     * customerId فقط وقتی فرستاده می‌شود که مشتری واقعاً از سرور انتخاب شده باشد
+     * (اگر سرور فیلد اضافه را نپذیرد، باید حذف شود — انحراف فرضی).
      */
     fun invoiceCreate(
         items: List<Triple<String, Int, Long>>,
         customerId: String?,
         notes: String?,
         customerName: String? = null,
-        customerPhone: String? = null
+        customerMobile: String? = null
     ): JsonObject {
         val itemsArray = JsonArray(
-            items.map { (itemId, quantity, unitPrice) ->
+            items.map { (itemId, quantity, unitPriceRial) ->
                 buildJsonObject {
                     put("inventoryItemId", itemId)
                     put("quantity", quantity)
-                    put("unitPrice", EntityMapper.tomanToRial(unitPrice).toString())
+                    put("unitPrice", unitPriceRial.toString())
                 }
             }
         )
@@ -106,16 +114,16 @@ object OperationPayloads {
             put("items", itemsArray)
             if (!customerId.isNullOrBlank()) put("customerId", customerId)
             if (!customerName.isNullOrBlank()) put("customerName", customerName)
-            if (!customerPhone.isNullOrBlank()) put("customerPhone", customerPhone)
+            if (!customerMobile.isNullOrBlank()) put("customerMobile", customerMobile)
             if (!notes.isNullOrBlank()) put("notes", notes)
         }
     }
 
-    /** method یکی از: cash | card | transfer | credit */
-    fun invoicePay(invoiceId: String, amount: Long, method: String, notes: String? = null): JsonObject =
+    /** method یکی از: cash | card | transfer | credit — مبلغ ورودی «ریال» است */
+    fun invoicePay(invoiceId: String, amountRial: Long, method: String, notes: String? = null): JsonObject =
         buildJsonObject {
             put("invoiceId", invoiceId)
-            put("amount", EntityMapper.tomanToRial(amount).toString())
+            put("amount", amountRial.toString())
             put("method", method)
             if (!notes.isNullOrBlank()) put("notes", notes)
         }

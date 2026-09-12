@@ -94,9 +94,10 @@ object EntityMapper {
             ?: pickCount(scopes, *STOCK_KEYS)
             ?: 0
 
-        // قیمت‌ها: رشته‌ای و به ریال
-        val sellPrice = rialToToman(pickAmount(scopes, *SELL_PRICE_KEYS))
-        val buyPrice = rialToToman(pickAmount(scopes, *BUY_PRICE_KEYS))
+        // قیمت‌ها: رشته‌ای و به ریال؛ در دامین دقیق (ریال) نگه داشته می‌شوند و
+        // فقط در UI به تومان تبدیل می‌گردند (قرارداد بک‌اند 5d71ef4)
+        val sellPrice = pickAmount(scopes, *SELL_PRICE_KEYS) ?: 0L
+        val buyPrice = pickAmount(scopes, *BUY_PRICE_KEYS) ?: 0L
         val minStock = pickCount(scopes, *MIN_STOCK_KEYS) ?: 0
 
         // قفسه: یا نام/کد مستقیم، یا شناسه‌ای که به نام ترجمه می‌شود
@@ -123,6 +124,7 @@ object EntityMapper {
                 .ifBlank { idOf(categoryNode) },
             brand = pickText(scopes, "brand", "brandName", "brandTitle", "manufacturer", "make").orEmpty(),
             shelf = shelf,
+            warehouse = pickText(scopes, "warehouse", "warehouseName", "parentLocation", "parentLocationName", "locationParent").orEmpty(),
             buyPrice = buyPrice,
             sellPrice = sellPrice,
             stock = stock,
@@ -254,17 +256,17 @@ object EntityMapper {
 
     // ------------------------------------------------------------------ فاکتور و تراکنش
 
-    /** آمار کل انبار از GET /inventory/summary (مبالغ سرور به ریال → تومان) */
+    /** آمار کل انبار از GET /inventory/summary (مبالغ ریال، دقیق در دامین) */
     fun inventorySummary(raw: JsonObject): InventorySummary = InventorySummary(
         itemCount = JsonPick.count(raw, "itemCount", "items", "totalItems") ?: 0,
         totalQuantity = JsonPick.count(raw, "totalQuantity", "totalStock", "quantity") ?: 0,
-        purchaseValue = rialToToman(JsonPick.number(raw, "purchaseValue", "buyValue", "costValue")),
-        saleValue = rialToToman(JsonPick.number(raw, "saleValue", "sellValue", "retailValue")),
+        purchaseValue = JsonPick.number(raw, "purchaseValue", "buyValue", "costValue") ?: 0L,
+        saleValue = JsonPick.number(raw, "saleValue", "sellValue", "retailValue") ?: 0L,
         lowStockCount = JsonPick.count(raw, "lowStockCount", "lowStock") ?: 0,
         outOfStockCount = JsonPick.count(raw, "outOfStockCount", "outOfStock") ?: 0
     )
 
-    /** فاکتور صادرشدهٔ سرور (مبالغ به تومان نرمال می‌شوند) */
+    /** فاکتور صادرشدهٔ سرور (مبالغ ریال، دقیق در دامین) */
     fun serverInvoice(raw: JsonElement, now: Long): ServerInvoiceEntity {
         val obj = raw as? JsonObject
         val id = JsonPick.text(raw, "id", "_id", "invoiceId").orEmpty()
@@ -287,8 +289,8 @@ object EntityMapper {
             itemCount = JsonPick.count(raw, "itemCount", "linesCount").let {
                 if (it != null && it > 0) it else items.size
             },
-            total = rialToToman(JsonPick.number(raw, "total", "totalAmount", "grandTotal", "amount", "finalAmount", "sum")),
-            paidAmount = rialToToman(JsonPick.number(raw, "paidAmount", "paid", "totalPaid", "payedAmount")),
+            total = JsonPick.number(raw, "total", "totalAmount", "grandTotal", "amount", "finalAmount", "sum") ?: 0L,
+            paidAmount = JsonPick.number(raw, "paidAmount", "paid", "totalPaid", "payedAmount") ?: 0L,
             status = JsonPick.text(raw, "status", "state", "paymentStatus").orEmpty(),
             createdAt = parseTime(JsonPick.text(raw, "createdAt", "created_at", "date", "issuedAt")) ?: now,
             updatedAt = now
@@ -302,7 +304,7 @@ object EntityMapper {
         return buildJsonObject {
             put("productName", name)
             put("quantity", JsonPick.count(raw, "quantity", "qty", "count") ?: 0)
-            put("unitPrice", rialToToman(JsonPick.number(raw, "unitPrice", "price", "sellPrice", "salePrice")))
+            put("unitPrice", JsonPick.number(raw, "unitPrice", "price", "sellPrice", "salePrice") ?: 0L)
             JsonPick.text(raw, "productId", "product_id", "inventoryItemId", "itemId")?.let {
                 put("productId", it)
             }
@@ -337,7 +339,7 @@ object EntityMapper {
         id = JsonPick.text(raw, "id", "_id").orEmpty(),
         name = JsonPick.text(raw, "name", "title", "fullName", "displayName", "label").orEmpty(),
         phone = JsonPick.text(raw, "phone", "mobile", "phoneNumber", "tel").orEmpty(),
-        balance = rialToToman(JsonPick.number(raw, "balance", "credit", "accountBalance", "remaining")),
+        balance = JsonPick.number(raw, "balance", "credit", "accountBalance", "remaining") ?: 0L,
         updatedAt = now,
         deletedAt = deletedAt(raw, now)
     )

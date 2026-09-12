@@ -8,7 +8,10 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** تست نگاشت پاسخ سرور به موجودیت‌های محلی */
+/**
+ * تست نگاشت پاسخ سرور به موجودیت‌های محلی.
+ * قرارداد بک‌اند 5d71ef4: مبالغ در دامین «ریال» دقیق می‌مانند و فقط در UI به تومان می‌روند.
+ */
 class EntityMapperTest {
 
     @Test
@@ -19,7 +22,7 @@ class EntityMapperTest {
     }
 
     @Test
-    fun `ردیف موجودی به محصول نگاشت می‌شود`() {
+    fun `ردیف موجودی به محصول نگاشت می‌شود و قیمت ریال دقیق می‌ماند`() {
         val row = buildJsonObject {
             put("id", "row-1")
             put("productId", "p-1")
@@ -29,14 +32,16 @@ class EntityMapperTest {
             put("purchasePrice", "1850000")
             put("shelf", "A-01")
             put("brand", "الیگ")
+            put("warehouse", "انبار مرکزی")
         }
         val entity = EntityMapper.product(row, emptyMap(), emptyMap(), emptyMap(), 1000L)
         assertEquals("p-1", entity.id)
         assertEquals("row-1", entity.itemId)
         assertEquals(24, entity.stock)
-        assertEquals(245_000L, entity.sellPrice)
-        assertEquals(185_000L, entity.buyPrice)
+        assertEquals(2_450_000L, entity.sellPrice)
+        assertEquals(1_850_000L, entity.buyPrice)
         assertEquals("A-01", entity.shelf)
+        assertEquals("انبار مرکزی", entity.warehouse)
         assertEquals("الیگ", entity.brand)
     }
 
@@ -86,7 +91,7 @@ class EntityMapperTest {
     }
 
     @Test
-    fun `فاکتور سرور با مبالغ تومان نرمال می‌شود`() {
+    fun `فاکتور سرور با مبالغ ریال دقیق ذخیره می‌شود`() {
         val raw = buildJsonObject {
             put("id", "inv-1")
             put("number", "SLM-1403-1001")
@@ -105,11 +110,12 @@ class EntityMapperTest {
         val entity = EntityMapper.serverInvoice(raw, 0L)
         assertEquals("inv-1", entity.id)
         assertEquals("SLM-1403-1001", entity.number)
-        assertEquals(1_000_000L, entity.total)
-        assertEquals(400_000L, entity.paidAmount)
+        assertEquals(10_000_000L, entity.total)
+        assertEquals(4_000_000L, entity.paidAmount)
         assertEquals(1, entity.itemCount)
         assertTrue(entity.createdAt > 0L)
         assertTrue(entity.itemsJson.contains("لنت ترمز"))
+        assertTrue(entity.itemsJson.contains("2450000"))
     }
 
     @Test
@@ -125,8 +131,8 @@ class EntityMapperTest {
         val summary = EntityMapper.inventorySummary(raw)
         assertEquals(120, summary.itemCount)
         assertEquals(850, summary.totalQuantity)
-        assertEquals(125_000_000L, summary.purchaseValue)
-        assertEquals(178_000_000L, summary.saleValue)
+        assertEquals(1_250_000_000L, summary.purchaseValue)
+        assertEquals(1_780_000_000L, summary.saleValue)
         assertEquals(12, summary.lowStockCount)
         assertEquals(4, summary.outOfStockCount)
     }

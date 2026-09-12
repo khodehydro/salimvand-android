@@ -69,6 +69,9 @@ data class Product(
     val categoryId: String,
     val brand: String,
     val shelf: String,
+    /** انبار/مکان والد قفسه (از سرور) */
+    val warehouse: String = "",
+    /** مبالغ دامین همیشه ریال‌اند؛ تبدیل به تومان فقط در UI */
     val buyPrice: Long,
     val sellPrice: Long,
     val stock: Int,
@@ -81,6 +84,8 @@ data class Product(
     val itemId: String = "",
     /** آدرس مستقیم تصویر (قابل استفاده در Coil)؛ خالی یعنی بدون تصویر */
     val imageUrl: String = "",
+    /** مسیر فایل محلی تصویرِ در انتظار آپلود (پس از applied شدن آپلود می‌شود) */
+    val pendingImagePath: String = "",
     val description: String = ""
 )
 
@@ -97,7 +102,7 @@ data class InventorySummary(
     val outOfStockCount: Int = 0
 )
 
-/** یک قلم از فاکتور صادرشده (قیمت واحد به تومان) */
+/** یک قلم از فاکتور صادرشده (قیمت واحد به ریال؛ نمایش در UI به تومان) */
 data class InvoiceItemView(
     val productName: String,
     val quantity: Int,
@@ -106,7 +111,7 @@ data class InvoiceItemView(
 )
 
 /**
- * فاکتور صادرشده در سرور (مبالغ به تومان).
+ * فاکتور صادرشده در سرور (مبالغ به ریال؛ نمایش در UI به تومان).
  * کش محلی دارد تا در حالت آفلاین هم دیده شود.
  */
 data class ServerInvoice(
@@ -207,7 +212,7 @@ enum class ConflictDecision(val label: String, val apiValue: String) {
     NEW_DRAFT("ساخت پیش‌نویس جدید", "create_new_draft")
 }
 
-/** فرم ایجاد محصول */
+/** فرم ایجاد محصول (قیمت‌های ورودی کاربر به تومان‌اند و هنگام ارسال به ریال می‌روند) */
 data class ProductDraft(
     val name: String = "",
     val categoryId: String = "",
@@ -221,6 +226,7 @@ data class ProductDraft(
     val shelf: String = "",
     val status: ProductStatus = ProductStatus.ACTIVE,
     val description: String = "",
-    val imageUrl: String = "",
+    /** مسیر فایل محلی تصویر انتخاب‌شده (در کش برنامه) برای آپلود پس از ثبت */
+    val imagePath: String = "",
     val unit: String = "عدد"
 )

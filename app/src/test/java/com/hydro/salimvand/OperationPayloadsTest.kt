@@ -11,7 +11,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
-/** تست قرارداد Payload عملیات‌ها با سرور */
+/** تست قرارداد Payload عملیات‌ها با سرور (بک‌اند 5d71ef4) */
 class OperationPayloadsTest {
 
     @Test
@@ -20,6 +20,7 @@ class OperationPayloadsTest {
         assertEquals("item-1", receive.getValue("itemId").jsonPrimitive.content)
         assertEquals(10, receive.getValue("quantity").jsonPrimitive.content.toInt())
 
+        // اصلاح، دلتاست (مثبت یا منفی)
         val adjust = OperationPayloads.inventoryAdjust("item-1", -2, "کسری شمارش")
         assertEquals(-2, adjust.getValue("quantity").jsonPrimitive.content.toInt())
     }
@@ -34,7 +35,7 @@ class OperationPayloadsTest {
     @Test
     fun `ایجاد فاکتور با قیمت ریال رشته‌ای`() {
         val payload = OperationPayloads.invoiceCreate(
-            items = listOf(Triple("item-1", 2, 245_000L)),
+            items = listOf(Triple("item-1", 2, 2_450_000L)),
             customerId = "c-1",
             notes = "ثبت از اندروید"
         )
@@ -48,17 +49,18 @@ class OperationPayloadsTest {
     }
 
     @Test
-    fun `فاکتور حضوری نام مشتری می‌فرستد نه شناسه نامعتبر`() {
+    fun `فاکتور حضوری نام و موبایل می‌فرستد نه شناسه نامعتبر`() {
         val payload = OperationPayloads.invoiceCreate(
-            items = listOf(Triple("item-1", 1, 100_000L)),
+            items = listOf(Triple("item-1", 1, 1_000_000L)),
             customerId = null,
             notes = null,
             customerName = "حسن رضایی",
-            customerPhone = "09123456789"
+            customerMobile = "09123456789"
         )
         assertNull(payload["customerId"])
         assertEquals("حسن رضایی", payload.getValue("customerName").jsonPrimitive.content)
-        assertEquals("09123456789", payload.getValue("customerPhone").jsonPrimitive.content)
+        assertEquals("09123456789", payload.getValue("customerMobile").jsonPrimitive.content)
+        assertNull(payload["customerPhone"])
     }
 
     @Test
@@ -74,8 +76,8 @@ class OperationPayloadsTest {
     }
 
     @Test
-    fun `پرداخت فاکتور با روش مجاز`() {
-        val payload = OperationPayloads.invoicePay("inv-1", 500_000L, "cash")
+    fun `پرداخت فاکتور با مبلغ ریال و روش مجاز`() {
+        val payload = OperationPayloads.invoicePay("inv-1", 5_000_000L, "cash")
         assertEquals("inv-1", payload.getValue("invoiceId").jsonPrimitive.content)
         assertEquals("5000000", payload.getValue("amount").jsonPrimitive.content)
         assertEquals("cash", payload.getValue("method").jsonPrimitive.content)
@@ -88,17 +90,20 @@ class OperationPayloadsTest {
             categoryId = null,
             partNumber = null,
             barcode = "123",
-            buyPrice = 185_000L,
-            sellPrice = 245_000L,
+            buyPriceRial = 1_850_000L,
+            sellPriceRial = 2_450_000L,
             initialStock = 10,
             locationId = null,
             minStock = 3,
-            description = null
+            description = null,
+            status = "active"
         )
         assertEquals("لنت ترمز", payload.getValue("name").jsonPrimitive.content)
         assertNull(payload["categoryId"])
         assertNull(payload["locationId"])
         assertEquals("1850000", payload.getValue("buyPrice").jsonPrimitive.content)
+        assertEquals("2450000", payload.getValue("sellPrice").jsonPrimitive.content)
+        assertEquals("active", payload.getValue("status").jsonPrimitive.content)
         assertEquals(10, payload.getValue("initialStock").jsonPrimitive.content.toInt())
     }
 }

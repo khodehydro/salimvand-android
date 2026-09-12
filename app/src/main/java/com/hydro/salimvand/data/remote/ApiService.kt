@@ -10,11 +10,14 @@ import kotlinx.serialization.serializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import java.net.URLEncoder
@@ -126,15 +129,17 @@ class ApiService(private val store: SecureStore) {
         if (access.isNullOrBlank()) throw ApiException(200, "پاسخ ورود شامل توکن نبود")
         store.accessToken = access
         store.refreshToken = tokens.refresh
+        tokens.userName?.let { store.userName = it }
         store.deviceRegistered = false
         Log.i(TAG, "ورود موفق؛ توکن Refresh دریافت شد: ${tokens.refresh != null}")
     }
 
     /** فقط یک بار پس از ۴۰۱ صدا زده می‌شود؛ در صورت شکست باید کاربر دوباره وارد شود */
     /**
-     * تمدید نشست با Refresh Token (بخش ۳ نقشهٔ راه).
-     * چون قرارداد دقیقِ تمدید هنوز قطعی نیست، چند شکل رایج امتحان می‌شود
-     * و نتیجه در لاگ ثبت می‌گردد (بدون نمایش خودِ توکن‌ها).
+     * تمدید نشست با Refresh Token — تنها مسیر رسمی (قرارداد بک‌اند 5d71ef4):
+     * POST /auth/refresh با بدنه {"refreshToken": "..."}.
+     * سرور Refresh Token جدید هم می‌دهد (چرخش) و جایگزین قبلی می‌شود.
+     * فقط یک بار برای هر درخواستِ 401خورده صدا زده می‌شود.
      */
     private fun refreshAccessToken(): Boolean {
         val current = store.refreshToken
@@ -142,49 +147,32 @@ class ApiService(private val store: SecureStore) {
             Log.w(TAG, "توکن Refresh در دسترس نیست؛ تمدید نشست ممکن نیست")
             return false
         }
-        ApiConfig.AUTH_REFRESH_PATHS.forEach { path ->
-            if (tryRefresh(path, bodyStyle = 0, refreshToken = current)) return true
-            if (tryRefresh(path, bodyStyle = 1, refreshToken = current)) return true
-            if (tryRefresh(path, bodyStyle = 2, refreshToken = current)) return true
-        }
-        Log.w(TAG, "هیچ‌کدام از مسیرهای تمدید نشست پاسخ نداد")
-        return false
-    }
-
-    /** bodyStyle: ۰ = refreshToken در بدنه، ۱ = refresh_token در بدنه، ۲ = توکن در هدر Authorization */
-    private fun tryRefresh(path: String, bodyStyle: Int, refreshToken: String): Boolean {
         return try {
-            val builder = requestBuilder(ApiConfig.url(path), null)
-            when (bodyStyle) {
-                0 -> builder.post(json.encodeToString(RefreshRequest(refreshToken)).toRequestBody(JSON_MEDIA))
-                1 -> builder.post(
-                    buildJsonObject { put("refresh_token", refreshToken) }.toString().toRequestBody(JSON_MEDIA)
-                )
-                else -> builder
-                    .addHeader("Authorization", "Bearer $refreshToken")
-                    .post("{}".toRequestBody(JSON_MEDIA))
-            }
+            val builder = requestBuilder(ApiConfig.url(ApiConfig.AUTH_REFRESH), null)
+            builder.post(json.encodeToString(RefreshRequest(current)).toRequestBody(JSON_MEDIA))
             val response = client.newCall(builder.build()).execute()
             val code = response.code
             val raw = response.use { it.body?.string().orEmpty() }
-            Log.i(TAG, "تمدید نشست $path (روش $bodyStyle): کد پاسخ $code")
+            Log.i(TAG, "تمدید نشست ${ApiConfig.AUTH_REFRESH}: کد پاسخ $code")
             if (!response.isSuccessful) return false
             val tokens = json.decodeFromString<AuthTokens>(dataNode(json.parseToJsonElement(raw)).toString())
             val access = tokens.access
             if (access.isNullOrBlank()) return false
             store.accessToken = access
+            // چرخش توکن: Refresh جدید جایگزین قبلی می‌شود
             tokens.refresh?.let { store.refreshToken = it }
-            Log.i(TAG, "نشست با موفقیت تمدید شد از $path (روش $bodyStyle)")
+            tokens.userName?.let { store.userName = it }
+            Log.i(TAG, "نشست با موفقیت تمدید شد")
             true
         } catch (e: Exception) {
-            Log.w(TAG, "تلاش برای تمدید نشست از $path ناموفق بود", e)
+            Log.w(TAG, "تمدید نشست ناموفق بود", e)
             false
         }
     }
 
     // ------------------------------------------------------------------ Sync
 
-    suspend fun registerDevice(name: String = "Android") {
+    suspend fun registerDevice(name: String = "Android Admin") {
         post<Unit, DeviceRequest>(ApiConfig.SYNC_DEVICES, DeviceRequest(store.deviceId, name))
     }
 
@@ -241,15 +229,43 @@ class ApiService(private val store: SecureStore) {
     suspend fun invoiceCustomers(search: String): List<JsonElement> =
         rows(ApiConfig.INVOICES_CUSTOMERS, mapOf("search" to search))
 
-    // ------------------------------------------------------------------ تطبیق و بازیابی صف
+    // ------------------------------------------------------------------ آپلود تصویر محصول
 
-    /** عملیات‌های بازِ سمت سرور: GET /sync/operations?status=pending */
-    suspend fun pendingOperations(): List<JsonElement> =
-        rows(ApiConfig.SYNC_OPERATIONS_LIST, mapOf("status" to "pending"))
-
-    /** بازیابی مغایرت صف: POST /sync/operations/recover */
-    suspend fun recoverOperations(operationIds: List<String>): JsonObject =
-        post(ApiConfig.SYNC_OPERATIONS_RECOVER, RecoverRequest(operationIds))
+    /**
+     * آپلود تصویر محصولِ «ثبت‌شده» (قرارداد 5d71ef4): فقط بعد از applied شدن
+     * product.create، به‌صورت multipart روی POST /media/products/{id}/upload.
+     * خروجی: imageUrl نهایی (رشتهٔ خالی یعنی آپلود موفق ولی آدرس برنگشت).
+     * نکتهٔ قراردادی: نام فیلد multipart در سند سرور مشخص نشده؛ «image» فرض شده است.
+     */
+    suspend fun uploadProductImage(productId: String, file: java.io.File): String =
+        withContext(Dispatchers.IO) {
+            val body = MultipartBody.Builder()
+                .setType(MultipartBody.FORM)
+                .addFormDataPart(
+                    "image",
+                    file.name,
+                    file.asRequestBody("image/*".toMediaType())
+                )
+                .build()
+            val request = requestBuilder(ApiConfig.url(ApiConfig.productImageUpload(productId)), store.accessToken)
+                .post(body)
+                .build()
+            client.newCall(request).execute().use { response ->
+                val raw = response.body?.string().orEmpty()
+                if (!response.isSuccessful) throw ApiException(response.code, raw)
+                val node = dataNode(json.parseToJsonElement(raw.ifBlank { "{}" }))
+                // پاسخ سرور شکل ثابتِ مستندی ندارد؛ همهٔ حالت‌های محتمل خوانده می‌شود
+                (node as? JsonPrimitive)?.content?.takeIf { it.isNotBlank() }
+                    ?: ((node as? JsonObject)?.let { obj ->
+                        JsonPick.text(obj, "imageUrl", "url", "image", "src")
+                            ?: JsonPick.text(obj, "path").let { path ->
+                                if (path.isNullOrBlank()) null
+                                else if (path.startsWith("http")) path
+                                else ApiConfig.WEB_BASE + path
+                            }
+                    } ?: "")
+            }
+        }
 
     /** آمار کل انبار: تعداد اقلام، مجموع موجودی، ارزش خرید و فروش، کم‌موجود و ناموجود */
     suspend fun inventorySummary(): JsonObject =

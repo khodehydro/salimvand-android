@@ -54,6 +54,13 @@ data class AuthTokens(
     /** نام فیلدها در پیاده‌سازی‌های مختلف فرق می‌کند؛ همهٔ حالت‌های رایج پوشش داده می‌شود */
     val access: String? get() = accessToken ?: access_token ?: token
     val refresh: String? get() = refreshToken ?: refresh_token
+
+    /** نام نمایشی کاربر از آبجکت user (برای نمایش «واردشده به‌عنوان …») */
+    val userName: String?
+        get() = (user as? JsonObject)?.let { obj ->
+            (obj["name"] as? JsonPrimitive)?.content
+                ?: (obj["username"] as? JsonPrimitive)?.content
+        }
 }
 
 // ---------- بوت‌استرپ ----------
@@ -178,7 +185,9 @@ data class OperationAck(
     val status: String? = null,
     val serverId: String? = null,
     val result: JsonElement? = null,
-    val conflictId: String? = null
+    val conflictId: String? = null,
+    /** اگر true باشد یعنی همین operationId قبلاً اعمال شده (تکرار امن) */
+    val duplicate: Boolean = false
 )
 
 @Serializable
@@ -209,6 +218,6 @@ data class ConflictDto(
 data class ResolveRequest(val decision: String, val reason: String? = null)
 
 // ---------- بازیابی ----------
-
-@Serializable
-data class RecoverRequest(val operationIds: List<String> = emptyList())
+// (حذف شد: POST /sync/operations/recover فقط مدیریتیِ بک‌اند است و اندروید
+//  طبق قرارداد 5d71ef4 آن را صدا نمی‌زند؛ به‌جایش ارسال مجدد همان operationId
+//  یا استعلام وضعیت با POST /sync/operations/status انجام می‌شود.)

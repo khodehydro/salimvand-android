@@ -141,8 +141,8 @@ fun SyncQueueContent(state: AppState) {
         }
 
         AppButton(
-            text = "بازیابی و تطبیق صف با سرور",
-            onClick = { state.recoverQueue() },
+            text = "بررسی وضعیت عملیات در سرور",
+            onClick = { state.reconcileQueue() },
             variant = AppButtonVariant.Soft,
             icon = Icons.Outlined.Sync,
             modifier = Modifier.fillMaxWidth()

@@ -27,6 +27,16 @@ fun Int.num(): String = toLong().money()
 fun Long.num(): String = money()
 fun Int.fa(): String = toLong().money()
 
+/**
+ * قرارداد پول (بک‌اند 5d71ef4): همهٔ مبالغ در دامین «ریال» نگه داشته می‌شوند
+ * و «فقط در UI» به تومان تبدیل می‌گردند. money() ورودی تومان می‌گیرد؛
+ * moneyRial() ورودی ریال می‌گیرد و خودش تبدیل می‌کند.
+ */
+fun Long.rialToTomanText(): Long = this / 10L
+
+/** نمایش مبلغ ریالی به تومان با جداکنندهٔ هزارگان */
+fun Long.moneyRial(): String = rialToTomanText().money()
+
 /** نمایش مبلغ با واحد پول */
 fun Long.price(): String = "${money()} تومان"
 

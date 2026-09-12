@@ -85,6 +85,7 @@ class SyncRepository(
         syncInventory()
         pull()
         pushPending()
+        runCatching { uploadPendingImages() }
         pull()
         // بعد از اعمال عملیات، مقدار قطعی موجودی و فاکتورها دوباره از سرور گرفته می‌شود
         syncInventory()
@@ -103,6 +104,7 @@ class SyncRepository(
         recoverStuckOperations()
         runCatching { pull(maxPages = 3) }
         runCatching { pushPending() }
+        runCatching { uploadPendingImages() }
         runCatching { syncInventory() }
         runCatching { syncInvoices() }
         runCatching { refreshConflicts() }
@@ -123,7 +125,7 @@ class SyncRepository(
     suspend fun registerDeviceIfNeeded() {
         if (store.deviceRegistered) return
         try {
-            api.registerDevice("Android")
+            api.registerDevice("Android Admin")
             store.deviceRegistered = true
         } catch (e: Exception) {
             Log.w(TAG, "ثبت دستگاه انجام نشد", e)
@@ -152,14 +154,22 @@ class SyncRepository(
      * دریافت ردیف‌های موجودی از GET /inventory/items — منبع اصلی دادهٔ تب محصولات.
      *
      * هر ردیف شامل اطلاعات محصول، دسته، برند، بارکد، تعداد، قیمت خرید، قیمت فروش،
-     * مکان و قفسه است. مبالغ به ریال هستند و اینجا به تومان تبدیل می‌شوند.
+     * مکان و قفسه است. مبالغ ریال‌اند و دقیق (ریال) در کش نگه داشته می‌شوند.
      * شکستِ این مرحله نباید کل همگام‌سازی را متوقف کند.
      */
-    suspend fun syncInventory(): Boolean {
+    suspend fun syncInventory(): Boolean = fetchInventoryItems(emptyMap())
+
+    /**
+     * دریافت موجودی با فیلتر سروری (قرارداد 5d71ef4 §۶):
+     * q (جست‌وجو)، brandId، locationId، status=low|out.
+     * نتیجه فقط Upsert می‌شود (کشِ بقیه دست نمی‌خورد) و تعداد ردیف‌ها برمی‌گردد.
+     */
+    suspend fun fetchInventoryItems(query: Map<String, String>): Boolean {
         if (!store.isLoggedIn()) return false
         return try {
-            val rows = api.inventoryItems()
-            if (rows.isEmpty()) return false
+            val rows = api.inventoryItems(query)
+            // جست‌وجوی فیلتردارِ بدون نتیجه معتبر است؛ ولی سینک کاملِ خالی یعنی مشکل
+            if (rows.isEmpty()) return query.isNotEmpty()
             val locationNames = buildLocationNames()
             val now = System.currentTimeMillis()
             val entities = rows.map { EntityMapper.product(it, emptyMap(), emptyMap(), locationNames, now) }
@@ -170,8 +180,8 @@ class SyncRepository(
                 val sample = entities.first()
                 Log.d(
                     TAG,
-                    "نگاشت نمونه: نام=${sample.name} | فروش=${sample.sellPrice} تومان | " +
-                        "خرید=${sample.buyPrice} تومان | موجودی=${sample.stock} | " +
+                    "نگاشت نمونه: نام=${sample.name} | فروش=${sample.sellPrice} ریال | " +
+                        "خرید=${sample.buyPrice} ریال | موجودی=${sample.stock} | " +
                         "قفسه=${sample.shelf} | itemId=${sample.itemId}"
                 )
             }
@@ -205,6 +215,7 @@ class SyncRepository(
         if (!store.isLoggedIn()) return
         recoverStuckOperations()
         pushPending()
+        runCatching { uploadPendingImages() }
         syncInventory()
         runCatching { syncInvoices() }
     }
@@ -398,16 +409,32 @@ class SyncRepository(
                         payload = payload
                     )
                 )
-                val resultJson = runCatching { json.encodeToString(ack) }.getOrNull()
-                syncDao.update(
-                    item.copy(
-                        status = ApiConfig.STATUS_APPLIED,
-                        resultJson = resultJson,
-                        lastError = null,
-                        updatedAt = System.currentTimeMillis()
-                    )
-                )
-                onApplied(item, ack.result)
+                if (ack.duplicate) {
+                    Log.i(TAG, "عملیات ${item.operationId} تکراری بود؛ سرور قبلاً اعمال کرده است")
+                }
+                when (ack.status?.lowercase()) {
+                    // سرور می‌تواند تضاد را داخل ack اعلام کند، نه فقط با 409
+                    "conflict", "conflicted" -> {
+                        markConflict(item, ack.conflictId ?: "تضاد اعلام‌شده در پاسخ سرور")
+                        refreshConflicts()
+                    }
+                    "failed", "rejected", "error" -> {
+                        markFailed(item, "سرور عملیات را رد کرد")
+                    }
+                    // applied / success / خالی (پاسخ قدیمی) → ثبت موفقیت
+                    else -> {
+                        val resultJson = runCatching { json.encodeToString(ack) }.getOrNull()
+                        syncDao.update(
+                            item.copy(
+                                status = ApiConfig.STATUS_APPLIED,
+                                resultJson = resultJson,
+                                lastError = null,
+                                updatedAt = System.currentTimeMillis()
+                            )
+                        )
+                        onApplied(item, ack.serverId, ack.result)
+                    }
+                }
             } catch (e: ApiException) {
                 when (e.statusCode) {
                     401 -> markWaitingAuth(item, e.message)
@@ -423,13 +450,17 @@ class SyncRepository(
     }
 
     /** پس از تأیید سرور: پیش‌نویس مرتبط به‌روزرسانی و بخشی از نتیجه در کش اعمال می‌شود */
-    private suspend fun onApplied(item: SyncQueueEntity, result: kotlinx.serialization.json.JsonElement?) {
+    private suspend fun onApplied(
+        item: SyncQueueEntity,
+        ackServerId: String?,
+        result: kotlinx.serialization.json.JsonElement?
+    ) {
         try {
+            val node = result?.jsonObjectOrNull()
             when (item.type) {
                 ApiConfig.OP_INVOICE_CREATE -> {
-                    val node = result?.jsonObject
-                    val invoiceId = node?.get("invoiceId")?.toString()?.trim('"')
-                        ?: node?.get("id")?.toString()?.trim('"')
+                    val invoiceId = ackServerId?.takeIf { it.isNotBlank() }
+                        ?: node?.primText("invoiceId", "id", "serverInvoiceId")
                     if (!invoiceId.isNullOrBlank()) {
                         val draft = catalogDao.draftByOperationId(item.operationId)
                         if (draft != null) {
@@ -437,8 +468,7 @@ class SyncRepository(
                                 draft.copy(
                                     status = ApiConfig.STATUS_APPLIED,
                                     serverInvoiceId = invoiceId,
-                                    officialNumber = node?.get("number")?.toString()?.trim('"')
-                                        ?: node?.get("invoiceNumber")?.toString()?.trim('"'),
+                                    officialNumber = node?.primText("number", "invoiceNumber", "officialNumber"),
                                     updatedAt = System.currentTimeMillis()
                                 )
                             )
@@ -448,23 +478,24 @@ class SyncRepository(
 
                 ApiConfig.OP_PRODUCT_CREATE -> {
                     // پیش‌نویس محلی با شناسهٔ اصلی سرور جایگزین می‌شود
-                    val node = result?.jsonObject
-                    val productId = node?.get("productId")?.toString()?.trim('"')
-                        ?: node?.get("id")?.toString()?.trim('"')
+                    val productId = ackServerId?.takeIf { it.isNotBlank() }
+                        ?: node?.primText("productId", "id", "serverProductId")
                     if (!productId.isNullOrBlank() && item.relatedId.isNotBlank() && productId != item.relatedId) {
                         val draft = catalogDao.product(item.relatedId)
                         if (draft != null) {
-                            catalogDao.upsertProducts(
-                                listOf(
-                                    draft.copy(
-                                        id = productId,
-                                        isLocalDraft = false,
-                                        pendingOperationId = null,
-                                        updatedAt = System.currentTimeMillis()
-                                    )
-                                )
+                            val swapped = draft.copy(
+                                id = productId,
+                                isLocalDraft = false,
+                                pendingOperationId = null,
+                                updatedAt = System.currentTimeMillis()
                             )
+                            catalogDao.upsertProducts(listOf(swapped))
                             catalogDao.softDeleteProduct(item.relatedId, System.currentTimeMillis())
+                            // تصویرِ در انتظار: چون آنلاین هستیم، همان‌جا آپلود می‌شود؛
+                            // اگر شکست خورد، مسیر می‌ماند و در چرخه‌های بعدی Retry می‌شود
+                            if (swapped.pendingImagePath.isNotBlank()) {
+                                runCatching { uploadSingleImage(swapped) }
+                            }
                         }
                     }
                 }
@@ -472,6 +503,56 @@ class SyncRepository(
         } catch (e: Exception) {
             Log.w(TAG, "به‌روزرسانی نتیجه روی کش انجام نشد", e)
         }
+    }
+
+    private fun kotlinx.serialization.json.JsonObject.primText(vararg keys: String): String? {
+        keys.forEach { key ->
+            val text = (this[key] as? kotlinx.serialization.json.JsonPrimitive)?.content?.trim()
+            if (!text.isNullOrBlank()) return text
+        }
+        return null
+    }
+
+    private fun kotlinx.serialization.json.JsonElement.jsonObjectOrNull(): kotlinx.serialization.json.JsonObject? =
+        this as? kotlinx.serialization.json.JsonObject
+
+    // ------------------------------------------------------------------ آپلود تصویر محصول
+
+    /**
+     * آپلود تصویرهای در انتظار (قرارداد 5d71ef4 §۷): فقط برای محصول‌هایی که
+     * شناسهٔ سروری دارند (applied شده‌اند). پیش‌نویس‌های محلی صبر می‌کنند تا
+     * onApplied بعد از گرفتن productId همان‌جا آپلودشان کند.
+     * اگر فایل محلی نباشد، مسیر پاک می‌شود تا صف گیر نکند.
+     */
+    suspend fun uploadPendingImages() {
+        if (!store.isLoggedIn()) return
+        val items = catalogDao.productsWithPendingImages()
+            .filter { !it.isLocalDraft && it.pendingOperationId.isNullOrBlank() }
+        items.forEach { entity ->
+            runCatching { uploadSingleImage(entity) }
+        }
+    }
+
+    private suspend fun uploadSingleImage(entity: ProductEntity) {
+        val path = entity.pendingImagePath
+        if (path.isBlank()) return
+        val file = java.io.File(path)
+        if (!file.exists()) {
+            catalogDao.upsertProducts(listOf(entity.copy(pendingImagePath = "", updatedAt = System.currentTimeMillis())))
+            return
+        }
+        val imageUrl = api.uploadProductImage(entity.id, file)
+        catalogDao.upsertProducts(
+            listOf(
+                entity.copy(
+                    imageUrl = imageUrl.ifBlank { entity.imageUrl },
+                    pendingImagePath = "",
+                    updatedAt = System.currentTimeMillis()
+                )
+            )
+        )
+        runCatching { file.delete() }
+        Log.i(TAG, "تصویر محصول ${entity.id} آپلود شد")
     }
 
     private suspend fun markWaitingAuth(item: SyncQueueEntity, message: String) {
@@ -628,24 +709,6 @@ class SyncRepository(
     }
 
     /**
-     * بازیابی مغایرت صف با سرور: ابتدا recover سمت سرور، سپس تطبیق
-     * وضعیت عملیات‌های باز با POST /sync/operations/status.
-     */
-    suspend fun recover(): Boolean {
-        if (!store.isLoggedIn()) return false
-        return try {
-            val local = syncDao.reconcilable()
-            runCatching { api.recoverOperations(local.map { it.operationId }) }
-            reconcilePending()
-            refreshConflicts()
-            true
-        } catch (e: Exception) {
-            Log.w(TAG, "بازیابی صف ناموفق بود", e)
-            false
-        }
-    }
-
-    /**
      * تطبیق وضعیت عملیات‌های باز با سرور.
      * برای وقتی که پاسخ ارسال به گوشی نرسیده (Timeout/قطعی) ولی سرور اعمال کرده است؛
      * در این حالت همان operationId تأیید می‌شود و عملیات جدید ساخته نمی‌گردد.
@@ -669,7 +732,7 @@ class SyncRepository(
                                 updatedAt = now
                             )
                         )
-                        onApplied(op, remote.result)
+                        onApplied(op, null, remote.result)
                     }
                     "conflict", "conflicted" -> markConflict(op, "تضاد ثبت‌شده در سرور")
                     "failed", "rejected", "error" -> markFailed(op, "سرور عملیات را رد کرد")
@@ -899,10 +962,23 @@ class SyncRepository(
                 "partNumber" -> updated.copy(partNumber = value)
                 "barcode" -> updated.copy(barcode = value)
                 "categoryId" -> updated.copy(categoryId = value)
-                "buyPrice" -> updated.copy(buyPrice = value.filter(Char::isDigit).toLongOrNull() ?: updated.buyPrice)
-                "sellPrice" -> updated.copy(sellPrice = value.filter(Char::isDigit).toLongOrNull() ?: updated.sellPrice)
-                "minStock" -> updated.copy(minStock = value.filter(Char::isDigit).toIntOrNull() ?: updated.minStock)
-                "stock", "initialStock" -> updated.copy(stock = value.filter(Char::isDigit).toIntOrNull() ?: updated.stock)
+                // ورودی ویرایش تومان است (حتی با ارقام فارسی)؛ موجودیت ریال نگه می‌دارد
+                "buyPrice" -> updated.copy(
+                    buyPrice = com.hydro.salimvand.util.normalizeDigits(value).filter(Char::isDigit).toLongOrNull()
+                        ?.let { EntityMapper.tomanToRial(it) } ?: updated.buyPrice
+                )
+                "sellPrice" -> updated.copy(
+                    sellPrice = com.hydro.salimvand.util.normalizeDigits(value).filter(Char::isDigit).toLongOrNull()
+                        ?.let { EntityMapper.tomanToRial(it) } ?: updated.sellPrice
+                )
+                "minStock" -> updated.copy(
+                    minStock = com.hydro.salimvand.util.normalizeDigits(value).filter(Char::isDigit).toIntOrNull()
+                        ?: updated.minStock
+                )
+                "stock", "initialStock" -> updated.copy(
+                    stock = com.hydro.salimvand.util.normalizeDigits(value).filter(Char::isDigit).toIntOrNull()
+                        ?: updated.stock
+                )
                 "status" -> updated.copy(status = value)
                 "description" -> updated.copy(description = value)
                 "imageUrl" -> updated.copy(imageUrl = value)
@@ -917,19 +993,20 @@ class SyncRepository(
         val merged = buildJsonObject {
             oldPayload.forEach { (key, value) -> put(key, value) }
             fields.forEach { (key, value) ->
+                val digits = com.hydro.salimvand.util.normalizeDigits(value).filter(Char::isDigit)
                 when (key) {
                     "imageUrl" -> { /* فقط محلی */ }
                     "buyPrice", "purchasePrice", "sellPrice", "salePrice", "price" -> {
-                        val toman = value.filter(Char::isDigit).toLongOrNull()
+                        val toman = digits.toLongOrNull()
                         if (toman != null) put(key, EntityMapper.tomanToRial(toman).toString())
                         else put(key, value)
                     }
                     "stock" -> {
-                        val number = value.filter(Char::isDigit).toIntOrNull()
+                        val number = digits.toIntOrNull()
                         if (number != null) put("initialStock", number)
                     }
                     "minStock", "initialStock" -> {
-                        val number = value.filter(Char::isDigit).toIntOrNull()
+                        val number = digits.toIntOrNull()
                         if (number != null) put(key, number) else put(key, value)
                     }
                     else -> put(key, value)

@@ -19,6 +19,7 @@ import com.hydro.salimvand.data.local.ProductEntity
 import com.hydro.salimvand.data.local.ServerInvoiceEntity
 import com.hydro.salimvand.data.remote.ApiConfig
 import com.hydro.salimvand.data.remote.ApiException
+import com.hydro.salimvand.data.remote.EntityMapper
 import com.hydro.salimvand.data.remote.OperationPayloads
 import com.hydro.salimvand.data.Category
 import com.hydro.salimvand.data.ConflictDecision
@@ -34,6 +35,7 @@ import com.hydro.salimvand.data.StockMode
 import com.hydro.salimvand.data.StockReason
 import com.hydro.salimvand.data.SyncStatus
 import com.hydro.salimvand.util.money
+import com.hydro.salimvand.util.moneyRial
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -157,6 +159,7 @@ class AppState(private val scope: CoroutineScope) {
 
     /** نتایج جست‌وجوی سروری مشتری */
     var serverCustomersLoading by mutableStateOf(false)
+    var serverSearchLoading by mutableStateOf(false)
         private set
     var serverCustomers by mutableStateOf<List<Customer>>(emptyList())
         private set
@@ -210,14 +213,11 @@ class AppState(private val scope: CoroutineScope) {
         private set
 
     // ---------- ورود سریع ----------
-    /** نام کاربریِ ذخیره‌شده (فقط برای پر کردن خودکار فرم) */
+    /** نام کاربریِ ذخیره‌شده (فقط برای پر کردن خودکار فرم؛ رمز هرگز ذخیره نمی‌شود) */
     val rememberedUsername: String get() = storeOrNull?.savedUsername.orEmpty()
-    val rememberedPassword: String get() = storeOrNull?.savedPassword.orEmpty()
-    val rememberCredentials: Boolean get() = storeOrNull?.rememberCredentials ?: true
 
     fun forgetCredentials() {
         storeOrNull?.clearCredentials()
-        storeOrNull?.rememberCredentials = false
     }
 
     init {
@@ -283,18 +283,23 @@ class AppState(private val scope: CoroutineScope) {
      * ثبت تغییر موجودی. هر تغییر یک Command مستقل با operationId یکتاست و
      * در Retryها همان operationId حفظ می‌شود.
      */
+    /**
+     * ثبت تغییر موجودی. adjust دلتاست (قرارداد 5d71ef4 §۶): افزایش یا کاهش.
+     * @param adjustIncrease جهت اصلاح در حالت ADJUST (true یعنی افزایش موجودی)
+     */
     fun submitStockChange(
         productId: String,
         mode: StockMode,
         quantity: Int,
         reason: StockReason,
         note: String,
-        destination: String?
+        destination: String?,
+        adjustIncrease: Boolean = false
     ): Boolean {
         val product = productById(productId) ?: return false
         val delta = when (mode) {
             StockMode.RECEIVE -> quantity
-            StockMode.ADJUST -> -quantity
+            StockMode.ADJUST -> if (adjustIncrease) quantity else -quantity
             StockMode.TRANSFER -> 0
         }
         if (mode != StockMode.TRANSFER && product.stock + delta < 0) {
@@ -314,7 +319,11 @@ class AppState(private val scope: CoroutineScope) {
 
         val title = when (mode) {
             StockMode.RECEIVE -> "دریافت ${quantity.farsi()} ${product.unit} ${product.name}"
-            StockMode.ADJUST -> "اصلاح ${quantity.farsi()} ${product.unit} ${product.name}"
+            StockMode.ADJUST -> if (adjustIncrease) {
+                "اصلاح افزایشی ${quantity.farsi()} ${product.unit} ${product.name}"
+            } else {
+                "اصلاح کاهشی ${quantity.farsi()} ${product.unit} ${product.name}"
+            }
             StockMode.TRANSFER -> "انتقال ${product.name} به قفسهٔ ${newShelf.farsi()}"
         }
 
@@ -352,7 +361,7 @@ class AppState(private val scope: CoroutineScope) {
         val locationId = shelves.firstOrNull { it.code == newShelf || it.name == newShelf }?.id?.takeIf { it.isNotBlank() } ?: newShelf
         val payload = when (mode) {
             StockMode.RECEIVE -> OperationPayloads.inventoryReceive(product.itemId, quantity, detail)
-            StockMode.ADJUST -> OperationPayloads.inventoryAdjust(product.itemId, -quantity, detail)
+            StockMode.ADJUST -> OperationPayloads.inventoryAdjust(product.itemId, delta, detail)
             StockMode.TRANSFER -> OperationPayloads.inventoryTransfer(product.itemId, locationId)
         }
 
@@ -391,15 +400,16 @@ class AppState(private val scope: CoroutineScope) {
             categoryId = draft.categoryId,
             brand = draft.brand.trim().ifBlank { "بدون برند" },
             shelf = draft.shelf.ifBlank { shelves.firstOrNull()?.code.orEmpty() },
-            buyPrice = draft.buyPrice.filter(Char::isDigit).toLongOrNull() ?: 0L,
-            sellPrice = draft.sellPrice.filter(Char::isDigit).toLongOrNull() ?: 0L,
-            stock = draft.stock.filter(Char::isDigit).toIntOrNull() ?: 0,
-            minStock = draft.minStock.filter(Char::isDigit).toIntOrNull() ?: 0,
+            // ورودی کاربر تومان است (حتی با ارقام فارسی)؛ دامین ریال نگه می‌دارد (قرارداد 5d71ef4)
+            buyPrice = EntityMapper.tomanToRial(draft.buyPrice.normDigits().filter(Char::isDigit).toLongOrNull() ?: 0L),
+            sellPrice = EntityMapper.tomanToRial(draft.sellPrice.normDigits().filter(Char::isDigit).toLongOrNull() ?: 0L),
+            stock = draft.stock.normDigits().filter(Char::isDigit).toIntOrNull() ?: 0,
+            minStock = draft.minStock.normDigits().filter(Char::isDigit).toIntOrNull() ?: 0,
             unit = draft.unit.ifBlank { "عدد" },
             status = draft.status,
             syncStatus = SyncStatus.PENDING,
             isLocalDraft = true,
-            imageUrl = draft.imageUrl.trim(),
+            pendingImagePath = draft.imagePath.trim(),
             description = draft.description.trim()
         )
         products = listOf(product) + products
@@ -426,8 +436,8 @@ class AppState(private val scope: CoroutineScope) {
                         categoryId = product.categoryId.takeIf { categoriesFromServer && it.isNotBlank() },
                         partNumber = product.partNumber.takeIf { it.isNotBlank() && it != "—" },
                         barcode = product.barcode.takeIf { it.isNotBlank() },
-                        buyPrice = product.buyPrice.takeIf { it > 0 },
-                        sellPrice = product.sellPrice.takeIf { it > 0 },
+                        buyPriceRial = product.buyPrice.takeIf { it > 0 },
+                        sellPriceRial = product.sellPrice.takeIf { it > 0 },
                         initialStock = product.stock.takeIf { it > 0 },
                         locationId = if (shelvesFromServer) {
                             shelves.firstOrNull { it.code == product.shelf || it.name == product.shelf }
@@ -436,7 +446,8 @@ class AppState(private val scope: CoroutineScope) {
                             null
                         },
                         minStock = product.minStock.takeIf { it > 0 },
-                        description = product.description.takeIf { it.isNotBlank() }
+                        description = product.description.takeIf { it.isNotBlank() },
+                        status = product.status.name.lowercase()
                     ),
                     title = "ایجاد محصول ${product.name}",
                     relatedId = id
@@ -458,7 +469,7 @@ class AppState(private val scope: CoroutineScope) {
                         minStock = product.minStock,
                         unit = product.unit,
                         status = product.status.name.lowercase(),
-                        imageUrl = product.imageUrl,
+                        pendingImagePath = product.pendingImagePath,
                         description = product.description,
                         updatedAt = System.currentTimeMillis(),
                         isLocalDraft = true,
@@ -633,7 +644,7 @@ class AppState(private val scope: CoroutineScope) {
                         } else {
                             null
                         },
-                        customerPhone = if (!isServerCustomer) {
+                        customerMobile = if (!isServerCustomer) {
                             selected?.phone?.takeIf { it.isNotBlank() }
                         } else {
                             null
@@ -675,7 +686,7 @@ class AppState(private val scope: CoroutineScope) {
             paymentStatus = SyncStatus.PENDING
             enqueue("invoice.pay", "پرداخت فاکتور $demoNumber") {
                 paymentStatus = SyncStatus.APPLIED
-                showToast("پرداخت ${amount.money()} تومان با روش «${paymentMethod.label}» ثبت شد.")
+                showToast("پرداخت ${amount.moneyRial()} تومان با روش «${paymentMethod.label}» ثبت شد.")
                 scope.launch {
                     delay(3400)
                     paymentStatus = SyncStatus.NONE
@@ -713,6 +724,7 @@ class AppState(private val scope: CoroutineScope) {
      * پرداخت ماندهٔ یک فاکتور صادرشده (از فهرست فاکتورها).
      * مثل submitPayment یک عملیات مستقل invoice.pay است.
      */
+    /** amount ورودی کاربر به تومان است و اینجا به ریال می‌رود */
     fun payServerInvoice(invoiceId: String, amount: Long, method: PaymentMethod) {
         val repository = repositoryOrNull ?: return
         if (amount <= 0L) {
@@ -720,11 +732,12 @@ class AppState(private val scope: CoroutineScope) {
             return
         }
         val invoice = serverInvoices.firstOrNull { it.id == invoiceId }
+        val amountRial = EntityMapper.tomanToRial(amount)
         scope.launch {
             try {
                 repository.enqueue(
                     type = ApiConfig.OP_INVOICE_PAY,
-                    payload = OperationPayloads.invoicePay(invoiceId, amount, method.apiValue),
+                    payload = OperationPayloads.invoicePay(invoiceId, amountRial, method.apiValue),
                     title = "پرداخت فاکتور ${invoice?.number ?: invoiceId}",
                     relatedId = invoiceId
                 )
@@ -896,6 +909,33 @@ class AppState(private val scope: CoroutineScope) {
         barcodeError = null
     }
 
+    /**
+     * جست‌وجو/فیلتر سروری موجودی (قرارداد 5d71ef4 §۶): q، brandId، locationId،
+     * status=low|out. نتیجه در کش Upsert می‌شود و فیلتر محلی UI سر جایش می‌ماند.
+     */
+    fun searchServerItems(
+        query: String = "",
+        brandId: String? = null,
+        locationId: String? = null,
+        status: String? = null
+    ) {
+        val repository = repositoryOrNull ?: return
+        if (authState != AuthState.LOGGED_IN) return
+        scope.launch {
+            serverSearchLoading = true
+            try {
+                val params = mutableMapOf<String, String>()
+                if (query.isNotBlank()) params["q"] = query.trim()
+                if (!brandId.isNullOrBlank()) params["brandId"] = brandId
+                if (!locationId.isNullOrBlank()) params["locationId"] = locationId
+                if (!status.isNullOrBlank()) params["status"] = status
+                repository.fetchInventoryItems(params)
+            } finally {
+                serverSearchLoading = false
+            }
+        }
+    }
+
     fun searchServerCustomers(query: String) {
         val repository = repositoryOrNull ?: return
         scope.launch {
@@ -940,11 +980,20 @@ class AppState(private val scope: CoroutineScope) {
         }
     }
 
-    fun recoverQueue() {
+    /**
+     * تطبیق وضعیت عملیات‌های باز با سرور (جایگزین recover سروری که طبق قرارداد
+     * 5d71ef4 ممنوع است): همان operationIdها استعلام می‌شوند، چیزی دوباره ساخته نمی‌شود.
+     */
+    fun reconcileQueue() {
+        val repository = repositoryOrNull ?: return
         scope.launch {
-            showToast("در حال بازیابی و تطبیق صف با سرور…")
-            val ok = runCatching { repositoryOrNull?.recover() }.getOrNull() == true
-            showToast(if (ok) "صف با سرور تطبیق داده شد." else "بازیابی ناموفق بود؛ اتصال را بررسی کنید.")
+            showToast("در حال بررسی وضعیت عملیات در سرور…")
+            val ok = runCatching {
+                repository.reconcilePending()
+                repository.refreshConflicts()
+                repository.uploadPendingImages()
+            }.isSuccess
+            showToast(if (ok) "وضعیت عملیات به‌روز شد." else "بررسی ناموفق بود؛ اتصال را بررسی کنید.")
         }
     }
 
@@ -1011,7 +1060,7 @@ class AppState(private val scope: CoroutineScope) {
     }
 
     // ---------- ورود و خروج ----------
-    fun login(username: String, password: String, remember: Boolean = true) {
+    fun login(username: String, password: String) {
         if (authState == AuthState.LOGGING_IN) return
         val repository = repositoryOrNull
         if (repository == null) {
@@ -1023,17 +1072,9 @@ class AppState(private val scope: CoroutineScope) {
         scope.launch {
             try {
                 repository.login(username, password)
-                // ذخیرهٔ امنِ اطلاعات ورود فقط بعد از موفقیت (در Keystore، نه در بکاپ)
-                val store = storeOrNull
-                if (store != null) {
-                    store.rememberCredentials = remember
-                    if (remember) {
-                        store.savedUsername = username
-                        store.savedPassword = password
-                    } else {
-                        store.clearCredentials()
-                    }
-                }
+                // فقط نام کاربری برای ورود بعدی نگه داشته می‌شود؛
+                // رمز عبور هرگز ذخیره نمی‌شود (قرارداد بک‌اند 5d71ef4)
+                storeOrNull?.savedUsername = username
                 authState = AuthState.LOGGED_IN
                 observeLocalData()
                 // عملیات‌های منتظر احراز هویت دوباره به صف برمی‌گردند
@@ -1432,6 +1473,9 @@ private fun String.farsi(): String {
     return map { if (it in '0'..'9') digits[it - '0'] else it }.joinToString("")
 }
 
+/** نرمال‌سازی ارقام فارسی/عربی ورودی کاربر به انگلیسی برای پارس عددی */
+private fun String.normDigits(): String = com.hydro.salimvand.util.normalizeDigits(this)
+
 private fun ProductEntity.toProduct(): Product = Product(
     id = id,
     name = name,
@@ -1441,6 +1485,7 @@ private fun ProductEntity.toProduct(): Product = Product(
     categoryId = categoryId,
     brand = brand,
     shelf = shelf,
+    warehouse = warehouse,
     itemId = itemId,
     buyPrice = buyPrice,
     sellPrice = sellPrice,
@@ -1454,6 +1499,7 @@ private fun ProductEntity.toProduct(): Product = Product(
     },
     isLocalDraft = isLocalDraft,
     imageUrl = imageUrl,
+    pendingImagePath = pendingImagePath,
     description = description
 )
 

@@ -46,28 +46,18 @@ class SecureStore(context: Context) {
         }
 
     /**
-     * نام کاربری و رمز عبور برای «ورود سریع».
-     *
-     * امنیت (بخش‌های ۳ و ۱۷ نقشهٔ راه): این مقادیر فقط در حافظهٔ رمزنگاری‌شدهٔ
-     * Keystore نگه داشته می‌شوند — نه در Room و نه در Backup (فایل مربوطه از
-     * قوانین بکاپ خارج شده است).
+     * فقط نام کاربری برای راحتی ورود بعدی نگه داشته می‌شود.
+     * قرارداد بک‌اند 5d71ef4: «رمز عبور خام هرگز ذخیره نشود» — حتی در Keystore.
      */
     var savedUsername: String?
         get() = prefs.getString(KEY_USERNAME, null)
         set(value) = prefs.edit { if (value == null) remove(KEY_USERNAME) else putString(KEY_USERNAME, value) }
 
-    var savedPassword: String?
-        get() = prefs.getString(KEY_PASSWORD, null)
-        set(value) = prefs.edit { if (value == null) remove(KEY_PASSWORD) else putString(KEY_PASSWORD, value) }
-
-    /** آیا کاربر خواسته اطلاعات ورود برای دفعه‌های بعد ذخیره شود؟ */
-    var rememberCredentials: Boolean
-        get() = prefs.getBoolean(KEY_REMEMBER, true)
-        set(value) = prefs.edit { putBoolean(KEY_REMEMBER, value) }
-
     fun clearCredentials() = prefs.edit {
         remove(KEY_USERNAME)
+        // پاک‌سازی مهاجرت: اگر نسخه‌های قدیمی رمز ذخیره کرده بودند
         remove(KEY_PASSWORD)
+        remove(KEY_REMEMBER)
     }
 
     var deviceRegistered: Boolean

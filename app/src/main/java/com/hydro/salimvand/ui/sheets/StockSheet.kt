@@ -52,6 +52,8 @@ fun StockSheetContent(
 
     var mode by remember(productId) { mutableStateOf(initialMode) }
     var quantity by remember(productId) { mutableStateOf(1) }
+    // جهت اصلاح (دلتا می‌تواند مثبت یا منفی باشد — قرارداد 5d71ef4 §۶)
+    var adjustIncrease by remember(productId) { mutableStateOf(false) }
     var reason by remember(productId) { mutableStateOf(StockReason.SUPPLIER) }
     var note by remember(productId) { mutableStateOf("") }
     var destination by remember(productId) {
@@ -64,7 +66,7 @@ fun StockSheetContent(
 
     val delta = when (mode) {
         StockMode.RECEIVE -> quantity
-        StockMode.ADJUST -> -quantity
+        StockMode.ADJUST -> if (adjustIncrease) quantity else -quantity
         StockMode.TRANSFER -> 0
     }
     val newStock = (product.stock + delta).coerceAtLeast(0)
@@ -143,6 +145,29 @@ fun StockSheetContent(
                     min = 1,
                     max = 999
                 )
+            }
+
+            // جهت اصلاح فقط در حالت ADJUST (دلتای مثبت یا منفی)
+            if (mode == StockMode.ADJUST) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(modifier = Modifier.weight(1f)) {
+                        AppFilterChip(
+                            text = "افزایش موجودی",
+                            selected = adjustIncrease,
+                            onClick = { adjustIncrease = true },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    Box(modifier = Modifier.weight(1f)) {
+                        AppFilterChip(
+                            text = "کاهش موجودی",
+                            selected = !adjustIncrease,
+                            onClick = { adjustIncrease = false },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
             }
 
             Spacer(modifier = Modifier.height(14.dp))
@@ -263,7 +288,8 @@ fun StockSheetContent(
                         quantity = quantity,
                         reason = reason,
                         note = note,
-                        destination = destination
+                        destination = destination,
+                        adjustIncrease = adjustIncrease
                     )
                     if (ok) {
                         state.closeSheet()

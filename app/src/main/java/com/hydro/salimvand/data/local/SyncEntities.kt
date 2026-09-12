@@ -70,6 +70,9 @@ data class ProductEntity(
     val categoryId: String = "",
     val brand: String = "",
     val shelf: String = "",
+    /** انبار/مکان والد قفسه */
+    val warehouse: String = "",
+    /** قیمت‌ها به ریال (قرارداد بک‌اند 5d71ef4: تبدیل به تومان فقط در UI) */
     val buyPrice: Long = 0L,
     val sellPrice: Long = 0L,
     val stock: Int = 0,
@@ -80,6 +83,8 @@ data class ProductEntity(
     val itemId: String = "",
     val locationId: String = "",
     val imageUrl: String = "",
+    /** مسیر فایل محلی تصویرِ در انتظار آپلود */
+    val pendingImagePath: String = "",
     val description: String = "",
     val updatedAt: Long = 0L,
     /** حذف نرم سرور */

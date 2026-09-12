@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Inbox
 import androidx.compose.material.icons.outlined.CameraAlt
@@ -27,6 +29,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -57,6 +60,7 @@ import com.hydro.salimvand.ui.theme.Dimens
 import com.hydro.salimvand.ui.theme.LocalAppColors
 import com.hydro.salimvand.util.fa
 import com.hydro.salimvand.util.money
+import com.hydro.salimvand.util.moneyRial
 import com.hydro.salimvand.util.num
 
 /** تب ۳: ایجاد محصول */
@@ -76,7 +80,12 @@ fun CreateProductScreen(state: AppState) {
     var shelf by rememberSaveable { mutableStateOf("") }
     var unit by rememberSaveable { mutableStateOf("عدد") }
     var description by rememberSaveable { mutableStateOf("") }
-    var imageUrl by rememberSaveable { mutableStateOf("") }
+    // تصویر: فایل محلی در کش (پس از ثبت محصول در سرور آپلود می‌شود — قرارداد 5d71ef4 §۷)
+    var imagePath by rememberSaveable { mutableStateOf("") }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        imagePath = if (uri == null) "" else copyPickedImageToCache(context, uri).orEmpty()
+    }
     var status by rememberSaveable { mutableStateOf(ProductStatus.ACTIVE) }
     var submitted by rememberSaveable { mutableStateOf(false) }
 
@@ -247,22 +256,37 @@ fun CreateProductScreen(state: AppState) {
                     maxLines = 3
                 )
                 Spacer(modifier = Modifier.height(10.dp))
-                AppTextField(
-                    value = imageUrl,
-                    onValueChange = { imageUrl = it },
-                    label = "آدرس تصویر (اختیاری)",
-                    placeholder = "https://…"
+                // تصویر جزو product.create نیست؛ بعد از ثبت در سرور آپلود می‌شود (§۷)
+                AppButton(
+                    text = if (imagePath.isBlank()) "انتخاب تصویر (اختیاری)" else "تغییر تصویر",
+                    onClick = { imagePicker.launch("image/*") },
+                    variant = com.hydro.salimvand.ui.components.AppButtonVariant.Soft,
+                    icon = Icons.Outlined.CameraAlt,
+                    modifier = Modifier.fillMaxWidth()
                 )
-                if (imageUrl.trim().isNotEmpty()) {
+                if (imagePath.isNotBlank()) {
                     Spacer(modifier = Modifier.height(8.dp))
                     AsyncImage(
-                        model = imageUrl.trim(),
+                        model = imagePath,
                         contentDescription = "پیش‌نمایش تصویر",
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(150.dp)
                             .clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp)),
-                        contentScale = ContentScale.Crop
+                        contentScale = ContentScale.Crop,
+                        placeholder = androidx.compose.ui.res.painterResource(
+                            com.hydro.salimvand.R.drawable.product_placeholder
+                        ),
+                        error = androidx.compose.ui.res.painterResource(
+                            com.hydro.salimvand.R.drawable.product_placeholder
+                        )
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    AppButton(
+                        text = "حذف تصویر",
+                        onClick = { imagePath = "" },
+                        variant = com.hydro.salimvand.ui.components.AppButtonVariant.Ghost,
+                        modifier = Modifier.fillMaxWidth()
                     )
                 }
             }
@@ -422,7 +446,7 @@ fun CreateProductScreen(state: AppState) {
                             shelf = shelf,
                             status = status,
                             description = description,
-                            imageUrl = imageUrl,
+                            imagePath = imagePath,
                             unit = unit
                         )
                     )
@@ -436,7 +460,7 @@ fun CreateProductScreen(state: AppState) {
                         stock = ""
                         minStock = "3"
                         description = ""
-                        imageUrl = ""
+                        imagePath = ""
                         submitted = false
                     }
                 },
@@ -508,7 +532,7 @@ private fun LocalProductRow(product: Product, categoryName: String, onClick: () 
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = "$categoryName • موجودی ${product.stock.num()} • ${product.sellPrice.money()} تومان",
+                    text = "$categoryName • موجودی ${product.stock.num()} • ${product.sellPrice.moneyRial()} تومان",
                     style = MaterialTheme.typography.labelSmall,
                     color = colors.text3,
                     maxLines = 1,
@@ -517,5 +541,23 @@ private fun LocalProductRow(product: Product, categoryName: String, onClick: () 
             }
             SyncBadge(status = product.syncStatus)
         }
+    }
+}
+
+/**
+ * کپی تصویر انتخاب‌شده از گالری به کش برنامه.
+ * خروجی: مسیر فایل محلی که بعد از ثبت محصول در سرور آپلود می‌شود.
+ * برای GetContent نیازی به مجوز حافظه نیست.
+ */
+private fun copyPickedImageToCache(context: android.content.Context, uri: android.net.Uri): String? {
+    return try {
+        val dir = java.io.File(context.cacheDir, "product_images").apply { mkdirs() }
+        val target = java.io.File(dir, "picked_${System.currentTimeMillis()}.jpg")
+        context.contentResolver.openInputStream(uri)?.use { input ->
+            target.outputStream().use { output -> input.copyTo(output) }
+        } ?: return null
+        target.absolutePath
+    } catch (_: Exception) {
+        null
     }
 }

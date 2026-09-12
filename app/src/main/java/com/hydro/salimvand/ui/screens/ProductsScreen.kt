@@ -87,6 +87,7 @@ import com.hydro.salimvand.ui.theme.LocalAppColors
 import com.hydro.salimvand.ui.theme.Motion
 import com.hydro.salimvand.util.fa
 import com.hydro.salimvand.util.money
+import com.hydro.salimvand.util.moneyRial
 import com.hydro.salimvand.util.normalizeDigits
 import com.hydro.salimvand.util.num
 
@@ -110,6 +111,15 @@ fun ProductsScreen(state: AppState) {
             state.authState == AuthState.LOGGED_IN
         ) {
             state.loadSummary()
+        }
+    }
+
+    // جست‌وجوی سروری (با مکث): نتیجه در کش Upsert و فیلتر محلی هم‌زمان اعمال می‌شود
+    LaunchedEffect(query) {
+        val q = query.normalizeDigits().trim()
+        if (q.length >= 2 && state.authState == AuthState.LOGGED_IN) {
+            kotlinx.coroutines.delay(600)
+            state.searchServerItems(query = q)
         }
     }
 
@@ -639,7 +649,11 @@ private fun ProductCard(
                         icon = categoryIcon(category?.icon ?: com.hydro.salimvand.data.CategoryIcon.ALL)
                     )
                     InfoPill(
-                        text = product.shelf.fa(),
+                        text = if (product.warehouse.isNotBlank()) {
+                            "${product.warehouse} • ${product.shelf}".fa()
+                        } else {
+                            product.shelf.fa()
+                        },
                         icon = Icons.Outlined.Inbox,
                         tint = colors.text2,
                         background = colors.surface3
@@ -648,7 +662,7 @@ private fun ProductCard(
                 Spacer(modifier = Modifier.height(6.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = product.sellPrice.money(),
+                        text = product.sellPrice.moneyRial(),
                         style = MaterialTheme.typography.titleSmall,
                         color = colors.text
                     )
@@ -660,7 +674,7 @@ private fun ProductCard(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "خرید ${product.buyPrice.money()}",
+                        text = "خرید ${product.buyPrice.moneyRial()}",
                         style = MaterialTheme.typography.labelSmall,
                         color = colors.text3
                     )
@@ -739,14 +753,20 @@ private fun ProductThumb(product: Product, category: Category?) {
             tint = colors.brand500,
             modifier = Modifier.size(24.dp)
         )
-        if (product.imageUrl.isNotBlank()) {
-            AsyncImage(
-                model = product.imageUrl,
-                contentDescription = product.name,
-                modifier = Modifier.matchParentSize(),
-                contentScale = ContentScale.Crop
+        // سه وضعیت تصویر (قرارداد 5d71ef4 §۷): loaded / placeholder / error
+        val imageModel = product.imageUrl.ifBlank { product.pendingImagePath }
+        AsyncImage(
+            model = imageModel.ifBlank { null },
+            contentDescription = product.name,
+            modifier = Modifier.matchParentSize(),
+            contentScale = ContentScale.Crop,
+            placeholder = androidx.compose.ui.res.painterResource(
+                com.hydro.salimvand.R.drawable.product_placeholder
+            ),
+            error = androidx.compose.ui.res.painterResource(
+                com.hydro.salimvand.R.drawable.product_placeholder
             )
-        }
+        )
     }
 }
 
@@ -795,7 +815,7 @@ private fun InventorySummaryCard(summary: InventorySummary) {
                     color = colors.text3
                 )
                 Text(
-                    text = "${summary.purchaseValue.money()} تومان",
+                    text = "${summary.purchaseValue.moneyRial()} تومان",
                     style = MaterialTheme.typography.titleSmall,
                     color = colors.text2,
                     maxLines = 1,
@@ -809,7 +829,7 @@ private fun InventorySummaryCard(summary: InventorySummary) {
                     color = colors.text3
                 )
                 Text(
-                    text = "${summary.saleValue.money()} تومان",
+                    text = "${summary.saleValue.moneyRial()} تومان",
                     style = MaterialTheme.typography.titleSmall,
                     color = colors.text,
                     maxLines = 1,
