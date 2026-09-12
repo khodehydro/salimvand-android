@@ -51,10 +51,6 @@ interface SyncDao {
     )
     suspend fun reconcilable(): List<SyncQueueEntity>
 
-    /** محصولاتی که فایل تصویرِ در انتظار آپلود دارند */
-    @Query("SELECT * FROM products WHERE pendingImagePath != '' AND deletedAt IS NULL")
-    suspend fun productsWithPendingImages(): List<ProductEntity>
-
     /** عملیات‌های ناموفق (برای تلاش مجدد دستی) */
     @Query("SELECT * FROM sync_queue WHERE status = 'failed' ORDER BY createdAt ASC LIMIT 100")
     suspend fun failedOperations(): List<SyncQueueEntity>
@@ -97,6 +93,10 @@ interface CatalogDao {
     /** نگاشت شناسهٔ آیتم موجودی به محصول (برای ساخت پیش‌نویس از روی عملیات) */
     @Query("SELECT * FROM products WHERE itemId = :itemId AND deletedAt IS NULL LIMIT 1")
     suspend fun productByItemId(itemId: String): ProductEntity?
+
+    /** محصولاتی که فایل تصویرِ در انتظار آپلود دارند */
+    @Query("SELECT * FROM products WHERE pendingImagePath != '' AND deletedAt IS NULL")
+    suspend fun productsWithPendingImages(): List<ProductEntity>
 
     @Upsert
     suspend fun upsertProducts(items: List<ProductEntity>)

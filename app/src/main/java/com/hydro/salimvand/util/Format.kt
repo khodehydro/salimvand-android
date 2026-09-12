@@ -37,6 +37,14 @@ fun Long.rialToTomanText(): Long = this / 10L
 /** نمایش مبلغ ریالی به تومان با جداکنندهٔ هزارگان */
 fun Long.moneyRial(): String = rialToTomanText().money()
 
+/**
+ * نسخه‌های تابعیِ همان کمکی‌ها (برای جاهایی که صدای normalizeDigits(x) خواناتر است؛
+ * رفتار دقیقاً معادل extensionهاست).
+ */
+fun normalizeDigits(value: String): String = value.normalizeDigits()
+
+fun rialToTomanText(value: Long): Long = value / 10L
+
 /** نمایش مبلغ با واحد پول */
 fun Long.price(): String = "${money()} تومان"
 

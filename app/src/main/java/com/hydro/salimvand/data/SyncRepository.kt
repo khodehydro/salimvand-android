@@ -528,7 +528,8 @@ class SyncRepository(
         if (!store.isLoggedIn()) return
         val items = catalogDao.productsWithPendingImages()
             .filter { !it.isLocalDraft && it.pendingOperationId.isNullOrBlank() }
-        items.forEach { entity ->
+        // حلقهٔ for (نه forEach) چون بدنه suspend است
+        for (entity in items) {
             runCatching { uploadSingleImage(entity) }
         }
     }
