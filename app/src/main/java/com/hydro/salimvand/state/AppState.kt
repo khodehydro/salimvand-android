@@ -7,6 +7,7 @@ import androidx.compose.runtime.setValue
 import com.hydro.salimvand.data.CartLine
 import com.hydro.salimvand.data.CategoryIcon
 import com.hydro.salimvand.data.ProductStatus
+import com.hydro.salimvand.data.SecureStore
 import com.hydro.salimvand.data.ServiceLocator
 import com.hydro.salimvand.data.SyncRepository
 import com.hydro.salimvand.data.local.ProductEntity
@@ -98,6 +99,9 @@ class AppState(private val scope: CoroutineScope) {
         private set
 
     // ---------- احراز هویت ----------
+    private val storeOrNull: SecureStore?
+        get() = if (ServiceLocator.isReady()) ServiceLocator.store() else null
+
     private val repositoryOrNull: SyncRepository?
         get() = if (ServiceLocator.isReady()) ServiceLocator.repository() else null
 
@@ -107,6 +111,17 @@ class AppState(private val scope: CoroutineScope) {
         private set
     var authError by mutableStateOf<String?>(null)
         private set
+
+    // ---------- ورود سریع ----------
+    /** نام کاربریِ ذخیره‌شده (فقط برای پر کردن خودکار فرم) */
+    val rememberedUsername: String get() = storeOrNull?.savedUsername.orEmpty()
+    val rememberedPassword: String get() = storeOrNull?.savedPassword.orEmpty()
+    val rememberCredentials: Boolean get() = storeOrNull?.rememberCredentials ?: true
+
+    fun forgetCredentials() {
+        storeOrNull?.clearCredentials()
+        storeOrNull?.rememberCredentials = false
+    }
 
     init {
         if (authState == AuthState.LOGGED_IN) {
@@ -413,7 +428,7 @@ class AppState(private val scope: CoroutineScope) {
     }
 
     // ---------- ورود و خروج ----------
-    fun login(username: String, password: String) {
+    fun login(username: String, password: String, remember: Boolean = true) {
         if (authState == AuthState.LOGGING_IN) return
         val repository = repositoryOrNull
         if (repository == null) {
@@ -425,6 +440,17 @@ class AppState(private val scope: CoroutineScope) {
         scope.launch {
             try {
                 repository.login(username, password)
+                // ذخیرهٔ امنِ اطلاعات ورود فقط بعد از موفقیت (در Keystore، نه در بکاپ)
+                val store = storeOrNull
+                if (store != null) {
+                    store.rememberCredentials = remember
+                    if (remember) {
+                        store.savedUsername = username
+                        store.savedPassword = password
+                    } else {
+                        store.clearCredentials()
+                    }
+                }
                 authState = AuthState.LOGGED_IN
                 observeLocalData()
                 showToast("ورود موفق؛ در حال دریافت اطلاعات از سرور…")

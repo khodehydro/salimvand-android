@@ -21,6 +21,8 @@ import androidx.compose.material.icons.outlined.Login
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -53,9 +55,10 @@ import com.hydro.salimvand.ui.theme.Motion
 @Composable
 fun LoginScreen(state: AppState) {
     val colors = LocalAppColors.current
-    var username by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
+    var username by remember { mutableStateOf(state.rememberedUsername) }
+    var password by remember { mutableStateOf(state.rememberedPassword) }
     var passwordVisible by remember { mutableStateOf(false) }
+    var rememberMe by remember { mutableStateOf(state.rememberCredentials) }
     val loggingIn = state.authState == AuthState.LOGGING_IN
 
     Box(
@@ -152,6 +155,38 @@ fun LoginScreen(state: AppState) {
                     }
                 )
 
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Checkbox(
+                        checked = rememberMe,
+                        onCheckedChange = {
+                            rememberMe = it
+                            if (!it) state.forgetCredentials()
+                        },
+                        colors = CheckboxDefaults.colors(
+                            checkedColor = colors.brand600,
+                            uncheckedColor = colors.text3,
+                            checkmarkColor = Color.White
+                        )
+                    )
+                    Column(modifier = Modifier.padding(start = 4.dp)) {
+                        Text(
+                            text = "مرا به خاطر بسپار",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = colors.text2
+                        )
+                        Text(
+                            text = "اطلاعات ورود فقط در حافظهٔ رمزنگاری‌شدهٔ گوشی نگه داشته می‌شود",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.text3
+                        )
+                    }
+                }
+
                 AnimatedVisibility(
                     visible = state.authError != null,
                     enter = expandVertically(Motion.gooey()),
@@ -171,7 +206,7 @@ fun LoginScreen(state: AppState) {
 
                 AppButton(
                     text = if (loggingIn) "در حال ورود…" else "ورود",
-                    onClick = { state.login(username.trim(), password) },
+                    onClick = { state.login(username.trim(), password, rememberMe) },
                     enabled = !loggingIn && username.isNotBlank() && password.isNotBlank(),
                     icon = Icons.Outlined.Login,
                     modifier = Modifier.fillMaxWidth()

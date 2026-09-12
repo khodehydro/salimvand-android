@@ -45,6 +45,31 @@ class SecureStore(context: Context) {
             return created
         }
 
+    /**
+     * نام کاربری و رمز عبور برای «ورود سریع».
+     *
+     * امنیت (بخش‌های ۳ و ۱۷ نقشهٔ راه): این مقادیر فقط در حافظهٔ رمزنگاری‌شدهٔ
+     * Keystore نگه داشته می‌شوند — نه در Room و نه در Backup (فایل مربوطه از
+     * قوانین بکاپ خارج شده است).
+     */
+    var savedUsername: String?
+        get() = prefs.getString(KEY_USERNAME, null)
+        set(value) = prefs.edit { if (value == null) remove(KEY_USERNAME) else putString(KEY_USERNAME, value) }
+
+    var savedPassword: String?
+        get() = prefs.getString(KEY_PASSWORD, null)
+        set(value) = prefs.edit { if (value == null) remove(KEY_PASSWORD) else putString(KEY_PASSWORD, value) }
+
+    /** آیا کاربر خواسته اطلاعات ورود برای دفعه‌های بعد ذخیره شود؟ */
+    var rememberCredentials: Boolean
+        get() = prefs.getBoolean(KEY_REMEMBER, true)
+        set(value) = prefs.edit { putBoolean(KEY_REMEMBER, value) }
+
+    fun clearCredentials() = prefs.edit {
+        remove(KEY_USERNAME)
+        remove(KEY_PASSWORD)
+    }
+
     var deviceRegistered: Boolean
         get() = prefs.getBoolean(KEY_DEVICE_REGISTERED, false)
         set(value) = prefs.edit { putBoolean(KEY_DEVICE_REGISTERED, value) }
@@ -69,5 +94,8 @@ class SecureStore(context: Context) {
         private const val KEY_DEVICE_ID = "device_id"
         private const val KEY_DEVICE_REGISTERED = "device_registered"
         private const val KEY_USER_NAME = "user_name"
+        private const val KEY_USERNAME = "saved_username"
+        private const val KEY_PASSWORD = "saved_password"
+        private const val KEY_REMEMBER = "remember_credentials"
     }
 }
