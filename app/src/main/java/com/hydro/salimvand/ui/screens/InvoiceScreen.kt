@@ -353,7 +353,7 @@ fun InvoiceScreen(state: AppState) {
 private fun PaymentCard(state: AppState) {
     val colors = LocalAppColors.current
     val paid = state.paymentStatus == SyncStatus.APPLIED
-    var checks by remember { mutableStateOf("") }
+    val checksState = com.hydro.salimvand.ui.components.rememberCheckList()
 
     AppCard(
         modifier = Modifier.fillMaxWidth(),
@@ -407,13 +407,12 @@ private fun PaymentCard(state: AppState) {
 
         Spacer(modifier = Modifier.height(12.dp))
 
-        // قرارداد: پرداخت اعتباری به اطلاعات چک نیاز دارد
+        // قرارداد: پرداخت اعتباری به checks نیاز دارد (آرایه‌ای از چک‌ها با جمع دقیق)
         if (!paid && state.paymentMethod == PaymentMethod.CREDIT) {
-            AppTextField(
-                value = checks,
-                onValueChange = { checks = it },
-                placeholder = "اطلاعات چک (شماره/تاریخ)",
-                maxLines = 2
+            com.hydro.salimvand.ui.components.CheckEditor(
+                checks = checksState.value,
+                onChecksChange = { checksState.value = it },
+                totalRial = state.lastInvoiceTotal
             )
             Spacer(modifier = Modifier.height(12.dp))
         }
@@ -430,7 +429,7 @@ private fun PaymentCard(state: AppState) {
                 state.paymentStatus == SyncStatus.SENDING
             AppButton(
                 text = if (sending) "در حال ارسال…" else "ثبت پرداخت",
-                onClick = { state.submitPayment(checks) },
+                onClick = { state.submitPayment(checksState.value) },
                 icon = Icons.Outlined.CreditCard,
                 enabled = !sending,
                 modifier = Modifier.fillMaxWidth()

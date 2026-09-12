@@ -122,22 +122,69 @@ object OperationPayloads {
 
     /**
      * method یکی از: cash | card | transfer | credit — مبلغ ورودی «ریال» است.
-     * قرارداد: روش credit به checks (اطلاعات چک) نیاز دارد.
+     * قرارداد: method=credit به checks نیاز دارد؛ برای روش‌های غیرچکی checks
+     * ارسال نمی‌شود (حتی اگر داده شده باشد).
      */
     fun invoicePay(
         invoiceId: String,
         amountRial: Long,
         method: String,
         notes: String? = null,
-        checks: String? = null
+        checks: List<PayCheck>? = null
     ): JsonObject =
         buildJsonObject {
             put("invoiceId", invoiceId)
             put("amount", amountRial.toString())
             put("method", method)
             if (!notes.isNullOrBlank()) put("notes", notes)
-            if (!checks.isNullOrBlank()) put("checks", checks)
+            if (method == "credit" && !checks.isNullOrEmpty()) {
+                put("checks", JsonArray(checks.map { it.toJson() }))
+            }
         }
+
+    /**
+     * اعتبارسنجی چک‌های پرداخت اعتباری — null یعنی معتبر، وگرنه متن خطای فارسی.
+     * قرارداد: حداقل یک چک، مبلغ هر چک مثبت، dueDate همه الزامی (YYYY-MM-DD)،
+     * و جمع مبالغ دقیقاً برابر مبلغ پرداخت.
+     */
+    fun validateChecks(checks: List<PayCheck>, totalRial: Long): String? {
+        if (checks.isEmpty()) return "برای پرداخت اعتباری، ثبت حداقل یک چک الزامی است."
+        checks.forEachIndexed { index, check ->
+            if (check.amountRial <= 0L) return "مبلغ چک ${index + 1} باید بزرگ‌تر از صفر باشد."
+            if (!isValidDueDate(check.dueDate)) return "تاریخ سررسید چک ${index + 1} معتبر نیست (YYYY-MM-DD)."
+        }
+        if (checks.sumOf { it.amountRial } != totalRial) {
+            return "جمع مبالغ چک‌ها باید دقیقاً برابر مبلغ پرداخت باشد."
+        }
+        return null
+    }
+
+    /** بررسی ساختاری تاریخ YYYY-MM-DD (فقط قالب؛ اعتبارسنجی تقویمی با سرور است) */
+    fun isValidDueDate(value: String): Boolean {
+        val text = value.trim()
+        if (text.length != 10 || text[4] != '-' || text[7] != '-') return false
+        return text.filterIndexed { i, _ -> i != 4 && i != 7 }.all { it.isDigit() }
+    }
+}
+
+/**
+ * یک برگ چک برای پرداخت اعتباری (invoice.pay با method=credit).
+ * مبلغ «ریال»؛ تاریخ سررسید Gregorian با فرمت YYYY-MM-DD.
+ */
+data class PayCheck(
+    val checkNumber: String = "",
+    val bank: String = "",
+    val branch: String = "",
+    val amountRial: Long = 0L,
+    val dueDate: String = ""
+) {
+    fun toJson(): JsonObject = buildJsonObject {
+        if (checkNumber.isNotBlank()) put("checkNumber", checkNumber)
+        if (bank.isNotBlank()) put("bank", bank)
+        if (branch.isNotBlank()) put("branch", branch)
+        put("amount", amountRial.toString())
+        put("dueDate", dueDate)
+    }
 
     /**
      * ایجاد مشتری (کاتالوگ رسمی): هنگام صدور فاکتور برای مشتری جدید، «قبل» از

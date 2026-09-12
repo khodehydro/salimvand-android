@@ -472,7 +472,12 @@ class SyncRepository(
                     401 -> markWaitingAuth(item, e.message)
                     408, 429 -> scheduleRetry(item, e.message)
                     409 -> markConflict(item, e.message)
-                    in 400..499 -> markFailed(item, e.message)
+                    // قرارداد: کمبود موجودی (INSUFFICIENT_STOCK) حتی با 400، تضاد است نه شکست
+                    in 400..499 -> if (e.message.contains("INSUFFICIENT_STOCK")) {
+                        markConflict(item, e.message)
+                    } else {
+                        markFailed(item, e.message)
+                    }
                     else -> scheduleRetry(item, e.message)
                 }
             } catch (e: Exception) {
@@ -677,6 +682,8 @@ class SyncRepository(
                 }
             }
         }
+        // قرارداد: بعد از تضاد (مثلاً کمبود موجودی)، موجودی دوباره از سرور گرفته می‌شود
+        runCatching { syncInventory() }
         refreshConflicts()
     }
 

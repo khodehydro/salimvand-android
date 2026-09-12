@@ -69,7 +69,8 @@ fun ProductPickerContent(state: AppState) {
     val results = remember(source, query) {
         val q = query.normalizeDigits().trim()
         if (q.isEmpty()) {
-            source
+            // قرارداد: کالای ناموجود در لیست عادی پنهان است (در جست‌وجو: غیرفعال + برچسب ناموجود)
+            source.filter { it.stock > 0 }
         } else {
             source.filter {
                 it.name.contains(q, ignoreCase = true) ||

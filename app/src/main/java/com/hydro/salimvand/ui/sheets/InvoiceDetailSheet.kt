@@ -52,7 +52,7 @@ fun InvoiceDetailContent(state: AppState, invoiceId: String) {
         mutableStateOf((invoice?.remaining ?: 0L).rialToTomanText().toString())
     }
     var method by remember(invoiceId) { mutableStateOf(PaymentMethod.CASH) }
-    var checks by remember(invoiceId) { mutableStateOf("") }
+    val checksState = com.hydro.salimvand.ui.components.rememberCheckList(invoiceId)
     val paymentItems = remember {
         PaymentMethod.values().map { it to it.label }
     }
@@ -200,13 +200,13 @@ fun InvoiceDetailContent(state: AppState, invoiceId: String) {
                     onSelect = { method = it },
                     modifier = Modifier.fillMaxWidth()
                 )
-                // قرارداد: پرداخت اعتباری به اطلاعات چک نیاز دارد
+                // قرارداد: پرداخت اعتباری به checks نیاز دارد (آرایه‌ای از چک‌ها با جمع دقیق)
                 if (method == PaymentMethod.CREDIT) {
                     Spacer(modifier = Modifier.height(8.dp))
-                    AppTextField(
-                        value = checks,
-                        onValueChange = { checks = it },
-                        label = "اطلاعات چک (شماره/تاریخ)"
+                    com.hydro.salimvand.ui.components.CheckEditor(
+                        checks = checksState.value,
+                        onChecksChange = { checksState.value = it },
+                        totalRial = (amount.normalizeDigits().filter(Char::isDigit).toLongOrNull() ?: 0L) * 10L
                     )
                 }
                 Spacer(modifier = Modifier.height(10.dp))
@@ -219,7 +219,7 @@ fun InvoiceDetailContent(state: AppState, invoiceId: String) {
                             state.showToast("مبلغ پرداخت معتبر نیست.")
                             return@AppButton
                         }
-                        state.payServerInvoice(invoice.id, value, method, checks)
+                        state.payServerInvoice(invoice.id, value, method, checksState.value)
                         state.closeSheet()
                     },
                     icon = Icons.Outlined.CreditCard,

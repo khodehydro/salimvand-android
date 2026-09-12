@@ -543,6 +543,11 @@ class AppState(private val scope: CoroutineScope) {
 
     // ---------- فاکتور ----------
     fun addToCart(product: Product, quantity: Int = 1) {
+        // قرارداد: کالای ناموجود به سبد اضافه نمی‌شود
+        if (product.stock <= 0) {
+            showToast("«${product.name}» ناموجود است.")
+            return
+        }
         val max = product.stock.coerceAtLeast(1)
         val index = cart.indexOfFirst { it.productId == product.id }
         if (index >= 0) {
@@ -672,6 +677,19 @@ class AppState(private val scope: CoroutineScope) {
             return
         }
 
+        // قرارداد: قبل از ارسال، موجودی محلی دوباره بررسی می‌شود (تصمیم نهایی با سرور است)
+        val shortLine = lines.firstOrNull { line ->
+            val product = productById(line.productId)
+            product == null || product.stock < line.quantity
+        }
+        if (shortLine != null) {
+            invoiceStatus = SyncStatus.NONE
+            draftNumber = null
+            val name = productById(shortLine.productId)?.name ?: "کالا"
+            showToast("موجودی «$name» کافی نیست؛ سبد را به‌روز کنید.")
+            return
+        }
+
         // مشتری سروری فقط وقتی شناسه می‌فرستد که واقعاً از سرور آمده باشد؛
         // در غیر این صورت (حضوری/جدید/نمونه) فقط نام و شماره ارسال می‌شود
         val selected = customer
@@ -745,7 +763,7 @@ class AppState(private val scope: CoroutineScope) {
      * پرداخت فاکتور: فقط بعد از این‌که invoice.create در سرور با موفقیت ثبت شد
      * ارسال می‌شود (بخش ۱۱ نقشهٔ راه).
      */
-    fun submitPayment(checks: String = "") {
+    fun submitPayment(checks: List<com.hydro.salimvand.data.remote.PayCheck> = emptyList()) {
         if (paymentStatus == SyncStatus.PENDING || paymentStatus == SyncStatus.SENDING) {
             showToast("پرداخت در حال ارسال است؛ کمی صبر کنید.")
             return
@@ -784,17 +802,20 @@ class AppState(private val scope: CoroutineScope) {
         paymentStatus = SyncStatus.PENDING
         scope.launch {
             try {
-                // قرارداد: پرداخت اعتباری به اطلاعات چک (checks) نیاز دارد
-                if (paymentMethod == PaymentMethod.CREDIT && checks.isBlank()) {
-                    paymentStatus = SyncStatus.FAILED
-                    showToast("برای پرداخت اعتباری، اطلاعات چک الزامی است.")
-                    return@launch
+                // قرارداد: credit به checks معتبر نیاز دارد (حداقل یک چک، تاریخ همه، جمع دقیق)
+                if (paymentMethod == PaymentMethod.CREDIT) {
+                    val checkError = OperationPayloads.validateChecks(checks, amount)
+                    if (checkError != null) {
+                        paymentStatus = SyncStatus.FAILED
+                        showToast(checkError)
+                        return@launch
+                    }
                 }
                 repository.enqueue(
                     type = ApiConfig.OP_INVOICE_PAY,
                     payload = OperationPayloads.invoicePay(
                         invoiceId, amount, paymentMethod.apiValue,
-                        checks = checks.ifBlank { null }
+                        checks = checks.ifEmpty { null }
                     ),
                     title = "پرداخت فاکتور ${officialNumber ?: draftNumber.orEmpty()}",
                     relatedId = lastDraftId.orEmpty()
@@ -813,17 +834,27 @@ class AppState(private val scope: CoroutineScope) {
      * مثل submitPayment یک عملیات مستقل invoice.pay است.
      */
     /** amount ورودی کاربر به تومان است و اینجا به ریال می‌رود */
-    fun payServerInvoice(invoiceId: String, amount: Long, method: PaymentMethod, checks: String = "") {
+    fun payServerInvoice(
+        invoiceId: String,
+        amount: Long,
+        method: PaymentMethod,
+        checks: List<com.hydro.salimvand.data.remote.PayCheck> = emptyList()
+    ) {
         val repository = repositoryOrNull ?: return
         invoiceRoleError(storeOrNull?.userRole)?.let { showToast(it); return }
         if (amount <= 0L) {
             showToast("مبلغ پرداخت معتبر نیست.")
             return
         }
-        // قرارداد: پرداخت اعتباری به اطلاعات چک (checks) نیاز دارد
-        if (method == PaymentMethod.CREDIT && checks.isBlank()) {
-            showToast("برای پرداخت اعتباری، اطلاعات چک الزامی است.")
-            return
+        // قرارداد: credit به checks معتبر نیاز دارد (حداقل یک چک، تاریخ همه، جمع دقیق)
+        if (method == PaymentMethod.CREDIT) {
+            val checkError = OperationPayloads.validateChecks(
+                checks, EntityMapper.tomanToRial(amount)
+            )
+            if (checkError != null) {
+                showToast(checkError)
+                return
+            }
         }
         val invoice = serverInvoices.firstOrNull { it.id == invoiceId }
         val amountRial = EntityMapper.tomanToRial(amount)
@@ -833,7 +864,7 @@ class AppState(private val scope: CoroutineScope) {
                     type = ApiConfig.OP_INVOICE_PAY,
                     payload = OperationPayloads.invoicePay(
                         invoiceId, amountRial, method.apiValue,
-                        checks = checks.ifBlank { null }
+                        checks = checks.ifEmpty { null }
                     ),
                     title = "پرداخت فاکتور ${invoice?.number ?: invoiceId}",
                     relatedId = invoiceId

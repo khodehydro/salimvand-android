@@ -83,10 +83,45 @@ class OperationPayloadsTest {
     }
 
     @Test
-    fun `پرداخت اعتباری شامل checks می‌شود`() {
-        val payload = OperationPayloads.invoicePay("inv-1", 5_000_000L, "credit", checks = "چک ۱۲۳۴۵")
-        assertEquals("credit", payload.getValue("method").jsonPrimitive.content)
-        assertEquals("چک ۱۲۳۴۵", payload.getValue("checks").jsonPrimitive.content)
+    fun `پرداخت اعتباری شامل آرایه checks می‌شود`() {
+        val payload = OperationPayloads.invoicePay(
+            "inv-1", 1_000_000L, "credit",
+            checks = listOf(
+                com.hydro.salimvand.data.remote.PayCheck(
+                    checkNumber = "123", bank = "ملی", amountRial = 600_000L, dueDate = "2026-10-01"
+                ),
+                com.hydro.salimvand.data.remote.PayCheck(amountRial = 400_000L, dueDate = "2026-11-01")
+            )
+        )
+        val checks = payload.getValue("checks").jsonArray
+        assertEquals(2, checks.size)
+        assertEquals("600000", (checks[0] as JsonObject)["amount"]!!.jsonPrimitive.content)
+        assertEquals("2026-11-01", (checks[1] as JsonObject)["dueDate"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun `برای روش غیرچکی checks ارسال نمی‌شود`() {
+        val payload = OperationPayloads.invoicePay(
+            "inv-1", 1_000_000L, "cash",
+            checks = listOf(
+                com.hydro.salimvand.data.remote.PayCheck(amountRial = 1_000_000L, dueDate = "2026-10-01")
+            )
+        )
+        assertEquals(false, payload.containsKey("checks"))
+    }
+
+    @Test
+    fun `اعتبارسنجی چک‌های پرداخت اعتباری`() {
+        val valid = listOf(
+            com.hydro.salimvand.data.remote.PayCheck(amountRial = 1_000_000L, dueDate = "2026-10-01")
+        )
+        assertNull(OperationPayloads.validateChecks(valid, 1_000_000L))
+        assertEquals(false, OperationPayloads.validateChecks(emptyList(), 1_000_000L) == null)
+        assertEquals(false, OperationPayloads.validateChecks(valid, 999_000L) == null)
+        val badDate = listOf(
+            com.hydro.salimvand.data.remote.PayCheck(amountRial = 1_000_000L, dueDate = "01/10/2026")
+        )
+        assertEquals(false, OperationPayloads.validateChecks(badDate, 1_000_000L) == null)
     }
 
     @Test
