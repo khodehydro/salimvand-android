@@ -12,11 +12,13 @@ import androidx.room.RoomDatabase
         SyncConflictEntity::class,
         ProductEntity::class,
         CategoryEntity::class,
+        BrandEntity::class,
         ShelfEntity::class,
         CustomerEntity::class,
-        DraftInvoiceEntity::class
+        DraftInvoiceEntity::class,
+        ServerInvoiceEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {

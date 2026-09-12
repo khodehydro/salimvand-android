@@ -36,6 +36,18 @@ fun Long.timeFa(): String {
     return formatter.format(java.util.Date(this)).fa()
 }
 
+/** تاریخ به صورت فارسی (مثل ۱۴۰۳/۰۶/۲۱) */
+fun Long.dateFa(): String {
+    val formatter = java.text.SimpleDateFormat("yyyy/MM/dd", java.util.Locale.US)
+    return formatter.format(java.util.Date(this)).fa()
+}
+
+/** تاریخ و ساعت به صورت فارسی */
+fun Long.dateTimeFa(): String {
+    val formatter = java.text.SimpleDateFormat("yyyy/MM/dd HH:mm", java.util.Locale.US)
+    return formatter.format(java.util.Date(this)).fa()
+}
+
 /** تبدیل ارقام فارسی/عربی به انگلیسی برای جست‌وجو */
 fun String.normalizeDigits(): String = buildString(length) {
     for (char in this@normalizeDigits) {

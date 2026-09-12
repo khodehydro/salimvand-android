@@ -39,6 +39,7 @@ import com.hydro.salimvand.data.CategoryIcon
 import com.hydro.salimvand.data.Customer
 import com.hydro.salimvand.data.Product
 import com.hydro.salimvand.state.AppState
+import com.hydro.salimvand.state.AuthState
 import com.hydro.salimvand.ui.components.AppButton
 import com.hydro.salimvand.ui.components.AppButtonVariant
 import com.hydro.salimvand.ui.components.AppCard
@@ -185,6 +186,7 @@ fun CustomerPickerContent(state: AppState) {
     val colors = LocalAppColors.current
     var newName by remember { mutableStateOf("") }
     var newPhone by remember { mutableStateOf("") }
+    var searchQuery by remember { mutableStateOf("") }
 
     Column {
         SheetHeader(
@@ -196,57 +198,51 @@ fun CustomerPickerContent(state: AppState) {
 
         Spacer(modifier = Modifier.height(12.dp))
 
-        state.customers.forEach { customer ->
-            AppCard(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 8.dp),
-                contentPadding = PaddingValues(10.dp)
+        // جست‌وجوی آنلاین در مشتریان سرور (GET /invoices/customers?search=)
+        if (state.authState == AuthState.LOGGED_IN) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .size(34.dp)
-                            .clip(androidx.compose.foundation.shape.RoundedCornerShape(10.dp))
-                            .background(colors.brand800),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = customer.name.take(1),
-                            style = MaterialTheme.typography.titleSmall,
-                            color = Color.White
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = customer.name,
-                            style = MaterialTheme.typography.titleSmall,
-                            color = colors.text,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = if (customer.phone.isEmpty()) "بدون شماره" else customer.phone.fa(),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = colors.text3
-                        )
-                    }
-                    if (customer.balance > 0L) {
-                        InfoPill(
-                            text = "بدهکار ${customer.balance.money()}",
-                            tint = colors.warn,
-                            background = colors.warnSoft
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                    }
-                    AppButton(
-                        text = "انتخاب",
-                        onClick = { state.selectCustomer(customer) },
-                        variant = AppButtonVariant.Soft
+                Box(modifier = Modifier.weight(1f)) {
+                    AppTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        placeholder = "جست‌وجو در مشتریان سرور…",
+                        leadingIcon = Icons.Outlined.Search
                     )
                 }
+                Spacer(modifier = Modifier.width(8.dp))
+                AppButton(
+                    text = if (state.serverCustomersLoading) "…" else "جست‌وجو",
+                    onClick = { state.searchServerCustomers(searchQuery.trim()) },
+                    enabled = searchQuery.trim().length >= 2 && !state.serverCustomersLoading,
+                    variant = AppButtonVariant.Soft
+                )
             }
+            Spacer(modifier = Modifier.height(8.dp))
+            state.serverCustomers.forEach { customer ->
+                CustomerRow(
+                    customer = customer,
+                    onSelect = { state.selectCustomer(customer) }
+                )
+            }
+            if (searchQuery.trim().length >= 2 && state.serverCustomers.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "مشتریان ذخیره‌شده در گوشی:",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colors.text2
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+            }
+        }
+
+        state.customers.forEach { customer ->
+            CustomerRow(
+                customer = customer,
+                onSelect = { state.selectCustomer(customer) }
+            )
         }
 
         Spacer(modifier = Modifier.height(6.dp))
@@ -290,5 +286,61 @@ fun CustomerPickerContent(state: AppState) {
             icon = Icons.Outlined.PersonAdd,
             modifier = Modifier.fillMaxWidth()
         )
+    }
+}
+
+/** سطر انتخاب مشتری (هم برای کش محلی، هم نتایج سرور) */
+@Composable
+private fun CustomerRow(customer: Customer, onSelect: () -> Unit) {
+    val colors = LocalAppColors.current
+    AppCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 8.dp),
+        contentPadding = PaddingValues(10.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(androidx.compose.foundation.shape.RoundedCornerShape(10.dp))
+                    .background(colors.brand800),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = customer.name.take(1),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = Color.White
+                )
+            }
+            Spacer(modifier = Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = customer.name,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = colors.text,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = if (customer.phone.isEmpty()) "بدون شماره" else customer.phone.fa(),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.text3
+                )
+            }
+            if (customer.balance > 0L) {
+                InfoPill(
+                    text = "بدهکار ${customer.balance.money()}",
+                    tint = colors.warn,
+                    background = colors.warnSoft
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+            }
+            AppButton(
+                text = "انتخاب",
+                onClick = onSelect,
+                variant = AppButtonVariant.Soft
+            )
+        }
     }
 }

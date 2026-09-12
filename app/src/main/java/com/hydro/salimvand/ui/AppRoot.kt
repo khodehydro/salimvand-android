@@ -33,10 +33,15 @@ import com.hydro.salimvand.ui.screens.CreateProductScreen
 import com.hydro.salimvand.ui.screens.InvoiceScreen
 import com.hydro.salimvand.ui.screens.LoginScreen
 import com.hydro.salimvand.ui.screens.ProductsScreen
+import com.hydro.salimvand.ui.sheets.BarcodeContent
 import com.hydro.salimvand.ui.sheets.CustomerPickerContent
+import com.hydro.salimvand.ui.sheets.EditProductContent
+import com.hydro.salimvand.ui.sheets.InvoiceDetailContent
+import com.hydro.salimvand.ui.sheets.ProductDetailContent
 import com.hydro.salimvand.ui.sheets.ProductPickerContent
 import com.hydro.salimvand.ui.sheets.StockSheetContent
 import com.hydro.salimvand.ui.sheets.SyncQueueContent
+import com.hydro.salimvand.ui.sheets.TransactionsContent
 import com.hydro.salimvand.ui.theme.LocalAppColors
 import com.hydro.salimvand.ui.theme.Motion
 

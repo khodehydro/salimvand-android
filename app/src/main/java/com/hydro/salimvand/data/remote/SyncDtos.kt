@@ -207,3 +207,8 @@ data class ConflictDto(
 
 @Serializable
 data class ResolveRequest(val decision: String, val reason: String? = null)
+
+// ---------- بازیابی ----------
+
+@Serializable
+data class RecoverRequest(val operationIds: List<String> = emptyList())

@@ -1,0 +1,104 @@
+package com.hydro.salimvand
+
+import com.hydro.salimvand.data.remote.OperationPayloads
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+/** تست قرارداد Payload عملیات‌ها با سرور */
+class OperationPayloadsTest {
+
+    @Test
+    fun `موجودی دریافت و اصلاح`() {
+        val receive = OperationPayloads.inventoryReceive("item-1", 10, "دریافت از تأمین‌کننده")
+        assertEquals("item-1", receive.getValue("itemId").jsonPrimitive.content)
+        assertEquals(10, receive.getValue("quantity").jsonPrimitive.content.toInt())
+
+        val adjust = OperationPayloads.inventoryAdjust("item-1", -2, "کسری شمارش")
+        assertEquals(-2, adjust.getValue("quantity").jsonPrimitive.content.toInt())
+    }
+
+    @Test
+    fun `انتقال فقط شناسه مقصد دارد`() {
+        val transfer = OperationPayloads.inventoryTransfer("item-1", "loc-9")
+        assertEquals("loc-9", transfer.getValue("locationId").jsonPrimitive.content)
+        assertNull(transfer["quantity"])
+    }
+
+    @Test
+    fun `ایجاد فاکتور با قیمت ریال رشته‌ای`() {
+        val payload = OperationPayloads.invoiceCreate(
+            items = listOf(Triple("item-1", 2, 245_000L)),
+            customerId = "c-1",
+            notes = "ثبت از اندروید"
+        )
+        val items = payload.getValue("items").jsonArray
+        assertEquals(1, items.size)
+        val first = items[0].jsonObject
+        assertEquals("item-1", first.getValue("inventoryItemId").jsonPrimitive.content)
+        assertEquals(2, first.getValue("quantity").jsonPrimitive.content.toInt())
+        assertEquals("2450000", first.getValue("unitPrice").jsonPrimitive.content)
+        assertEquals("c-1", payload.getValue("customerId").jsonPrimitive.content)
+    }
+
+    @Test
+    fun `فاکتور حضوری نام مشتری می‌فرستد نه شناسه نامعتبر`() {
+        val payload = OperationPayloads.invoiceCreate(
+            items = listOf(Triple("item-1", 1, 100_000L)),
+            customerId = null,
+            notes = null,
+            customerName = "حسن رضایی",
+            customerPhone = "09123456789"
+        )
+        assertNull(payload["customerId"])
+        assertEquals("حسن رضایی", payload.getValue("customerName").jsonPrimitive.content)
+        assertEquals("09123456789", payload.getValue("customerPhone").jsonPrimitive.content)
+    }
+
+    @Test
+    fun `ویرایش محصول قیمت تومان را به ریال تبدیل می‌کند`() {
+        val payload = OperationPayloads.productUpdate(
+            "p-1",
+            mapOf("name" to "نام جدید", "sellPrice" to "۲۴۵٬۰۰۰", "status" to "active")
+        )
+        assertEquals("p-1", payload.getValue("productId").jsonPrimitive.content)
+        assertEquals("نام جدید", payload.getValue("name").jsonPrimitive.content)
+        assertEquals("2450000", payload.getValue("sellPrice").jsonPrimitive.content)
+        assertEquals("active", payload.getValue("status").jsonPrimitive.content)
+    }
+
+    @Test
+    fun `پرداخت فاکتور با روش مجاز`() {
+        val payload = OperationPayloads.invoicePay("inv-1", 500_000L, "cash")
+        assertEquals("inv-1", payload.getValue("invoiceId").jsonPrimitive.content)
+        assertEquals("5000000", payload.getValue("amount").jsonPrimitive.content)
+        assertEquals("cash", payload.getValue("method").jsonPrimitive.content)
+    }
+
+    @Test
+    fun `ایجاد محصول فیلدهای خالی را حذف می‌کند`() {
+        val payload = OperationPayloads.productCreate(
+            name = "لنت ترمز",
+            categoryId = null,
+            partNumber = null,
+            barcode = "123",
+            buyPrice = 185_000L,
+            sellPrice = 245_000L,
+            initialStock = 10,
+            locationId = null,
+            minStock = 3,
+            description = null
+        )
+        assertEquals("لنت ترمز", payload.getValue("name").jsonPrimitive.content)
+        assertNull(payload["categoryId"])
+        assertNull(payload["locationId"])
+        assertEquals("1850000", payload.getValue("buyPrice").jsonPrimitive.content)
+        assertEquals(10, payload.getValue("initialStock").jsonPrimitive.content.toInt())
+    }
+}

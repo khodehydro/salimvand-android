@@ -11,6 +11,9 @@ object ApiConfig {
     // TODO: آدرس واقعی سرور را اینجا تأیید کن
     const val BASE_URL = "https://api.salimvand.ir"
 
+    /** آدرس وب‌سایت — برای ساخت URL مطلق تصاویر وقتی سرور مسیر نسبی /uploads/... می‌دهد */
+    const val WEB_BASE = "https://salimvand.ir"
+
     const val API_PREFIX = "/api/v1"
 
     /** ساخت URL کامل از مسیر نسبی (مثلاً "/sync/bootstrap") */
@@ -19,6 +22,7 @@ object ApiConfig {
 
     // ---- مسیرها ----
     const val AUTH_LOGIN = "/auth/login"
+    const val AUTH_LOGOUT = "/auth/logout"
     const val AUTH_REFRESH = "/auth/refresh"
     /** طبق داکیومنت رسمی مسیر تمدید نشست همین است؛ بقیه فقط برای احتیاط امتحان می‌شوند */
     val AUTH_REFRESH_PATHS = listOf("/auth/refresh", "/auth/refresh-token", "/auth/token/refresh")
@@ -37,6 +41,23 @@ object ApiConfig {
     const val INVENTORY_SUMMARY = "/inventory/summary"
     const val INVENTORY_LOW_STOCK = "/inventory/low-stock"
     const val PRODUCTS = "/products"
+
+    /** جست‌وجو با بارکد: GET /inventory/barcode/{barcode} */
+    fun barcodeLookup(barcode: String): String = "/inventory/barcode/$barcode"
+
+    /** تاریخچهٔ تغییرات یک قلم: GET /inventory/items/{id}/transactions */
+    fun itemTransactions(inventoryItemId: String): String = "/inventory/items/$inventoryItemId/transactions"
+
+    /** مشخصات یک محصول: GET /products/{id} */
+    fun productDetail(productId: String): String = "/products/$productId"
+
+    // ---- فاکتورها (تب ۲: صدور + فاکتورهای صادرشده) ----
+    const val INVOICES = "/invoices"
+    const val INVOICES_OPTIONS = "/invoices/options"
+    const val INVOICES_CUSTOMERS = "/invoices/customers"
+
+    /** جزئیات یک فاکتور صادرشده: GET /invoices/{id} */
+    fun invoiceDetail(invoiceId: String): String = "/invoices/$invoiceId"
 
     fun conflictResolve(conflictId: String): String = "/sync/conflicts/$conflictId/resolve"
 

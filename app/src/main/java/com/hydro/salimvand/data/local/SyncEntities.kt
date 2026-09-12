@@ -80,6 +80,7 @@ data class ProductEntity(
     val itemId: String = "",
     val locationId: String = "",
     val imageUrl: String = "",
+    val description: String = "",
     val updatedAt: Long = 0L,
     /** حذف نرم سرور */
     val deletedAt: Long? = null,
@@ -95,6 +96,33 @@ data class CategoryEntity(
     val icon: String = "ALL",
     val updatedAt: Long = 0L,
     val deletedAt: Long? = null
+)
+
+@Entity(tableName = "brands")
+data class BrandEntity(
+    @PrimaryKey val id: String,
+    val name: String = "",
+    val updatedAt: Long = 0L,
+    val deletedAt: Long? = null
+)
+
+/**
+ * کش فاکتورهای صادرشدهٔ سرور (GET /invoices).
+ * مبالغ به تومان ذخیره می‌شوند تا مستقیم نمایش داده شوند.
+ */
+@Entity(tableName = "server_invoices")
+data class ServerInvoiceEntity(
+    @PrimaryKey val id: String,
+    val number: String = "",
+    val customerId: String = "",
+    val customerName: String = "",
+    val itemsJson: String = "[]",
+    val itemCount: Int = 0,
+    val total: Long = 0L,
+    val paidAmount: Long = 0L,
+    val status: String = "",
+    val createdAt: Long = 0L,
+    val updatedAt: Long = 0L
 )
 
 @Entity(tableName = "shelves")

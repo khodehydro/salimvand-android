@@ -99,6 +99,13 @@ object EntityMapper {
         val categoryNode = pickChild(scopes, "category", "categoryInfo")
         val locationNode = pickChild(scopes, "location", "shelf", "locationInfo")
 
+        // تصویر: اول فیلد مستقیم imageUrl، بعد اولین عضو آرایهٔ images (طبق کاتالوگ رسمی API)
+        val directImage = pickText(scopes, "imageUrl", "image", "thumbnail", "photo", "picture")
+        val arrayImage = scopes.firstNotNullOfOrNull { scope ->
+            val arr = (scope as? JsonObject)?.let { JsonPick.child(it, "images", "photos", "pictures") } as? JsonArray
+            arr?.firstOrNull()?.let { JsonPick.text(it, "url", "path", "src", "image", "thumbnail") }
+        }
+
         return ProductEntity(
             id = id,
             name = pickText(scopes, "name", "title", "productName", "label").orEmpty(),
@@ -118,7 +125,8 @@ object EntityMapper {
             itemId = itemId,
             locationId = JsonPick.text(raw, "locationId", "location_id").orEmpty()
                 .ifBlank { idOf(locationNode) },
-            imageUrl = pickText(scopes, "imageUrl", "image", "thumbnail", "photo", "picture").orEmpty(),
+            imageUrl = absImageUrl(directImage ?: arrayImage),
+            description = pickText(scopes, "description", "desc", "details", "comment").orEmpty(),
             updatedAt = now,
             deletedAt = deletedAt(raw, now),
             isLocalDraft = false
@@ -155,15 +163,77 @@ object EntityMapper {
         return stock to items
     }
 
-    fun category(raw: JsonElement, now: Long): CategoryEntity = CategoryEntity(
-        id = JsonPick.text(raw, "id", "_id").orEmpty(),
-        name = JsonPick.text(raw, "name", "title", "label").orEmpty(),
-        icon = JsonPick.text(raw, "icon", "code", "slug").orEmpty().ifBlank { "ALL" },
-        updatedAt = now,
-        deletedAt = deletedAt(raw, now)
-    )
+    fun category(raw: JsonElement, now: Long): CategoryEntity {
+        if (raw is JsonPrimitive) {
+            val name = raw.content.trim()
+            return CategoryEntity(id = name, name = name, icon = categoryIconFor(name, null), updatedAt = now)
+        }
+        val name = JsonPick.text(raw, "name", "title", "label").orEmpty()
+        val hint = JsonPick.text(raw, "icon", "code", "slug")
+        return CategoryEntity(
+            id = JsonPick.text(raw, "id", "_id").orEmpty().ifBlank { name },
+            name = name,
+            icon = categoryIconFor(name, hint),
+            updatedAt = now,
+            deletedAt = deletedAt(raw, now)
+        )
+    }
+
+    /** نگاشت هوشمند نام/کد دستهٔ سرور به آیکون (فارسی و انگلیسی) */
+    fun categoryIconFor(name: String?, hint: String?): String {
+        val h = hint?.trim().orEmpty()
+        if (h.isNotBlank()) {
+            runCatching { CategoryIcon.valueOf(h.uppercase()) }.getOrNull()?.let {
+                if (it != CategoryIcon.ALL) return it.name
+            }
+            when (h.lowercase()) {
+                "brake", "brakes", "lent" -> return CategoryIcon.BRAKE.name
+                "filter", "filters" -> return CategoryIcon.FILTER.name
+                "oil", "oils", "fluid", "lubricant" -> return CategoryIcon.OIL.name
+                "battery", "batteries" -> return CategoryIcon.BATTERY.name
+                "belt", "belts" -> return CategoryIcon.BELT.name
+                "suspension" -> return CategoryIcon.SUSPENSION.name
+                "electrical", "electric" -> return CategoryIcon.ELECTRICAL.name
+                "body" -> return CategoryIcon.BODY.name
+            }
+        }
+        val n = name?.trim().orEmpty()
+        return when {
+            n.contains("ترمز") || n.contains("لنت") || n.contains("دیسک") -> CategoryIcon.BRAKE.name
+            n.contains("فیلتر") -> CategoryIcon.FILTER.name
+            n.contains("روغن") || n.contains("سیال") || n.contains("ضدیخ") ||
+                n.contains("گریس") || n.contains("واسکازین") -> CategoryIcon.OIL.name
+            n.contains("باتری") || n.contains("باطری") -> CategoryIcon.BATTERY.name
+            n.contains("تسمه") -> CategoryIcon.BELT.name
+            n.contains("کمک") || n.contains("فنر") || n.contains("جلوبندی") ||
+                n.contains("تعلیق") || n.contains("سیبک") || n.contains("طبق") -> CategoryIcon.SUSPENSION.name
+            n.contains("شمع") || n.contains("لامپ") || n.contains("برق") ||
+                n.contains("دینام") || n.contains("استارت") -> CategoryIcon.ELECTRICAL.name
+            n.contains("آینه") || n.contains("سپر") || n.contains("بدنه") ||
+                n.contains("گلگیر") || n.contains("چراغ") -> CategoryIcon.BODY.name
+            else -> CategoryIcon.ALL.name
+        }
+    }
+
+    fun brand(raw: JsonElement, now: Long): BrandEntity {
+        if (raw is JsonPrimitive) {
+            val name = raw.content.trim()
+            return BrandEntity(id = name, name = name, updatedAt = now)
+        }
+        val name = JsonPick.text(raw, "name", "title", "label").orEmpty()
+        return BrandEntity(
+            id = JsonPick.text(raw, "id", "_id").orEmpty().ifBlank { name },
+            name = name,
+            updatedAt = now,
+            deletedAt = deletedAt(raw, now)
+        )
+    }
 
     fun shelf(raw: JsonElement, now: Long): ShelfEntity {
+        if (raw is JsonPrimitive) {
+            val name = raw.content.trim()
+            return ShelfEntity(id = name, name = name, code = name, updatedAt = now)
+        }
         val name = JsonPick.text(raw, "name", "title", "label")
             ?: JsonPick.text(raw, "code").orEmpty()
         return ShelfEntity(
@@ -173,6 +243,87 @@ object EntityMapper {
             updatedAt = now,
             deletedAt = deletedAt(raw, now)
         )
+    }
+
+    // ------------------------------------------------------------------ فاکتور و تراکنش
+
+    /** آمار کل انبار از GET /inventory/summary (مبالغ سرور به ریال → تومان) */
+    fun inventorySummary(raw: JsonObject): InventorySummary = InventorySummary(
+        itemCount = JsonPick.count(raw, "itemCount", "items", "totalItems") ?: 0,
+        totalQuantity = JsonPick.count(raw, "totalQuantity", "totalStock", "quantity") ?: 0,
+        purchaseValue = rialToToman(JsonPick.number(raw, "purchaseValue", "buyValue", "costValue")),
+        saleValue = rialToToman(JsonPick.number(raw, "saleValue", "sellValue", "retailValue")),
+        lowStockCount = JsonPick.count(raw, "lowStockCount", "lowStock") ?: 0,
+        outOfStockCount = JsonPick.count(raw, "outOfStockCount", "outOfStock") ?: 0
+    )
+
+    /** فاکتور صادرشدهٔ سرور (مبالغ به تومان نرمال می‌شوند) */
+    fun serverInvoice(raw: JsonElement, now: Long): ServerInvoiceEntity {
+        val obj = raw as? JsonObject
+        val id = JsonPick.text(raw, "id", "_id", "invoiceId").orEmpty()
+        val number = JsonPick.text(raw, "number", "invoiceNumber", "code", "factorNumber").orEmpty()
+            .ifBlank { id }
+        val customerNode = obj?.let { JsonPick.child(it, "customer", "customerInfo") }
+        val customerId = JsonPick.text(raw, "customerId", "customer_id").orEmpty()
+            .ifBlank { idOf(customerNode) }
+        val customerName = JsonPick.text(customerNode ?: raw, "name", "title", "fullName", "displayName").orEmpty()
+            .ifBlank { JsonPick.text(raw, "customerName", "customer_name").orEmpty() }
+        val itemsNode = obj?.let { JsonPick.child(it, "items", "lines", "invoiceItems", "rows") } as? JsonArray
+        val items = itemsNode?.toList().orEmpty()
+        val normalized = JsonArray(items.map { normalizeInvoiceItem(it) })
+        return ServerInvoiceEntity(
+            id = id,
+            number = number,
+            customerId = customerId,
+            customerName = customerName,
+            itemsJson = normalized.toString(),
+            itemCount = JsonPick.count(raw, "itemCount", "linesCount").let {
+                if (it != null && it > 0) it else items.size
+            },
+            total = rialToToman(JsonPick.number(raw, "total", "totalAmount", "grandTotal", "amount", "finalAmount", "sum")),
+            paidAmount = rialToToman(JsonPick.number(raw, "paidAmount", "paid", "totalPaid", "payedAmount")),
+            status = JsonPick.text(raw, "status", "state", "paymentStatus").orEmpty(),
+            createdAt = parseTime(JsonPick.text(raw, "createdAt", "created_at", "date", "issuedAt")) ?: now,
+            updatedAt = now
+        )
+    }
+
+    private fun normalizeInvoiceItem(raw: JsonElement): JsonObject {
+        val nested = (raw as? JsonObject)?.let { JsonPick.child(it, "product", "item") }
+        val name = JsonPick.text(raw, "productName", "name", "title", "label")
+            ?: JsonPick.text(nested, "name", "title").orEmpty().ifBlank { "کالا" }
+        return buildJsonObject {
+            put("productName", name)
+            put("quantity", JsonPick.count(raw, "quantity", "qty", "count") ?: 0)
+            put("unitPrice", rialToToman(JsonPick.number(raw, "unitPrice", "price", "sellPrice", "salePrice")))
+            JsonPick.text(raw, "productId", "product_id", "inventoryItemId", "itemId")?.let {
+                put("productId", it)
+            }
+        }
+    }
+
+    /** یک رکورد تاریخچهٔ تغییرات موجودی */
+    fun transaction(raw: JsonElement): StockTransaction = StockTransaction(
+        id = JsonPick.text(raw, "id", "_id").orEmpty(),
+        type = JsonPick.text(raw, "type", "kind", "action", "operationType").orEmpty(),
+        quantity = JsonPick.number(raw, "quantity", "qty", "delta", "change", "amount")?.toInt() ?: 0,
+        balance = JsonPick.number(raw, "balance", "stockAfter", "remaining", "onHand")?.toInt(),
+        reason = JsonPick.text(raw, "reason", "description", "note", "notes").orEmpty(),
+        actor = JsonPick.text(raw, "actor", "actorName", "user", "userName", "createdBy").orEmpty(),
+        createdAt = parseTime(JsonPick.text(raw, "createdAt", "created_at", "date", "at"))
+            ?: System.currentTimeMillis()
+    )
+
+    /** تبدیل زمان ISO سرور به میلی‌ثانیه */
+    fun parseTime(raw: String?): Long? {
+        val text = raw?.trim().orEmpty()
+        if (text.isBlank()) return null
+        runCatching { return java.time.Instant.parse(text).toEpochMilli() }.getOrNull()
+        return runCatching {
+            java.time.LocalDate.parse(text.take(10))
+                .atStartOfDay(java.time.ZoneId.systemDefault())
+                .toInstant().toEpochMilli()
+        }.getOrNull()
     }
 
     fun customer(raw: JsonElement, now: Long): CustomerEntity = CustomerEntity(
@@ -198,6 +349,18 @@ object EntityMapper {
 
     /** تبدیل تومان به ریال برای ارسال به سرور */
     fun tomanToRial(tomans: Long): Long = tomans * RIALS_PER_TOMAN
+
+    /**
+     * ساخت آدرس مطلق تصویر.
+     * طبق کاتالوگ، imageUrl معمولاً مطلق است؛ اگر مسیر نسبی /uploads/... آمد،
+     * به دامنهٔ وب‌سایت الصاق می‌شود و هرگز به localhost تبدیل نمی‌گردد.
+     */
+    fun absImageUrl(raw: String?): String {
+        val value = raw?.trim().orEmpty()
+        if (value.isBlank()) return ""
+        if (value.startsWith("http://") || value.startsWith("https://")) return value
+        return if (value.startsWith("/")) ApiConfig.WEB_BASE + value else ApiConfig.WEB_BASE + "/" + value
+    }
 
     /** ردیف + اشیاء تو در توی محصول */
     private fun scopes(raw: JsonElement): List<JsonElement> {

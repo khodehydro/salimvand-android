@@ -44,6 +44,19 @@ data class Category(
     val icon: CategoryIcon
 )
 
+/** برند — از data.brands در Bootstrap می‌آید */
+data class Brand(
+    val id: String,
+    val name: String
+)
+
+/** مرتب‌سازی فهرست محصولات */
+enum class ProductSort(val label: String) {
+    NAME("نام"),
+    STOCK("موجودی"),
+    PRICE("قیمت")
+}
+
 /** قفسه/مکان انبار — id برای ارسال عملیات به سرور لازم است */
 data class Shelf(val code: String, val id: String = "", val name: String = "")
 
@@ -65,7 +78,86 @@ data class Product(
     val syncStatus: SyncStatus = SyncStatus.NONE,
     val isLocalDraft: Boolean = false,
     /** شناسهٔ آیتم موجودی در سرور (برای inventory.*) */
-    val itemId: String = ""
+    val itemId: String = "",
+    /** آدرس مستقیم تصویر (قابل استفاده در Coil)؛ خالی یعنی بدون تصویر */
+    val imageUrl: String = "",
+    val description: String = ""
+)
+
+/** واحدهای شمارش کالا */
+val PRODUCT_UNITS = listOf("عدد", "لیتر", "بسته", "کارتن", "متر", "کیلوگرم", "جفت", "حلقه")
+
+/** آمار کل انبار — از GET /inventory/summary (مبالغ به تومان) */
+data class InventorySummary(
+    val itemCount: Int = 0,
+    val totalQuantity: Int = 0,
+    val purchaseValue: Long = 0L,
+    val saleValue: Long = 0L,
+    val lowStockCount: Int = 0,
+    val outOfStockCount: Int = 0
+)
+
+/** یک قلم از فاکتور صادرشده (قیمت واحد به تومان) */
+data class InvoiceItemView(
+    val productName: String,
+    val quantity: Int,
+    val unitPrice: Long,
+    val productId: String = ""
+)
+
+/**
+ * فاکتور صادرشده در سرور (مبالغ به تومان).
+ * کش محلی دارد تا در حالت آفلاین هم دیده شود.
+ */
+data class ServerInvoice(
+    val id: String,
+    val number: String,
+    val customerId: String = "",
+    val customerName: String = "",
+    val items: List<InvoiceItemView> = emptyList(),
+    val itemCount: Int = 0,
+    val total: Long = 0L,
+    val paidAmount: Long = 0L,
+    val status: String = "",
+    val createdAt: Long = 0L
+) {
+    val remaining: Long get() = (total - paidAmount).coerceAtLeast(0L)
+    val isPaid: Boolean get() = total > 0L && remaining <= 0L
+    val displayCount: Int get() = if (itemCount > 0) itemCount else items.size
+}
+
+/** یک رکورد تاریخچهٔ تغییرات موجودی */
+data class StockTransaction(
+    val id: String = "",
+    val type: String = "",
+    val quantity: Int = 0,
+    val balance: Int? = null,
+    val reason: String = "",
+    val actor: String = "",
+    val createdAt: Long = 0L
+) {
+    /** برچسب فارسی نوع تراکنش */
+    val typeFa: String get() = when (type.lowercase()) {
+        "receive", "inventory.receive", "in", "increase", "add", "purchase" -> "دریافت"
+        "adjust", "inventory.adjust", "correction", "fix" -> "اصلاح"
+        "transfer", "inventory.transfer", "move" -> "انتقال"
+        "sale", "sell", "invoice", "invoice.create", "out", "decrease" -> "فروش"
+        "return", "refund" -> "مرجوعی"
+        "pay", "invoice.pay", "payment" -> "پرداخت"
+        else -> type.ifBlank { "تغییر" }
+    }
+}
+
+/** پیش‌نویس فاکتور برای نمایش در رابط کاربری */
+data class InvoiceDraftView(
+    val id: String,
+    val localNumber: String,
+    val customerName: String,
+    val itemCount: Int,
+    val total: Long,
+    val status: SyncStatus,
+    val officialNumber: String?,
+    val createdAt: Long
 )
 
 data class Customer(
@@ -127,5 +219,8 @@ data class ProductDraft(
     val stock: String = "",
     val minStock: String = "3",
     val shelf: String = "",
-    val status: ProductStatus = ProductStatus.ACTIVE
+    val status: ProductStatus = ProductStatus.ACTIVE,
+    val description: String = "",
+    val imageUrl: String = "",
+    val unit: String = "عدد"
 )

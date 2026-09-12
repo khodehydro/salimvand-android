@@ -44,6 +44,17 @@ interface SyncDao {
     @Query("SELECT * FROM sync_queue WHERE status = 'sending' ORDER BY updatedAt ASC")
     suspend fun stuckOperations(): List<SyncQueueEntity>
 
+    /** عملیات‌های قابل تطبیق با سرور (برای recover و تطبیق وضعیت) */
+    @Query(
+        "SELECT * FROM sync_queue WHERE status IN ('pending','sending','waiting_auth') " +
+            "ORDER BY createdAt ASC LIMIT 100"
+    )
+    suspend fun reconcilable(): List<SyncQueueEntity>
+
+    /** عملیات‌های ناموفق (برای تلاش مجدد دستی) */
+    @Query("SELECT * FROM sync_queue WHERE status = 'failed' ORDER BY createdAt ASC LIMIT 100")
+    suspend fun failedOperations(): List<SyncQueueEntity>
+
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insert(entity: SyncQueueEntity)
 
@@ -75,6 +86,14 @@ interface CatalogDao {
     @Query("SELECT * FROM products WHERE id = :id LIMIT 1")
     suspend fun product(id: String): ProductEntity?
 
+    /** جست‌وجوی محلی با بارکد (قبل از پرسش از سرور) */
+    @Query("SELECT * FROM products WHERE barcode = :barcode AND deletedAt IS NULL LIMIT 1")
+    suspend fun productByBarcode(barcode: String): ProductEntity?
+
+    /** نگاشت شناسهٔ آیتم موجودی به محصول (برای ساخت پیش‌نویس از روی عملیات) */
+    @Query("SELECT * FROM products WHERE itemId = :itemId AND deletedAt IS NULL LIMIT 1")
+    suspend fun productByItemId(itemId: String): ProductEntity?
+
     @Upsert
     suspend fun upsertProducts(items: List<ProductEntity>)
 
@@ -91,6 +110,25 @@ interface CatalogDao {
 
     @Query("UPDATE categories SET deletedAt = :deletedAt WHERE id = :id")
     suspend fun softDeleteCategory(id: String, deletedAt: Long)
+
+    // ---- برندها ----
+
+    @Query("SELECT * FROM brands WHERE deletedAt IS NULL ORDER BY name ASC")
+    fun observeBrands(): Flow<List<BrandEntity>>
+
+    @Upsert
+    suspend fun upsertBrands(items: List<BrandEntity>)
+
+    // ---- فاکتورهای صادرشدهٔ سرور ----
+
+    @Query("SELECT * FROM server_invoices ORDER BY createdAt DESC LIMIT 200")
+    fun observeServerInvoices(): Flow<List<ServerInvoiceEntity>>
+
+    @Query("SELECT * FROM server_invoices WHERE id = :id LIMIT 1")
+    suspend fun serverInvoice(id: String): ServerInvoiceEntity?
+
+    @Upsert
+    suspend fun upsertServerInvoices(items: List<ServerInvoiceEntity>)
 
     // ---- قفسه‌ها / مکان‌ها ----
 

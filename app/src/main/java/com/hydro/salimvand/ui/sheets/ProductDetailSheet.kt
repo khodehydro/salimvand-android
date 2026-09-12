@@ -1,0 +1,611 @@
+package com.hydro.salimvand.ui.sheets
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Inbox
+import androidx.compose.material.icons.outlined.QrCode2
+import androidx.compose.material.icons.outlined.Remove
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.SwapHoriz
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
+import com.hydro.salimvand.data.ProductStatus
+import com.hydro.salimvand.data.StockMode
+import com.hydro.salimvand.data.SyncStatus
+import com.hydro.salimvand.state.AppSheetState
+import com.hydro.salimvand.state.AppState
+import com.hydro.salimvand.ui.components.AppButton
+import com.hydro.salimvand.ui.components.AppButtonVariant
+import com.hydro.salimvand.ui.components.AppCard
+import com.hydro.salimvand.ui.components.AppSegmented
+import com.hydro.salimvand.ui.components.AppTextField
+import com.hydro.salimvand.ui.components.EmptyState
+import com.hydro.salimvand.ui.components.IconTile
+import com.hydro.salimvand.ui.components.InfoPill
+import com.hydro.salimvand.ui.components.SheetHeader
+import com.hydro.salimvand.ui.components.StockLevel
+import com.hydro.salimvand.ui.components.StockProgress
+import com.hydro.salimvand.ui.components.SyncBadge
+import com.hydro.salimvand.ui.icons.categoryIcon
+import com.hydro.salimvand.ui.theme.LocalAppColors
+import com.hydro.salimvand.util.dateTimeFa
+import com.hydro.salimvand.util.fa
+import com.hydro.salimvand.util.money
+import com.hydro.salimvand.util.num
+
+/** جزئیات محصول: نمایش کامل + ویرایش + تاریخچه + عملیات موجودی */
+@Composable
+fun ProductDetailContent(state: AppState, productId: String) {
+    val product = state.productById(productId) ?: return
+    val colors = LocalAppColors.current
+    val category = state.categoryById(product.categoryId)
+    val level = when {
+        product.stock <= 0 -> StockLevel.DANGER
+        product.stock <= product.minStock -> StockLevel.WARN
+        else -> StockLevel.OK
+    }
+    val fraction = if (product.minStock <= 0) {
+        1f
+    } else {
+        (product.stock.toFloat() / (product.minStock * 3f)).coerceIn(0f, 1f)
+    }
+
+    Column {
+        SheetHeader(
+            title = product.name,
+            subtitle = "کد ${product.code.fa()} • ${product.brand}",
+            onClose = { state.closeSheet() },
+            icon = Icons.Outlined.Inbox
+        )
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        // تصویر
+        if (product.imageUrl.isNotBlank()) {
+            AsyncImage(
+                model = product.imageUrl,
+                contentDescription = product.name,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(170.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(colors.surface2),
+                contentScale = ContentScale.Crop
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            InfoPill(
+                text = category?.name.orEmpty().ifEmpty { "بدون دسته" },
+                icon = categoryIcon(category?.icon ?: com.hydro.salimvand.data.CategoryIcon.ALL)
+            )
+            InfoPill(
+                text = if (product.status == ProductStatus.ACTIVE) "فعال" else "مخفی",
+                tint = if (product.status == ProductStatus.ACTIVE) colors.ok else colors.text3,
+                background = if (product.status == ProductStatus.ACTIVE) colors.okSoft else colors.surface3
+            )
+            if (product.isLocalDraft) {
+                InfoPill(text = "پیش‌نویس محلی", tint = colors.brand700, background = colors.infoSoft)
+            }
+            if (product.syncStatus != SyncStatus.NONE) {
+                SyncBadge(status = product.syncStatus)
+            }
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        AppCard(modifier = Modifier.fillMaxWidth()) {
+            DetailRow(label = "شماره قطعه", value = product.partNumber.ifEmpty { "—" })
+            DetailRow(label = "بارکد", value = product.barcode.ifEmpty { "—" })
+            DetailRow(label = "قفسه", value = product.shelf.fa().ifEmpty { "—" })
+            DetailRow(label = "واحد", value = product.unit)
+            DetailRow(label = "برند", value = product.brand.ifEmpty { "—" }, last = true)
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        AppCard(modifier = Modifier.fillMaxWidth()) {
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(text = "قیمت خرید", style = MaterialTheme.typography.labelSmall, color = colors.text3)
+                    Text(
+                        text = "${product.buyPrice.money()} تومان",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = colors.text2
+                    )
+                }
+                Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.End) {
+                    Text(text = "قیمت فروش", style = MaterialTheme.typography.labelSmall, color = colors.text3)
+                    Text(
+                        text = "${product.sellPrice.money()} تومان",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = colors.text
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+            StockProgress(fraction = fraction, level = level)
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "موجودی ${product.stock.num()} ${product.unit} • حداقل ${product.minStock.num()}",
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.text3
+            )
+        }
+
+        if (product.description.isNotBlank()) {
+            Spacer(modifier = Modifier.height(8.dp))
+            AppCard(modifier = Modifier.fillMaxWidth()) {
+                Text(text = "توضیحات", style = MaterialTheme.typography.labelMedium, color = colors.text2)
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(text = product.description, style = MaterialTheme.typography.bodyMedium, color = colors.text)
+            }
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            AppButton(
+                text = "ویرایش",
+                onClick = { state.openSheet(AppSheetState.EditProduct(productId)) },
+                icon = Icons.Outlined.Edit,
+                variant = AppButtonVariant.Soft,
+                modifier = Modifier.weight(1f)
+            )
+            AppButton(
+                text = "تاریخچه",
+                onClick = { state.openSheet(AppSheetState.Transactions(productId)) },
+                icon = Icons.Outlined.History,
+                variant = AppButtonVariant.Outline,
+                modifier = Modifier.weight(1f)
+            )
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            AppButton(
+                text = "دریافت",
+                onClick = { state.openSheet(AppSheetState.Stock(productId, StockMode.RECEIVE)) },
+                icon = Icons.Outlined.Add,
+                modifier = Modifier.weight(1f)
+            )
+            AppButton(
+                text = "اصلاح",
+                onClick = { state.openSheet(AppSheetState.Stock(productId, StockMode.ADJUST)) },
+                icon = Icons.Outlined.Remove,
+                variant = AppButtonVariant.Soft,
+                modifier = Modifier.weight(1f)
+            )
+            AppButton(
+                text = "انتقال",
+                onClick = { state.openSheet(AppSheetState.Stock(productId, StockMode.TRANSFER)) },
+                icon = Icons.Outlined.SwapHoriz,
+                variant = AppButtonVariant.Outline,
+                modifier = Modifier.weight(1f)
+            )
+        }
+    }
+}
+
+@Composable
+private fun DetailRow(label: String, value: String, last: Boolean = false) {
+    val colors = LocalAppColors.current
+    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = colors.text3,
+            modifier = Modifier.weight(1f)
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.titleSmall,
+            color = colors.text,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+    if (!last) {
+        Spacer(modifier = Modifier.height(8.dp))
+    }
+}
+
+/** ویرایش محصول — فقط فیلدهای تغییریافته ارسال می‌شود (product.update) */
+@Composable
+fun EditProductContent(state: AppState, productId: String) {
+    val product = state.productById(productId) ?: return
+    val colors = LocalAppColors.current
+
+    var name by remember(productId) { mutableStateOf(product.name) }
+    var brand by remember(productId) { mutableStateOf(product.brand) }
+    var partNumber by remember(productId) { mutableStateOf(product.partNumber) }
+    var barcode by remember(productId) { mutableStateOf(product.barcode) }
+    var buyPrice by remember(productId) { mutableStateOf(product.buyPrice.toString()) }
+    var sellPrice by remember(productId) { mutableStateOf(product.sellPrice.toString()) }
+    var minStock by remember(productId) { mutableStateOf(product.minStock.toString()) }
+    var description by remember(productId) { mutableStateOf(product.description) }
+    var status by remember(productId) { mutableStateOf(product.status) }
+    var submitted by remember(productId) { mutableStateOf(false) }
+
+    val nameError = submitted && name.trim().length < 3
+
+    Column {
+        SheetHeader(
+            title = "ویرایش محصول",
+            subtitle = product.name,
+            onClose = { state.closeSheet() },
+            icon = Icons.Outlined.Edit
+        )
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        if (product.isLocalDraft) {
+            InfoPill(
+                text = "این محصول هنوز در صف ایجاد است؛ ویرایش روی همان عملیات ادغام می‌شود.",
+                tint = colors.brand700,
+                background = colors.infoSoft
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+        }
+
+        AppTextField(
+            value = name,
+            onValueChange = { name = it },
+            label = "نام محصول",
+            isError = nameError,
+            errorText = "نام محصول باید حداقل ۳ حرف باشد."
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        Row(modifier = Modifier.fillMaxWidth()) {
+            AppTextField(
+                value = brand,
+                onValueChange = { brand = it },
+                label = "برند",
+                modifier = Modifier.weight(1f)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            AppTextField(
+                value = partNumber,
+                onValueChange = { partNumber = it },
+                label = "شماره قطعه",
+                modifier = Modifier.weight(1f)
+            )
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        AppTextField(
+            value = barcode,
+            onValueChange = { barcode = it },
+            label = "بارکد",
+            keyboardType = KeyboardType.Number
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        Row(modifier = Modifier.fillMaxWidth()) {
+            AppTextField(
+                value = buyPrice,
+                onValueChange = { buyPrice = it },
+                label = "قیمت خرید (تومان)",
+                keyboardType = KeyboardType.Number,
+                modifier = Modifier.weight(1f)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            AppTextField(
+                value = sellPrice,
+                onValueChange = { sellPrice = it },
+                label = "قیمت فروش (تومان)",
+                keyboardType = KeyboardType.Number,
+                modifier = Modifier.weight(1f)
+            )
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        AppTextField(
+            value = minStock,
+            onValueChange = { minStock = it },
+            label = "حداقل موجودی",
+            keyboardType = KeyboardType.Number
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        AppTextField(
+            value = description,
+            onValueChange = { description = it },
+            label = "توضیحات",
+            singleLine = false,
+            maxLines = 3
+        )
+        Spacer(modifier = Modifier.height(10.dp))
+        Text(text = "وضعیت نمایش", style = MaterialTheme.typography.labelMedium, color = colors.text2)
+        Spacer(modifier = Modifier.height(6.dp))
+        AppSegmented(
+            items = listOf(ProductStatus.ACTIVE to "فعال", ProductStatus.HIDDEN to "مخفی"),
+            selected = status,
+            onSelect = { status = it },
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = "موجودی فقط با عملیات دریافت/اصلاح و قفسه فقط با انتقال تغییر می‌کند.",
+            style = MaterialTheme.typography.labelSmall,
+            color = colors.text3
+        )
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            AppButton(
+                text = "انصراف",
+                onClick = { state.closeSheet() },
+                variant = AppButtonVariant.Outline,
+                modifier = Modifier.weight(1f)
+            )
+            AppButton(
+                text = "ثبت ویرایش",
+                onClick = {
+                    submitted = true
+                    if (name.trim().length < 3) return@AppButton
+                    val fields = mutableMapOf<String, String>()
+                    if (name.trim() != product.name) fields["name"] = name.trim()
+                    if (brand.trim() != product.brand) fields["brand"] = brand.trim()
+                    if (partNumber.trim() != product.partNumber) fields["partNumber"] = partNumber.trim()
+                    if (barcode.trim() != product.barcode) fields["barcode"] = barcode.trim()
+                    val buy = buyPrice.filter(Char::isDigit)
+                    if (buy != product.buyPrice.toString()) fields["buyPrice"] = buy
+                    val sell = sellPrice.filter(Char::isDigit)
+                    if (sell != product.sellPrice.toString()) fields["sellPrice"] = sell
+                    val min = minStock.filter(Char::isDigit)
+                    if (min != product.minStock.toString()) fields["minStock"] = min
+                    val newStatus = if (status == ProductStatus.ACTIVE) "active" else "hidden"
+                    val oldStatus = if (product.status == ProductStatus.ACTIVE) "active" else "hidden"
+                    if (newStatus != oldStatus) fields["status"] = newStatus
+                    if (description.trim() != product.description) fields["description"] = description.trim()
+                    if (fields.isEmpty()) {
+                        state.showToast("تغییری برای ثبت وجود ندارد.")
+                        return@AppButton
+                    }
+                    state.updateProductOnServer(productId, fields)
+                    state.closeSheet()
+                },
+                icon = Icons.Outlined.Edit,
+                modifier = Modifier.weight(1f)
+            )
+        }
+    }
+}
+
+/** تاریخچهٔ تغییرات یک قلم موجودی (از سرور) */
+@Composable
+fun TransactionsContent(state: AppState, productId: String) {
+    val colors = LocalAppColors.current
+    LaunchedEffect(productId) { state.loadTransactions(productId) }
+
+    Column {
+        SheetHeader(
+            title = "تاریخچهٔ موجودی",
+            subtitle = state.transactionsTitle.ifBlank { "تغییرات ثبت‌شده در سرور" },
+            onClose = { state.closeSheet() },
+            icon = Icons.Outlined.History
+        )
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        when {
+            state.transactionsLoading -> {
+                repeat(3) {
+                    AppCard(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 8.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(0.6f)
+                                .height(13.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(colors.surface3)
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(0.4f)
+                                .height(10.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(colors.surface3)
+                        )
+                    }
+                }
+            }
+            state.productTransactions.isEmpty() -> {
+                EmptyState(
+                    icon = Icons.Outlined.History,
+                    message = "تاریخچه‌ای ثبت نشده است.",
+                    hint = "تغییرات موجودی این کالا پس از ثبت در سرور اینجا دیده می‌شود."
+                )
+            }
+            else -> {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    state.productTransactions.forEach { tx ->
+                        AppCard(
+                            modifier = Modifier.fillMaxWidth(),
+                            contentPadding = PaddingValues(10.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                InfoPill(text = tx.typeFa)
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = tx.createdAt.dateTimeFa(),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = colors.text3,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Text(
+                                    text = (if (tx.quantity >= 0) "+" else "") + tx.quantity.num(),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = if (tx.quantity >= 0) colors.ok else colors.danger
+                                )
+                            }
+                            if (tx.reason.isNotBlank()) {
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = tx.reason,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.text2,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (tx.balance != null) {
+                                    Text(
+                                        text = "مانده: ${tx.balance.num()}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = colors.text3,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                } else {
+                                    Spacer(modifier = Modifier.weight(1f))
+                                }
+                                if (tx.actor.isNotBlank()) {
+                                    Text(
+                                        text = tx.actor,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = colors.text3
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** جست‌وجو با بارکد: اول کش محلی، بعد سرور */
+@Composable
+fun BarcodeContent(state: AppState) {
+    val colors = LocalAppColors.current
+    var code by remember { mutableStateOf("") }
+    LaunchedEffect(Unit) { state.clearBarcode() }
+
+    Column {
+        SheetHeader(
+            title = "جست‌وجو با بارکد",
+            subtitle = "بارکد کالا را وارد کنید",
+            onClose = { state.closeSheet() },
+            icon = Icons.Outlined.QrCode2
+        )
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        AppTextField(
+            value = code,
+            onValueChange = { code = it },
+            placeholder = "مثال: 6260001000014",
+            leadingIcon = Icons.Outlined.QrCode2,
+            keyboardType = KeyboardType.Number
+        )
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        AppButton(
+            text = if (state.barcodeLoading) "در حال جست‌وجو…" else "جست‌وجو",
+            onClick = { state.lookupBarcode(code) },
+            icon = Icons.Outlined.Search,
+            enabled = code.trim().isNotEmpty() && !state.barcodeLoading,
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        state.barcodeError?.let { error ->
+            Text(
+                text = error,
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.danger
+            )
+        }
+
+        state.barcodeResult?.let { product ->
+            AppCard(modifier = Modifier.fillMaxWidth()) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconTile(
+                        icon = categoryIcon(
+                            state.categoryById(product.categoryId)?.icon
+                                ?: com.hydro.salimvand.data.CategoryIcon.ALL
+                        ),
+                        size = 44.dp,
+                        iconSize = 20.dp
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = product.name,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = colors.text,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "${product.sellPrice.money()} تومان • موجودی ${product.stock.num()}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.text3
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AppButton(
+                        text = "مشاهده",
+                        onClick = { state.openSheet(AppSheetState.ProductDetail(product.id)) },
+                        variant = AppButtonVariant.Soft,
+                        modifier = Modifier.weight(1f)
+                    )
+                    AppButton(
+                        text = "افزودن به فاکتور",
+                        onClick = {
+                            state.addToCart(product)
+                            state.showToast("«${product.name}» به فاکتور اضافه شد.")
+                            state.closeSheet()
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+    }
+}

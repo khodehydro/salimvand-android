@@ -1,0 +1,246 @@
+package com.hydro.salimvand.ui.sheets
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.CreditCard
+import androidx.compose.material.icons.outlined.Receipt
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.hydro.salimvand.data.PaymentMethod
+import com.hydro.salimvand.state.AppState
+import com.hydro.salimvand.ui.components.AppButton
+import com.hydro.salimvand.ui.components.AppCard
+import com.hydro.salimvand.ui.components.AppSegmented
+import com.hydro.salimvand.ui.components.AppTextField
+import com.hydro.salimvand.ui.components.EmptyState
+import com.hydro.salimvand.ui.components.InfoPill
+import com.hydro.salimvand.ui.components.SheetHeader
+import com.hydro.salimvand.ui.theme.LocalAppColors
+import com.hydro.salimvand.util.dateTimeFa
+import com.hydro.salimvand.util.fa
+import com.hydro.salimvand.util.money
+import com.hydro.salimvand.util.num
+
+/** جزئیات فاکتور صادرشده + پرداخت مانده */
+@Composable
+fun InvoiceDetailContent(state: AppState, invoiceId: String) {
+    val colors = LocalAppColors.current
+    val invoice = state.selectedInvoice?.takeIf { it.id == invoiceId }
+        ?: state.serverInvoices.firstOrNull { it.id == invoiceId }
+
+    var amount by remember(invoiceId, invoice?.remaining) {
+        mutableStateOf((invoice?.remaining ?: 0L).toString())
+    }
+    var method by remember(invoiceId) { mutableStateOf(PaymentMethod.CASH) }
+    val paymentItems = remember {
+        PaymentMethod.values().map { it to it.label }
+    }
+
+    Column {
+        SheetHeader(
+            title = "فاکتور ${invoice?.number?.fa() ?: ""}",
+            subtitle = invoice?.let {
+                "${it.customerName.ifBlank { "بدون مشتری" }} • ${it.createdAt.dateTimeFa()}"
+            } ?: "در حال دریافت…",
+            onClose = { state.closeSheet() },
+            icon = Icons.Outlined.Receipt
+        )
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        if (invoice == null && state.invoiceDetailLoading) {
+            Text(
+                text = "در حال دریافت جزئیات فاکتور…",
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.text3
+            )
+            return@Column
+        }
+        if (invoice == null) {
+            EmptyState(
+                icon = Icons.Outlined.Receipt,
+                message = "فاکتور پیدا نشد.",
+                hint = "فهرست فاکتورها را به‌روزرسانی کنید."
+            )
+            return@Column
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            InfoPill(
+                text = when {
+                    invoice.isPaid -> "تسویه شده"
+                    invoice.paidAmount > 0L -> "پرداخت جزئی"
+                    else -> "پرداخت نشده"
+                },
+                tint = when {
+                    invoice.isPaid -> colors.ok
+                    invoice.paidAmount > 0L -> colors.warn
+                    else -> colors.danger
+                },
+                background = when {
+                    invoice.isPaid -> colors.okSoft
+                    invoice.paidAmount > 0L -> colors.warnSoft
+                    else -> colors.dangerSoft
+                }
+            )
+            InfoPill(text = "${invoice.displayCount.num()} قلم")
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        AppCard(modifier = Modifier.fillMaxWidth()) {
+            if (invoice.items.isEmpty()) {
+                Text(
+                    text = "اقلام این فاکتور در دسترس نیست.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.text3
+                )
+            } else {
+                invoice.items.forEachIndexed { index, item ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = item.productName,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = colors.text,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "${item.quantity.num()} × ${item.unitPrice.money()}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colors.text3
+                            )
+                        }
+                        Text(
+                            text = (item.unitPrice * item.quantity).money(),
+                            style = MaterialTheme.typography.titleSmall,
+                            color = colors.text
+                        )
+                    }
+                    if (index < invoice.items.lastIndex) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                    }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        AppCard(modifier = Modifier.fillMaxWidth()) {
+            InvoiceTotalRow(label = "جمع فاکتور", value = "${invoice.total.money()} تومان")
+            Spacer(modifier = Modifier.height(6.dp))
+            InvoiceTotalRow(label = "پرداخت‌شده", value = "${invoice.paidAmount.money()} تومان")
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = "مانده",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = colors.text2,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    text = "${invoice.remaining.money()} تومان",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = if (invoice.remaining > 0L) colors.danger else colors.ok
+                )
+            }
+        }
+
+        if (invoice.remaining > 0L) {
+            Spacer(modifier = Modifier.height(10.dp))
+            AppCard(modifier = Modifier.fillMaxWidth(), containerColor = colors.surface2) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = "پرداخت مانده",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = colors.text,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                AppTextField(
+                    value = amount,
+                    onValueChange = { amount = it },
+                    label = "مبلغ (تومان)",
+                    keyboardType = KeyboardType.Number
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                AppSegmented(
+                    items = paymentItems,
+                    selected = method,
+                    onSelect = { method = it },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                AppButton(
+                    text = "ثبت پرداخت",
+                    onClick = {
+                        val value = amount.filter(Char::isDigit).toLongOrNull() ?: 0L
+                        if (value <= 0L) {
+                            state.showToast("مبلغ پرداخت معتبر نیست.")
+                            return@AppButton
+                        }
+                        state.payServerInvoice(invoice.id, value, method)
+                        state.closeSheet()
+                    },
+                    icon = Icons.Outlined.CreditCard,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "پرداخت یک عملیات مستقل (invoice.pay) است و در صف ارسال قرار می‌گیرد.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.text3
+                )
+            }
+        } else {
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Spacer(modifier = Modifier.width(2.dp))
+                Text(
+                    text = "این فاکتور به‌طور کامل تسویه شده است.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.ok
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun InvoiceTotalRow(label: String, value: String) {
+    val colors = LocalAppColors.current
+    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = colors.text2,
+            modifier = Modifier.weight(1f)
+        )
+        Text(text = value, style = MaterialTheme.typography.titleSmall, color = colors.text)
+    }
+}

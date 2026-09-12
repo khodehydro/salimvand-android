@@ -59,6 +59,8 @@ fun StockSheetContent(
             state.shelves.firstOrNull { it.code != product.shelf }?.code ?: product.shelf
         )
     }
+    // جلوگیری از ثبت تکراری با لمس سریع و دوباره (همان operationId حفظ می‌شود)
+    var submitting by remember(productId) { mutableStateOf(false) }
 
     val delta = when (mode) {
         StockMode.RECEIVE -> quantity
@@ -243,12 +245,18 @@ fun StockSheetContent(
                 modifier = Modifier.weight(1f)
             )
             AppButton(
-                text = when (mode) {
-                    StockMode.RECEIVE -> "ثبت دریافت"
-                    StockMode.ADJUST -> "ثبت اصلاح"
-                    StockMode.TRANSFER -> "ثبت انتقال"
+                text = if (submitting) {
+                    "در حال ثبت…"
+                } else {
+                    when (mode) {
+                        StockMode.RECEIVE -> "ثبت دریافت"
+                        StockMode.ADJUST -> "ثبت اصلاح"
+                        StockMode.TRANSFER -> "ثبت انتقال"
+                    }
                 },
                 onClick = {
+                    if (submitting) return@AppButton
+                    submitting = true
                     val ok = state.submitStockChange(
                         productId = productId,
                         mode = mode,
@@ -257,8 +265,13 @@ fun StockSheetContent(
                         note = note,
                         destination = destination
                     )
-                    if (ok) state.closeSheet()
+                    if (ok) {
+                        state.closeSheet()
+                    } else {
+                        submitting = false
+                    }
                 },
+                enabled = !submitting,
                 modifier = Modifier.weight(1f)
             )
         }

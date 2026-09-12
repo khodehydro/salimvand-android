@@ -120,12 +120,35 @@ fun SyncQueueContent(state: AppState) {
         } else {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 operations.forEach { operation ->
-                    OperationRow(operation = operation)
+                    OperationRow(
+                        state = state,
+                        operation = operation
+                    )
                 }
             }
         }
 
         Spacer(modifier = Modifier.height(16.dp))
+
+        val failedCount = operations.count { it.status == SyncStatus.FAILED }
+        if (failedCount > 0) {
+            AppButton(
+                text = "تلاش مجدد همهٔ ناموفق‌ها (${failedCount.num()})",
+                onClick = { state.retryAllFailed() },
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+        }
+
+        AppButton(
+            text = "بازیابی و تطبیق صف با سرور",
+            onClick = { state.recoverQueue() },
+            variant = AppButtonVariant.Soft,
+            icon = Icons.Outlined.Sync,
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        Spacer(modifier = Modifier.height(8.dp))
 
         AppButton(
             text = "شبیه‌سازی تضاد (تست رابط)",
@@ -163,7 +186,7 @@ private fun QueueStat(
 }
 
 @Composable
-private fun OperationRow(operation: OperationLog) {
+private fun OperationRow(state: AppState, operation: OperationLog) {
     val colors = LocalAppColors.current
     AppCard(modifier = Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -192,6 +215,28 @@ private fun OperationRow(operation: OperationLog) {
             }
             Spacer(modifier = Modifier.width(8.dp))
             SyncBadge(status = operation.status)
+        }
+        // عملیات ناموفق را می‌توان دوباره به صف برگرداند یا حذف کرد
+        if (operation.status == SyncStatus.FAILED) {
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                AppButton(
+                    text = "تلاش مجدد",
+                    onClick = { state.retryOperation(operation.operationId) },
+                    variant = AppButtonVariant.Soft,
+                    icon = Icons.Outlined.Sync,
+                    modifier = Modifier.weight(1f)
+                )
+                AppButton(
+                    text = "حذف",
+                    onClick = { state.dismissOperation(operation.operationId) },
+                    variant = AppButtonVariant.Ghost,
+                    modifier = Modifier.weight(1f)
+                )
+            }
         }
     }
 }

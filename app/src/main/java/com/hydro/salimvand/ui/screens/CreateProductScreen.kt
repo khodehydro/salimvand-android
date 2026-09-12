@@ -24,19 +24,25 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
 import com.hydro.salimvand.data.CategoryIcon
+import com.hydro.salimvand.data.PRODUCT_UNITS
 import com.hydro.salimvand.data.Product
 import com.hydro.salimvand.data.ProductDraft
 import com.hydro.salimvand.data.ProductStatus
+import com.hydro.salimvand.state.AppSheetState
 import com.hydro.salimvand.state.AppState
 import com.hydro.salimvand.ui.components.AppButton
 import com.hydro.salimvand.ui.components.AppCard
@@ -45,6 +51,7 @@ import com.hydro.salimvand.ui.components.AppSegmented
 import com.hydro.salimvand.ui.components.AppTextField
 import com.hydro.salimvand.ui.components.ScreenHeading
 import com.hydro.salimvand.ui.components.SyncBadge
+import com.hydro.salimvand.ui.components.bouncyClick
 import com.hydro.salimvand.ui.icons.categoryIcon
 import com.hydro.salimvand.ui.theme.Dimens
 import com.hydro.salimvand.ui.theme.LocalAppColors
@@ -58,7 +65,7 @@ fun CreateProductScreen(state: AppState) {
     val colors = LocalAppColors.current
 
     var name by rememberSaveable { mutableStateOf("") }
-    var categoryId by rememberSaveable { mutableStateOf("brake") }
+    var categoryId by rememberSaveable { mutableStateOf("") }
     var brand by rememberSaveable { mutableStateOf("") }
     var partNumber by rememberSaveable { mutableStateOf("") }
     var barcode by rememberSaveable { mutableStateOf("") }
@@ -66,9 +73,24 @@ fun CreateProductScreen(state: AppState) {
     var sellPrice by rememberSaveable { mutableStateOf("") }
     var stock by rememberSaveable { mutableStateOf("") }
     var minStock by rememberSaveable { mutableStateOf("3") }
-    var shelf by rememberSaveable { mutableStateOf(state.shelves.first().code) }
+    var shelf by rememberSaveable { mutableStateOf("") }
+    var unit by rememberSaveable { mutableStateOf("عدد") }
+    var description by rememberSaveable { mutableStateOf("") }
+    var imageUrl by rememberSaveable { mutableStateOf("") }
     var status by rememberSaveable { mutableStateOf(ProductStatus.ACTIVE) }
     var submitted by rememberSaveable { mutableStateOf(false) }
+
+    // پیش‌انتخاب دسته و قفسه از روی دادهٔ واقعی (نه شناسهٔ نمایشی)
+    LaunchedEffect(state.categories) {
+        if (categoryId.isEmpty()) {
+            state.categories.firstOrNull { it.id != "all" }?.let { categoryId = it.id }
+        }
+    }
+    LaunchedEffect(state.shelves) {
+        if (shelf.isEmpty()) {
+            state.shelves.firstOrNull()?.code?.let { shelf = it }
+        }
+    }
 
     val nameError = submitted && name.trim().length < 3
     val sellPriceError = submitted && sellPrice.filter(Char::isDigit).toLongOrNull() == null
@@ -120,6 +142,28 @@ fun CreateProductScreen(state: AppState) {
                     label = "برند",
                     placeholder = "مثال: الیگ"
                 )
+                if (state.brands.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        state.brands.take(8).map { it.name }.chunked(4).forEach { row ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                row.forEach { brandName ->
+                                    Box(modifier = Modifier.weight(1f)) {
+                                        AppFilterChip(
+                                            text = brandName,
+                                            selected = brand == brandName,
+                                            onClick = { brand = brandName },
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
                 Spacer(modifier = Modifier.height(10.dp))
                 Row(modifier = Modifier.fillMaxWidth()) {
                     AppTextField(
@@ -193,6 +237,34 @@ fun CreateProductScreen(state: AppState) {
                     onSelect = { status = it },
                     modifier = Modifier.fillMaxWidth()
                 )
+                Spacer(modifier = Modifier.height(12.dp))
+                AppTextField(
+                    value = description,
+                    onValueChange = { description = it },
+                    label = "توضیحات (اختیاری)",
+                    placeholder = "توضیح کوتاه دربارهٔ محصول",
+                    singleLine = false,
+                    maxLines = 3
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                AppTextField(
+                    value = imageUrl,
+                    onValueChange = { imageUrl = it },
+                    label = "آدرس تصویر (اختیاری)",
+                    placeholder = "https://…"
+                )
+                if (imageUrl.trim().isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    AsyncImage(
+                        model = imageUrl.trim(),
+                        contentDescription = "پیش‌نمایش تصویر",
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(150.dp)
+                            .clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp)),
+                        contentScale = ContentScale.Crop
+                    )
+                }
             }
         }
 
@@ -260,6 +332,32 @@ fun CreateProductScreen(state: AppState) {
                     )
                 }
                 Spacer(modifier = Modifier.height(12.dp))
+                Text(
+                    text = "واحد شمارش",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colors.text2
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    PRODUCT_UNITS.chunked(4).forEach { row ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            row.forEach { unitName ->
+                                Box(modifier = Modifier.weight(1f)) {
+                                    AppFilterChip(
+                                        text = unitName,
+                                        selected = unit == unitName,
+                                        onClick = { unit = unitName },
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(12.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
                         imageVector = Icons.Outlined.Inbox,
@@ -322,7 +420,10 @@ fun CreateProductScreen(state: AppState) {
                             stock = stock,
                             minStock = minStock,
                             shelf = shelf,
-                            status = status
+                            status = status,
+                            description = description,
+                            imageUrl = imageUrl,
+                            unit = unit
                         )
                     )
                     if (created) {
@@ -334,6 +435,8 @@ fun CreateProductScreen(state: AppState) {
                         sellPrice = ""
                         stock = ""
                         minStock = "3"
+                        description = ""
+                        imageUrl = ""
                         submitted = false
                     }
                 },
@@ -359,16 +462,28 @@ fun CreateProductScreen(state: AppState) {
                 )
             }
             items(recentLocal, key = { it.id }) { product ->
-                LocalProductRow(product = product, categoryName = state.categoryById(product.categoryId)?.name.orEmpty())
+                LocalProductRow(
+                    product = product,
+                    categoryName = state.categoryById(product.categoryId)?.name.orEmpty(),
+                    onClick = {
+                        if (product.isLocalDraft) {
+                            state.openSheet(AppSheetState.EditProduct(product.id))
+                        } else {
+                            state.openSheet(AppSheetState.ProductDetail(product.id))
+                        }
+                    }
+                )
             }
         }
     }
 }
 
 @Composable
-private fun LocalProductRow(product: Product, categoryName: String) {
+private fun LocalProductRow(product: Product, categoryName: String, onClick: () -> Unit) {
     val colors = LocalAppColors.current
-    AppCard(modifier = Modifier.fillMaxWidth()) {
+    AppCard(
+        modifier = Modifier.fillMaxWidth().bouncyClick(onClick = onClick)
+    ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
                 modifier = Modifier

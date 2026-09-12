@@ -4,13 +4,19 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.hydro.salimvand.data.Brand
 import com.hydro.salimvand.data.CartLine
 import com.hydro.salimvand.data.CategoryIcon
+import com.hydro.salimvand.data.InvoiceDraftView
+import com.hydro.salimvand.data.InventorySummary
 import com.hydro.salimvand.data.ProductStatus
 import com.hydro.salimvand.data.SecureStore
+import com.hydro.salimvand.data.ServerInvoice
 import com.hydro.salimvand.data.ServiceLocator
+import com.hydro.salimvand.data.StockTransaction
 import com.hydro.salimvand.data.SyncRepository
 import com.hydro.salimvand.data.local.ProductEntity
+import com.hydro.salimvand.data.local.ServerInvoiceEntity
 import com.hydro.salimvand.data.remote.ApiConfig
 import com.hydro.salimvand.data.remote.ApiException
 import com.hydro.salimvand.data.remote.OperationPayloads
@@ -34,8 +40,12 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import com.hydro.salimvand.data.local.DraftInvoiceEntity
+import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import java.util.UUID
 import kotlin.random.Random
 
@@ -52,6 +62,16 @@ sealed class AppSheetState {
     object CustomerPicker : AppSheetState()
     /** صف عملیات و تضادهای همگام‌سازی */
     object Queue : AppSheetState()
+    /** جزئیات محصول (نمایش + ویرایش + تاریخچه) */
+    data class ProductDetail(val productId: String) : AppSheetState()
+    /** ویرایش محصول (ارسال product.update یا ادغام در product.create در صف) */
+    data class EditProduct(val productId: String) : AppSheetState()
+    /** تاریخچهٔ تغییرات یک قلم موجودی */
+    data class Transactions(val productId: String) : AppSheetState()
+    /** جست‌وجو با بارکد */
+    object Barcode : AppSheetState()
+    /** جزئیات فاکتور صادرشده + پرداخت مانده */
+    data class InvoiceDetail(val invoiceId: String) : AppSheetState()
 }
 
 /**
@@ -83,9 +103,63 @@ class AppState(private val scope: CoroutineScope) {
     val categories = mutableStateListOf<Category>().apply { addAll(DemoData.categories) }
     val shelves = mutableStateListOf<Shelf>().apply { addAll(DemoData.shelves) }
     val customers = mutableStateListOf<Customer>().apply { addAll(DemoData.customers) }
+    val brands = mutableStateListOf<Brand>()
+
+    /**
+     * آیا این فهرست‌ها از سرور آمده‌اند یا هنوز نمونه‌اند؟
+     * شناسه‌های نمونه هرگز به سرور فرستاده نمی‌شوند (جلوگیری از 400/404).
+     */
+    var categoriesFromServer by mutableStateOf(false)
+        private set
+    var shelvesFromServer by mutableStateOf(false)
+        private set
+    var customersFromServer by mutableStateOf(false)
+        private set
 
     /** صف عملیات محلی (SyncQueue) */
     val operations = mutableStateListOf<OperationLog>()
+
+    // ---------- آمار انبار و فاکتورهای صادرشده ----------
+
+    /** آمار کل انبار از GET /inventory/summary */
+    var inventorySummary by mutableStateOf<InventorySummary?>(null)
+        private set
+    var invoicesLoading by mutableStateOf(false)
+        private set
+
+    /** فاکتورهای صادرشدهٔ سرور (کش‌شده؛ آفلاین هم دیده می‌شوند) */
+    val serverInvoices = mutableStateListOf<ServerInvoice>()
+
+    /** پیش‌نویس‌های محلی فاکتور */
+    val invoiceDrafts = mutableStateListOf<InvoiceDraftView>()
+
+    /** فاکتور انتخاب‌شده برای نمایش جزئیات */
+    var selectedInvoice by mutableStateOf<ServerInvoice?>(null)
+        private set
+    var invoiceDetailLoading by mutableStateOf(false)
+        private set
+
+    // ---------- تاریخچه و بارکد ----------
+
+    var transactionsLoading by mutableStateOf(false)
+        private set
+    var productTransactions by mutableStateOf<List<StockTransaction>>(emptyList())
+        private set
+    var transactionsTitle by mutableStateOf("")
+        private set
+
+    var barcodeLoading by mutableStateOf(false)
+        private set
+    var barcodeResult by mutableStateOf<Product?>(null)
+        private set
+    var barcodeError by mutableStateOf<String?>(null)
+        private set
+
+    /** نتایج جست‌وجوی سروری مشتری */
+    var serverCustomersLoading by mutableStateOf(false)
+        private set
+    var serverCustomers by mutableStateOf<List<Customer>>(emptyList())
+        private set
 
     // ---------- فاکتور ----------
     val cart = mutableStateListOf<CartLine>()
@@ -154,9 +228,18 @@ class AppState(private val scope: CoroutineScope) {
     }
 
     // ---------- شناسه‌ها ----------
-    val deviceId: String = "android-${UUID.randomUUID()}"
+    private val fallbackDeviceId: String = "android-${UUID.randomUUID()}"
+
+    /** شناسهٔ پایدار دستگاه (همان که در SecureStore است) */
+    val deviceId: String get() = storeOrNull?.deviceId ?: fallbackDeviceId
     private var operationCounter = 0
     private var invoiceCounter = 0
+
+    /** پیش‌نویس‌هایی که کاربر با «فاکتور جدید» از بنر کنار گذاشته است */
+    private val dismissedDraftIds = mutableSetOf<String>()
+
+    /** شناسهٔ پیش‌نویسی که سبد برای آن خالی شده (جلوگیری از خالی شدن دوبارهٔ سبد جدید) */
+    private var clearedForDraftId: String? = null
 
     val pendingCount: Int
         get() = operations.count {
@@ -256,6 +339,15 @@ class AppState(private val scope: CoroutineScope) {
             return false
         }
 
+        if (mode == StockMode.TRANSFER && !shelvesFromServer) {
+            // مقصد انتقال باید مکان واقعی سرور باشد، نه قفسهٔ نمونه
+            updateProduct(productId) {
+                it.copy(shelf = product.shelf, syncStatus = SyncStatus.NONE)
+            }
+            showToast("قفسه‌های سرور هنوز همگام نشده؛ ابتدا فهرست را به‌روزرسانی کنید.")
+            return false
+        }
+
         val detail = if (note.isBlank()) reason.label else "${reason.label} — $note"
         val locationId = shelves.firstOrNull { it.code == newShelf || it.name == newShelf }?.id?.takeIf { it.isNotBlank() } ?: newShelf
         val payload = when (mode) {
@@ -298,14 +390,17 @@ class AppState(private val scope: CoroutineScope) {
             barcode = draft.barcode.trim().ifBlank { generateBarcode() },
             categoryId = draft.categoryId,
             brand = draft.brand.trim().ifBlank { "بدون برند" },
-            shelf = draft.shelf.ifBlank { shelves.first().code },
+            shelf = draft.shelf.ifBlank { shelves.firstOrNull()?.code.orEmpty() },
             buyPrice = draft.buyPrice.filter(Char::isDigit).toLongOrNull() ?: 0L,
             sellPrice = draft.sellPrice.filter(Char::isDigit).toLongOrNull() ?: 0L,
             stock = draft.stock.filter(Char::isDigit).toIntOrNull() ?: 0,
             minStock = draft.minStock.filter(Char::isDigit).toIntOrNull() ?: 0,
+            unit = draft.unit.ifBlank { "عدد" },
             status = draft.status,
             syncStatus = SyncStatus.PENDING,
-            isLocalDraft = true
+            isLocalDraft = true,
+            imageUrl = draft.imageUrl.trim(),
+            description = draft.description.trim()
         )
         products = listOf(product) + products
 
@@ -327,16 +422,21 @@ class AppState(private val scope: CoroutineScope) {
                     type = ApiConfig.OP_PRODUCT_CREATE,
                     payload = OperationPayloads.productCreate(
                         name = product.name,
-                        categoryId = product.categoryId.ifBlank { null },
+                        // شناسهٔ نمونه هرگز به سرور فرستاده نمی‌شود
+                        categoryId = product.categoryId.takeIf { categoriesFromServer && it.isNotBlank() },
                         partNumber = product.partNumber.takeIf { it.isNotBlank() && it != "—" },
                         barcode = product.barcode.takeIf { it.isNotBlank() },
                         buyPrice = product.buyPrice.takeIf { it > 0 },
                         sellPrice = product.sellPrice.takeIf { it > 0 },
                         initialStock = product.stock.takeIf { it > 0 },
-                        locationId = shelves.firstOrNull { it.code == product.shelf || it.name == product.shelf }
-                            ?.id?.takeIf { it.isNotBlank() },
+                        locationId = if (shelvesFromServer) {
+                            shelves.firstOrNull { it.code == product.shelf || it.name == product.shelf }
+                                ?.id?.takeIf { it.isNotBlank() }
+                        } else {
+                            null
+                        },
                         minStock = product.minStock.takeIf { it > 0 },
-                        description = null
+                        description = product.description.takeIf { it.isNotBlank() }
                     ),
                     title = "ایجاد محصول ${product.name}",
                     relatedId = id
@@ -356,7 +456,10 @@ class AppState(private val scope: CoroutineScope) {
                         sellPrice = product.sellPrice,
                         stock = product.stock,
                         minStock = product.minStock,
+                        unit = product.unit,
                         status = product.status.name.lowercase(),
+                        imageUrl = product.imageUrl,
+                        description = product.description,
                         updatedAt = System.currentTimeMillis(),
                         isLocalDraft = true,
                         pendingOperationId = operationId
@@ -372,15 +475,29 @@ class AppState(private val scope: CoroutineScope) {
         return true
     }
 
-    /** ویرایش محصول: فقط فیلدهای تغییر یافته به‌صورت Command ارسال می‌شود */
+    /**
+     * ویرایش محصول: فقط فیلدهای تغییر یافته به‌صورت Command ارسال می‌شود.
+     * اگر محصول هنوز در صف ایجاد است، ویرایش روی همان عملیات ادغام می‌گردد.
+     */
     fun updateProductOnServer(productId: String, fields: Map<String, String>) {
+        if (fields.isEmpty()) {
+            showToast("تغییری برای ثبت وجود ندارد.")
+            return
+        }
         val repository = repositoryOrNull ?: return
         scope.launch {
             try {
+                val merged = repository.mergePendingProductCreate(productId, fields)
+                if (merged) {
+                    showToast("ویرایش روی پیش‌نویسِ در صف ادغام شد.")
+                    repository.pushNow()
+                    return@launch
+                }
+                val productName = productById(productId)?.name.orEmpty()
                 repository.enqueue(
                     type = ApiConfig.OP_PRODUCT_UPDATE,
                     payload = OperationPayloads.productUpdate(productId, fields),
-                    title = "ویرایش محصول",
+                    title = "ویرایش محصول $productName".trim(),
                     relatedId = productId
                 )
                 showToast("ویرایش در صف ارسال قرار گرفت.")
@@ -481,6 +598,14 @@ class AppState(private val scope: CoroutineScope) {
             return
         }
 
+        // مشتری سروری فقط وقتی شناسه می‌فرستد که واقعاً از سرور آمده باشد؛
+        // در غیر این صورت (حضوری/جدید/نمونه) فقط نام و شماره ارسال می‌شود
+        val selected = customer
+        val isServerCustomer = customersFromServer && selected != null &&
+            selected.id.isNotBlank() &&
+            !selected.id.startsWith("c-new-") && selected.id != "walkin" &&
+            !selected.isWalkIn
+
         scope.launch {
             try {
                 // پیش‌نویس محلی: تا تأیید سرور رسمی نیست (بخش ۱۱ نقشهٔ راه)
@@ -488,8 +613,8 @@ class AppState(private val scope: CoroutineScope) {
                 val draft = DraftInvoiceEntity(
                     id = draftId,
                     localNumber = temp,
-                    customerId = customer?.id.orEmpty(),
-                    customerName = customer?.name.orEmpty(),
+                    customerId = selected?.id.orEmpty(),
+                    customerName = selected?.name.orEmpty(),
                     itemsJson = draftJson.encodeToString(lines),
                     total = total,
                     notes = invoiceNotes,
@@ -501,8 +626,18 @@ class AppState(private val scope: CoroutineScope) {
                     type = ApiConfig.OP_INVOICE_CREATE,
                     payload = OperationPayloads.invoiceCreate(
                         items = items,
-                        customerId = customer?.id,
-                        notes = invoiceNotes.ifBlank { null }
+                        customerId = if (isServerCustomer) selected?.id else null,
+                        notes = invoiceNotes.ifBlank { null },
+                        customerName = if (!isServerCustomer) {
+                            selected?.name?.takeIf { it.isNotBlank() && selected?.isWalkIn != true }
+                        } else {
+                            null
+                        },
+                        customerPhone = if (!isServerCustomer) {
+                            selected?.phone?.takeIf { it.isNotBlank() }
+                        } else {
+                            null
+                        }
                     ),
                     title = "صدور فاکتور ${lines.size} قلمی",
                     relatedId = draftId
@@ -571,6 +706,245 @@ class AppState(private val scope: CoroutineScope) {
                 paymentStatus = SyncStatus.FAILED
                 showToast("ثبت پرداخت ناموفق بود: ${errorMessage(e)}")
             }
+        }
+    }
+
+    /**
+     * پرداخت ماندهٔ یک فاکتور صادرشده (از فهرست فاکتورها).
+     * مثل submitPayment یک عملیات مستقل invoice.pay است.
+     */
+    fun payServerInvoice(invoiceId: String, amount: Long, method: PaymentMethod) {
+        val repository = repositoryOrNull ?: return
+        if (amount <= 0L) {
+            showToast("مبلغ پرداخت معتبر نیست.")
+            return
+        }
+        val invoice = serverInvoices.firstOrNull { it.id == invoiceId }
+        scope.launch {
+            try {
+                repository.enqueue(
+                    type = ApiConfig.OP_INVOICE_PAY,
+                    payload = OperationPayloads.invoicePay(invoiceId, amount, method.apiValue),
+                    title = "پرداخت فاکتور ${invoice?.number ?: invoiceId}",
+                    relatedId = invoiceId
+                )
+                showToast("پرداخت ثبت شد و در صف ارسال قرار گرفت.")
+                repository.pushNow()
+            } catch (e: Exception) {
+                showToast("ثبت پرداخت ناموفق بود: ${errorMessage(e)}")
+            }
+        }
+    }
+
+    // ---------- مدیریت پیش‌نویس‌های فاکتور ----------
+
+    /** شروع فاکتور جدید: بنر فاکتور قبلی کنار می‌رود و سبد خالی می‌شود */
+    fun startNewInvoice() {
+        lastDraftId?.let { dismissedDraftIds.add(it) }
+        clearedForDraftId = null
+        invoiceDrafts.firstOrNull()?.let { dismissedDraftIds.add(it.id) }
+        cart.clear()
+        customer = null
+        invoiceNotes = ""
+        draftNumber = null
+        officialNumber = null
+        invoiceStatus = SyncStatus.NONE
+        paymentStatus = SyncStatus.NONE
+        lastInvoiceServerId = null
+        lastInvoiceTotal = 0L
+        lastDraftId = null
+    }
+
+    /** برگرداندن یک پیش‌نویس به سبد برای اصلاح و ثبت دوباره */
+    fun resumeDraft(id: String) {
+        val view = invoiceDrafts.firstOrNull { it.id == id } ?: return
+        if (view.status == SyncStatus.PENDING || view.status == SyncStatus.SENDING) {
+            showToast("این پیش‌نویس در صف ارسال است؛ پس از تعیین تکلیف اصلاح کنید.")
+            return
+        }
+        if (view.status == SyncStatus.APPLIED) {
+            showToast("این فاکتور قبلاً صادر شده و قابل ثبت دوباره نیست.")
+            return
+        }
+        if (view.status == SyncStatus.CONFLICT) {
+            showToast("ابتدا تضاد را از صف همگام‌سازی حل کنید.")
+            return
+        }
+        scope.launch {
+            val entity = repositoryOrNull?.draft(id) ?: return@launch
+            val lines = runCatching { draftJson.decodeFromString<List<CartLine>>(entity.itemsJson) }
+                .getOrDefault(emptyList())
+            if (lines.isEmpty()) {
+                showToast("این پیش‌نویس قلمی ندارد.")
+                return@launch
+            }
+            cart.clear()
+            cart.addAll(lines)
+            customer = customers.firstOrNull { it.id == entity.customerId }
+                ?: entity.customerName.takeIf { it.isNotBlank() }?.let {
+                    Customer(entity.customerId.ifBlank { "c-new-${entity.id}" }, it)
+                }
+            invoiceNotes = entity.notes
+            paymentMethod = PaymentMethod.values().firstOrNull { it.apiValue == entity.paymentMethod }
+                ?: PaymentMethod.CASH
+            tab = AppTab.INVOICE
+            showToast("پیش‌نویس به سبد برگشت؛ بازبینی و دوباره ثبت کنید.")
+        }
+    }
+
+    fun deleteDraft(id: String) {
+        val view = invoiceDrafts.firstOrNull { it.id == id }
+        if (view != null && (view.status == SyncStatus.PENDING || view.status == SyncStatus.SENDING)) {
+            showToast("پیش‌نویسی که در صف ارسال است حذف نمی‌شود.")
+            return
+        }
+        scope.launch {
+            repositoryOrNull?.deleteDraft(id)
+            showToast("پیش‌نویس حذف شد.")
+        }
+    }
+
+    // ---------- فاکتورهای صادرشده، تاریخچه، بارکد ----------
+
+    fun refreshInvoices() {
+        val repository = repositoryOrNull ?: return
+        if (invoicesLoading) return
+        scope.launch {
+            invoicesLoading = true
+            try {
+                repository.syncInvoices()
+            } finally {
+                invoicesLoading = false
+            }
+        }
+    }
+
+    fun openInvoiceDetail(id: String) {
+        selectedInvoice = serverInvoices.firstOrNull { it.id == id }
+        openSheet(AppSheetState.InvoiceDetail(id))
+        scope.launch {
+            invoiceDetailLoading = true
+            try {
+                repositoryOrNull?.serverInvoice(id)?.toServerInvoice()?.let { selectedInvoice = it }
+            } finally {
+                invoiceDetailLoading = false
+            }
+        }
+    }
+
+    fun loadSummary() {
+        val repository = repositoryOrNull ?: return
+        scope.launch {
+            repository.fetchInventorySummary()?.let { inventorySummary = it }
+        }
+    }
+
+    fun loadTransactions(productId: String) {
+        val product = productById(productId) ?: return
+        transactionsTitle = product.name
+        productTransactions = emptyList()
+        if (product.itemId.isBlank()) {
+            showToast("این کالا شناسهٔ موجودی سرور را ندارد.")
+            return
+        }
+        scope.launch {
+            transactionsLoading = true
+            try {
+                productTransactions = repositoryOrNull?.fetchTransactions(product.itemId).orEmpty()
+                if (productTransactions.isEmpty()) {
+                    showToast("تاریخچه‌ای برای این کالا ثبت نشده است.")
+                }
+            } catch (e: Exception) {
+                showToast("دریافت تاریخچه ناموفق: ${errorMessage(e)}")
+            } finally {
+                transactionsLoading = false
+            }
+        }
+    }
+
+    fun lookupBarcode(code: String) {
+        val query = code.trim()
+        if (query.isEmpty()) return
+        // اول کش محلی
+        products.firstOrNull { it.barcode == query }?.let {
+            barcodeResult = it
+            barcodeError = null
+            return
+        }
+        scope.launch {
+            barcodeLoading = true
+            barcodeError = null
+            try {
+                val entity = repositoryOrNull?.lookupBarcode(query)
+                if (entity == null) {
+                    barcodeResult = null
+                    barcodeError = "کالایی با این بارکد پیدا نشد."
+                } else {
+                    barcodeResult = entity.toProduct()
+                }
+            } catch (e: Exception) {
+                barcodeResult = null
+                barcodeError = errorMessage(e)
+            } finally {
+                barcodeLoading = false
+            }
+        }
+    }
+
+    fun clearBarcode() {
+        barcodeResult = null
+        barcodeError = null
+    }
+
+    fun searchServerCustomers(query: String) {
+        val repository = repositoryOrNull ?: return
+        scope.launch {
+            serverCustomersLoading = true
+            try {
+                serverCustomers = repository.searchServerCustomers(query).map {
+                    Customer(id = it.id, name = it.name, phone = it.phone, balance = it.balance)
+                }
+            } finally {
+                serverCustomersLoading = false
+            }
+        }
+    }
+
+    // ---------- مدیریت دستی صف ----------
+
+    fun retryOperation(operationId: String) {
+        scope.launch {
+            if (repositoryOrNull?.retryOperation(operationId) == true) {
+                showToast("عملیات دوباره به صف برگشت.")
+                runCatching { repositoryOrNull?.pushNow() }
+            }
+        }
+    }
+
+    fun retryAllFailed() {
+        scope.launch {
+            val count = repositoryOrNull?.retryAllFailed() ?: 0
+            if (count > 0) {
+                showToast("$count عملیات دوباره به صف برگشت.")
+                runCatching { repositoryOrNull?.pushNow() }
+            } else {
+                showToast("عملیات ناموفقی برای تلاش مجدد نیست.")
+            }
+        }
+    }
+
+    fun dismissOperation(operationId: String) {
+        scope.launch {
+            repositoryOrNull?.dismissOperation(operationId)
+            showToast("عملیات از صف حذف شد.")
+        }
+    }
+
+    fun recoverQueue() {
+        scope.launch {
+            showToast("در حال بازیابی و تطبیق صف با سرور…")
+            val ok = runCatching { repositoryOrNull?.recover() }.getOrNull() == true
+            showToast(if (ok) "صف با سرور تطبیق داده شد." else "بازیابی ناموفق بود؛ اتصال را بررسی کنید.")
         }
     }
 
@@ -662,6 +1036,8 @@ class AppState(private val scope: CoroutineScope) {
                 }
                 authState = AuthState.LOGGED_IN
                 observeLocalData()
+                // عملیات‌های منتظر احراز هویت دوباره به صف برمی‌گردند
+                runCatching { repository.requeueWaitingAuth() }
                 showToast("ورود موفق؛ در حال دریافت اطلاعات از سرور…")
                 refreshProducts(silent = true)
             } catch (e: Exception) {
@@ -675,13 +1051,25 @@ class AppState(private val scope: CoroutineScope) {
         stopRealtimePolling()
         dataLoaded = false
         scope.launch {
+            // خروج از سرور هم اعلام می‌شود (بهترین تلاش)
+            runCatching { ServiceLocator.api().logout() }
             repositoryOrNull?.logout()
             authState = AuthState.LOGGED_OUT
             authError = null
             operations.clear()
             conflicts.clear()
             cart.clear()
+            brands.clear()
+            serverInvoices.clear()
+            invoiceDrafts.clear()
+            inventorySummary = null
+            selectedInvoice = null
+            categoriesFromServer = false
+            shelvesFromServer = false
+            customersFromServer = false
+            dismissedDraftIds.clear()
             products = DemoData.products
+            startNewInvoice()
             showToast("خروج انجام شد.")
         }
     }
@@ -691,7 +1079,8 @@ class AppState(private val scope: CoroutineScope) {
 
     /**
      * نوسازیِ پیوسته: هر ۱۵ ثانیه، در صورتی که برنامه جلوی صفحه باشد،
-     * عملیات‌های در صف ارسال و موجودیِ قطعی از سرور دریافت می‌شود.
+     * تغییرات سرور (Pull) گرفته و عملیات‌های در صف ارسال می‌شود؛
+     * موجودی قطعی، فاکتورها و تضادها هم به‌روز می‌گردند.
      * این یعنی تغییرِ پنل مدیریت روی گوشی دیده می‌شود و برعکس.
      */
     private var pollingJob: Job? = null
@@ -705,7 +1094,7 @@ class AppState(private val scope: CoroutineScope) {
                 if (!AppForeground.visible) continue
                 val repository = repositoryOrNull ?: continue
                 // خطاها در خود مخزن ثبت می‌شوند؛ صف دست‌نخورده می‌ماند
-                runCatching { repository.pushNow() }
+                runCatching { repository.syncRealtime() }
             }
         }
     }
@@ -731,6 +1120,9 @@ class AppState(private val scope: CoroutineScope) {
             repository.observeCategories().collect { list ->
                 if (list.isNotEmpty()) {
                     categories.clear()
+                    categories.add(
+                        Category(id = "all", name = "همه", icon = CategoryIcon.ALL)
+                    )
                     categories.addAll(
                         list.map {
                             Category(
@@ -740,7 +1132,14 @@ class AppState(private val scope: CoroutineScope) {
                             )
                         }
                     )
+                    categoriesFromServer = true
                 }
+            }
+        }
+        scope.launch {
+            repository.observeBrands().collect { list ->
+                brands.clear()
+                brands.addAll(list.map { Brand(id = it.id, name = it.name) })
             }
         }
         scope.launch {
@@ -748,25 +1147,56 @@ class AppState(private val scope: CoroutineScope) {
                 if (list.isNotEmpty()) {
                     shelves.clear()
                     shelves.addAll(list.map { Shelf(code = it.code.ifBlank { it.name }, name = it.name, id = it.id) })
+                    shelvesFromServer = true
                 }
             }
         }
         scope.launch {
             repository.observeDrafts().collect { list ->
-                // آخرین پیش‌نویس وضعیتِ فاکتور را تعیین می‌کند
-                val latest = list.firstOrNull() ?: return@collect
+                invoiceDrafts.clear()
+                invoiceDrafts.addAll(
+                    list.map { draft ->
+                        val lines = runCatching {
+                            draftJson.decodeFromString<List<CartLine>>(draft.itemsJson)
+                        }.getOrDefault(emptyList())
+                        InvoiceDraftView(
+                            id = draft.id,
+                            localNumber = draft.localNumber,
+                            customerName = draft.customerName.ifBlank { "بدون مشتری" },
+                            itemCount = lines.size,
+                            total = draft.total,
+                            status = statusFrom(draft.status),
+                            officialNumber = draft.officialNumber,
+                            createdAt = draft.createdAt
+                        )
+                    }
+                )
+                // آخرین پیش‌نویسِ کنارگذاشته‌نشده، وضعیتِ بنر فاکتور را تعیین می‌کند
+                val latest = list.firstOrNull { !dismissedDraftIds.contains(it.id) } ?: return@collect
+                // فاکتورِ ثبت‌شدهٔ نشست‌های قبل بنر را اشغال نمی‌کند
+                if (latest.status == ApiConfig.STATUS_APPLIED && latest.id != lastDraftId) return@collect
                 draftNumber = latest.localNumber
                 officialNumber = latest.officialNumber
                 lastInvoiceServerId = latest.serverInvoiceId
                 lastInvoiceTotal = latest.total
-                invoiceStatus = when (latest.status) {
-                    ApiConfig.STATUS_APPLIED -> SyncStatus.APPLIED
-                    ApiConfig.STATUS_CONFLICT -> SyncStatus.CONFLICT
-                    ApiConfig.STATUS_FAILED -> SyncStatus.FAILED
-                    ApiConfig.STATUS_SENDING -> SyncStatus.SENDING
-                    ApiConfig.STATUS_WAITING_AUTH -> SyncStatus.WAITING_AUTH
-                    ApiConfig.STATUS_PENDING, ApiConfig.STATUS_DRAFT -> SyncStatus.PENDING
-                    else -> SyncStatus.NONE
+                invoiceStatus = statusFrom(latest.status)
+                // اگر همین پیش‌نویسی که فرستادیم در سرور ثبت شد، سبد فقط یک بار خالی می‌شود
+                if (latest.status == ApiConfig.STATUS_APPLIED && lastDraftId == latest.id &&
+                    clearedForDraftId != latest.id && cart.isNotEmpty()
+                ) {
+                    clearedForDraftId = latest.id
+                    cart.clear()
+                    invoiceNotes = ""
+                    showToast("فاکتور با شمارهٔ ${latest.officialNumber ?: latest.localNumber} صادر شد.")
+                }
+            }
+        }
+        scope.launch {
+            repository.observeServerInvoices().collect { list ->
+                serverInvoices.clear()
+                serverInvoices.addAll(list.map { it.toServerInvoice() })
+                selectedInvoice?.let { selected ->
+                    serverInvoices.firstOrNull { it.id == selected.id }?.let { selectedInvoice = it }
                 }
             }
         }
@@ -777,6 +1207,7 @@ class AppState(private val scope: CoroutineScope) {
                     customers.addAll(
                         list.map { Customer(id = it.id, name = it.name, phone = it.phone, balance = it.balance) }
                     )
+                    customersFromServer = true
                 }
             }
         }
@@ -921,9 +1352,12 @@ class AppState(private val scope: CoroutineScope) {
                 repository.syncInventory()
                 repository.pull()
                 repository.pushPending()
+                repository.syncInvoices()
                 repository.pull()
                 repository.syncInventory()
                 repository.refreshConflicts()
+                runCatching { repository.reconcilePending() }
+                repository.fetchInventorySummary()?.let { inventorySummary = it }
                 dataLoaded = true
                 if (!silent) showToast("موجودی و قیمت‌ها از سرور به‌روزرسانی شد.")
             } catch (e: Exception) {
@@ -1018,5 +1452,34 @@ private fun ProductEntity.toProduct(): Product = Product(
     } else {
         ProductStatus.ACTIVE
     },
-    isLocalDraft = isLocalDraft
+    isLocalDraft = isLocalDraft,
+    imageUrl = imageUrl,
+    description = description
 )
+
+private fun ServerInvoiceEntity.toServerInvoice(): ServerInvoice {
+    val items = runCatching {
+        val element = Json.parseToJsonElement(itemsJson)
+        (element as? JsonArray)?.mapNotNull { item ->
+            val obj = item as? JsonObject ?: return@mapNotNull null
+            com.hydro.salimvand.data.InvoiceItemView(
+                productName = (obj["productName"] as? JsonPrimitive)?.content ?: "کالا",
+                quantity = (obj["quantity"] as? JsonPrimitive)?.content?.toIntOrNull() ?: 0,
+                unitPrice = (obj["unitPrice"] as? JsonPrimitive)?.content?.toLongOrNull() ?: 0L,
+                productId = (obj["productId"] as? JsonPrimitive)?.content.orEmpty()
+            )
+        }.orEmpty()
+    }.getOrDefault(emptyList())
+    return ServerInvoice(
+        id = id,
+        number = number.ifBlank { id },
+        customerId = customerId,
+        customerName = customerName,
+        items = items,
+        itemCount = itemCount,
+        total = total,
+        paidAmount = paidAmount,
+        status = status,
+        createdAt = createdAt
+    )
+}

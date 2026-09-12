@@ -61,17 +61,37 @@ object OperationPayloads {
         if (!description.isNullOrBlank()) put("description", description)
     }
 
+    private val PRICE_KEYS = setOf("buyPrice", "purchasePrice", "sellPrice", "salePrice", "price")
+
+    /**
+     * ویرایش محصول: فقط فیلدهای تغییریافته.
+     * قیمت‌ها در رابط تومان‌اند و به ریالِ رشته‌ای تبدیل می‌شوند.
+     */
     fun productUpdate(productId: String, fields: Map<String, String>): JsonObject =
         buildJsonObject {
             put("productId", productId)
-            fields.forEach { (key, value) -> put(key, value) }
+            fields.forEach { (key, value) ->
+                if (key in PRICE_KEYS) {
+                    val toman = value.filter(Char::isDigit).toLongOrNull()
+                    if (toman != null) put(key, EntityMapper.tomanToRial(toman).toString())
+                    else put(key, value)
+                } else {
+                    put(key, value)
+                }
+            }
         }
 
-    /** items: سه‌تایی (شناسهٔ آیتم موجودی، تعداد، قیمت واحد) */
+    /**
+     * items: سه‌تایی (شناسهٔ آیتم موجودی، تعداد، قیمت واحد به تومان).
+     * برای مشتری حضوری/جدید که شناسهٔ سروری ندارد، نام و شماره ارسال می‌شود
+     * تا سرور به‌جای customerId نامعتبر، فروش نقدی/مشتری جدید را ثبت کند.
+     */
     fun invoiceCreate(
         items: List<Triple<String, Int, Long>>,
         customerId: String?,
-        notes: String?
+        notes: String?,
+        customerName: String? = null,
+        customerPhone: String? = null
     ): JsonObject {
         val itemsArray = JsonArray(
             items.map { (itemId, quantity, unitPrice) ->
@@ -85,6 +105,8 @@ object OperationPayloads {
         return buildJsonObject {
             put("items", itemsArray)
             if (!customerId.isNullOrBlank()) put("customerId", customerId)
+            if (!customerName.isNullOrBlank()) put("customerName", customerName)
+            if (!customerPhone.isNullOrBlank()) put("customerPhone", customerPhone)
             if (!notes.isNullOrBlank()) put("notes", notes)
         }
     }

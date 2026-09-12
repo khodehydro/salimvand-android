@@ -75,6 +75,9 @@ dependencies {
     // ذخیره‌سازی امن توکن و شناسهٔ دستگاه (Keystore)
     implementation(libs.androidx.security.crypto)
 
+    // نمایش تصویر محصول (imageUrl مستقیم از سرور)
+    implementation(libs.coil.compose)
+
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)

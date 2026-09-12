@@ -43,6 +43,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -55,15 +56,20 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
 import com.hydro.salimvand.data.Category
+import com.hydro.salimvand.data.InventorySummary
 import com.hydro.salimvand.data.Product
+import com.hydro.salimvand.data.ProductSort
 import com.hydro.salimvand.data.StockFilter
 import com.hydro.salimvand.data.StockMode
 import com.hydro.salimvand.state.AppSheetState
 import com.hydro.salimvand.state.AppState
+import com.hydro.salimvand.state.AuthState
 import com.hydro.salimvand.ui.components.AppCard
 import com.hydro.salimvand.ui.components.AppFilterChip
 import com.hydro.salimvand.ui.components.bouncyClick
@@ -92,12 +98,24 @@ fun ProductsScreen(state: AppState) {
     var stockFilter by rememberSaveable { mutableStateOf(StockFilter.ALL) }
     var shelfFilter by rememberSaveable { mutableStateOf("all") }
     var shelfFilterVisible by rememberSaveable { mutableStateOf(false) }
+    var brandFilter by rememberSaveable { mutableStateOf("all") }
+    var brandFilterVisible by rememberSaveable { mutableStateOf(false) }
+    var sort by rememberSaveable { mutableStateOf(ProductSort.NAME) }
 
     val colors = LocalAppColors.current
 
-    val filtered = remember(state.products, query, categoryId, stockFilter, shelfFilter) {
+    // آمار انبار یک بار پس از آماده شدن داده گرفته می‌شود
+    LaunchedEffect(state.dataLoaded) {
+        if (state.dataLoaded && state.inventorySummary == null &&
+            state.authState == AuthState.LOGGED_IN
+        ) {
+            state.loadSummary()
+        }
+    }
+
+    val filtered = remember(state.products, query, categoryId, stockFilter, shelfFilter, brandFilter, sort) {
         val q = query.normalizeDigits().trim()
-        state.products.filter { product ->
+        val list = state.products.filter { product ->
             val matchesQuery = q.isEmpty() ||
                 product.name.contains(q, ignoreCase = true) ||
                 product.code.contains(q, ignoreCase = true) ||
@@ -106,6 +124,7 @@ fun ProductsScreen(state: AppState) {
                 product.brand.contains(q, ignoreCase = true) ||
                 product.shelf.contains(q, ignoreCase = true)
             val matchesCategory = categoryId == "all" || product.categoryId == categoryId
+            val matchesBrand = brandFilter == "all" || product.brand == brandFilter
             val matchesStock = when (stockFilter) {
                 StockFilter.ALL -> true
                 StockFilter.LOW -> product.stock > 0 && product.stock <= product.minStock
@@ -116,7 +135,12 @@ fun ProductsScreen(state: AppState) {
             val matchesShelf = shelfFilter == "all" ||
                 product.shelf == shelfFilter ||
                 shelfMatches.any { it.name == product.shelf || it.code == product.shelf }
-            matchesQuery && matchesCategory && matchesStock && matchesShelf
+            matchesQuery && matchesCategory && matchesBrand && matchesStock && matchesShelf
+        }
+        when (sort) {
+            ProductSort.NAME -> list.sortedBy { it.name }
+            ProductSort.STOCK -> list.sortedByDescending { it.stock }
+            ProductSort.PRICE -> list.sortedByDescending { it.sellPrice }
         }
     }
 
@@ -162,7 +186,8 @@ fun ProductsScreen(state: AppState) {
                     trailing = {
                         SquareIconButton(
                             icon = Icons.Outlined.CameraAlt,
-                            onClick = { state.showToast("بارکدخوان در نسخهٔ بعدی فعال می‌شود.") },
+                            onClick = { state.openSheet(AppSheetState.Barcode) },
+                            contentDescription = "جست‌وجو با بارکد",
                             size = 38.dp,
                             iconSize = 19.dp,
                             tint = colors.softFg,
@@ -189,6 +214,13 @@ fun ProductsScreen(state: AppState) {
             if (!state.dataLoaded) {
                 items(6) { ProductSkeleton() }
             } else {
+                // آمار کل انبار از سرور
+                state.inventorySummary?.let { summary ->
+                    item {
+                        InventorySummaryCard(summary = summary)
+                    }
+                }
+
                 // دسته‌بندی و فیلترها همراه فهرست حرکت می‌کنند
                 item {
                     LazyRow(
@@ -248,6 +280,31 @@ fun ProductsScreen(state: AppState) {
                                 }
                             )
                         }
+                        if (state.brands.isNotEmpty()) {
+                            item {
+                                AppFilterChip(
+                                    text = if (brandFilter == "all") "برند" else brandFilter,
+                                    selected = brandFilter != "all",
+                                    onClick = {
+                                        brandFilterVisible = !brandFilterVisible
+                                        if (!brandFilterVisible) brandFilter = "all"
+                                    }
+                                )
+                            }
+                        }
+                        item {
+                            AppFilterChip(
+                                text = "مرتب: ${sort.label}",
+                                selected = false,
+                                onClick = {
+                                    sort = when (sort) {
+                                        ProductSort.NAME -> ProductSort.STOCK
+                                        ProductSort.STOCK -> ProductSort.PRICE
+                                        ProductSort.PRICE -> ProductSort.NAME
+                                    }
+                                }
+                            )
+                        }
                     }
                 }
 
@@ -258,6 +315,17 @@ fun ProductsScreen(state: AppState) {
                             selected = shelfFilter,
                             onSelect = { shelfFilter = it },
                             onClear = { shelfFilter = "all" }
+                        )
+                    }
+                }
+
+                if (brandFilterVisible && state.brands.isNotEmpty()) {
+                    item {
+                        ShelfFilterGrid(
+                            shelves = state.brands.map { it.name },
+                            selected = brandFilter,
+                            onSelect = { brandFilter = it },
+                            onClear = { brandFilter = "all" }
                         )
                     }
                 }
@@ -306,6 +374,9 @@ fun ProductsScreen(state: AppState) {
                         ProductCard(
                             product = product,
                             category = state.categoryById(product.categoryId),
+                            onOpen = {
+                                state.openSheet(AppSheetState.ProductDetail(product.id))
+                            },
                             onReceive = {
                                 state.openSheet(
                                     AppSheetState.Stock(product.id, StockMode.RECEIVE)
@@ -509,6 +580,7 @@ private fun ShelfFilterGrid(
 private fun ProductCard(
     product: Product,
     category: Category?,
+    onOpen: () -> Unit,
     onReceive: () -> Unit,
     onAdjust: () -> Unit,
     onTransfer: () -> Unit
@@ -530,7 +602,7 @@ private fun ProductCard(
         (product.stock.toFloat() / (product.minStock * 3f)).coerceIn(0f, 1f)
     }
 
-    AppCard(modifier = Modifier.fillMaxWidth()) {
+    AppCard(modifier = Modifier.fillMaxWidth().bouncyClick(onClick = onOpen)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             ProductThumb(product = product, category = category)
             Spacer(modifier = Modifier.width(10.dp))
@@ -667,5 +739,97 @@ private fun ProductThumb(product: Product, category: Category?) {
             tint = colors.brand500,
             modifier = Modifier.size(24.dp)
         )
+        if (product.imageUrl.isNotBlank()) {
+            AsyncImage(
+                model = product.imageUrl,
+                contentDescription = product.name,
+                modifier = Modifier.matchParentSize(),
+                contentScale = ContentScale.Crop
+            )
+        }
+    }
+}
+
+/** کارت آمار کل انبار — از GET /inventory/summary */
+@Composable
+private fun InventorySummaryCard(summary: InventorySummary) {
+    val colors = LocalAppColors.current
+    AppCard(
+        modifier = Modifier.fillMaxWidth(),
+        containerColor = colors.surface2,
+        contentPadding = PaddingValues(12.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            SummaryStat(
+                label = "اقلام",
+                value = summary.itemCount.num(),
+                modifier = Modifier.weight(1f)
+            )
+            SummaryStat(
+                label = "موجودی کل",
+                value = summary.totalQuantity.num(),
+                modifier = Modifier.weight(1f)
+            )
+            SummaryStat(
+                label = "کمبود",
+                value = summary.lowStockCount.num(),
+                valueColor = if (summary.lowStockCount > 0) colors.warn else colors.text,
+                modifier = Modifier.weight(1f)
+            )
+            SummaryStat(
+                label = "ناموجود",
+                value = summary.outOfStockCount.num(),
+                valueColor = if (summary.outOfStockCount > 0) colors.danger else colors.text,
+                modifier = Modifier.weight(1f)
+            )
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        Row(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "ارزش خرید",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.text3
+                )
+                Text(
+                    text = "${summary.purchaseValue.money()} تومان",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = colors.text2,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.End) {
+                Text(
+                    text = "ارزش فروش",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.text3
+                )
+                Text(
+                    text = "${summary.saleValue.money()} تومان",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = colors.text,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SummaryStat(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+    valueColor: Color = LocalAppColors.current.text
+) {
+    val colors = LocalAppColors.current
+    Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(text = value, style = MaterialTheme.typography.titleMedium, color = valueColor)
+        Text(text = label, style = MaterialTheme.typography.labelSmall, color = colors.text3)
     }
 }

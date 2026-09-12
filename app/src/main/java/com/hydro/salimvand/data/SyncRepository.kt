@@ -15,19 +15,26 @@ import com.hydro.salimvand.data.local.SyncStateEntity
 import com.hydro.salimvand.data.remote.ApiConfig
 import com.hydro.salimvand.data.remote.ApiException
 import com.hydro.salimvand.data.remote.ApiService
+import com.hydro.salimvand.data.CartLine
+import com.hydro.salimvand.data.InventorySummary
+import com.hydro.salimvand.data.StockTransaction
 import com.hydro.salimvand.data.remote.CategoryDto
 import com.hydro.salimvand.data.remote.ChangeDto
 import com.hydro.salimvand.data.remote.CustomerDto
 import kotlinx.serialization.json.JsonElement
 import com.hydro.salimvand.data.remote.EntityMapper
 import com.hydro.salimvand.data.remote.InventoryDto
+import com.hydro.salimvand.data.remote.JsonPick
 import com.hydro.salimvand.data.remote.OperationRequest
 import com.hydro.salimvand.data.remote.ProductDto
 import com.hydro.salimvand.data.remote.asIntOrNull
 import com.hydro.salimvand.data.remote.asLongOrNull
 import com.hydro.salimvand.sync.SyncScheduler
 import kotlinx.coroutines.flow.Flow
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.jsonObject
 import java.util.UUID
@@ -77,9 +84,26 @@ class SyncRepository(
         pull()
         pushPending()
         pull()
-        // بعد از اعمال عملیات، مقدار قطعی موجودی دوباره از سرور گرفته می‌شود
+        // بعد از اعمال عملیات، مقدار قطعی موجودی و فاکتورها دوباره از سرور گرفته می‌شود
         syncInventory()
+        syncInvoices()
         refreshConflicts()
+        reconcilePending()
+    }
+
+    /**
+     * همگام‌سازی سبکِ رِیل‌تایم (برای polling جلوی صفحه).
+     * هر مرحله بهترین تلاش است تا خطای یکی، بقیه را متوقف نکند؛
+     * این‌گونه تغییرِ پنل وب روی گوشی و تغییر گوشی روی پنل دیده می‌شود.
+     */
+    suspend fun syncRealtime() {
+        if (!store.isLoggedIn()) return
+        recoverStuckOperations()
+        runCatching { pull(maxPages = 3) }
+        runCatching { pushPending() }
+        runCatching { syncInventory() }
+        runCatching { syncInvoices() }
+        runCatching { refreshConflicts() }
     }
 
     /** ورود: گرفتن توکن و ثبت دستگاه (بخش‌های ۳ و ۴ نقشهٔ راه) */
@@ -112,6 +136,7 @@ class SyncRepository(
         db.withTransaction {
             applyProducts(data.products, data.inventory, data.locations)
             applyCategories(data.categories)
+            applyBrands(data.brands)
             applyShelves(data.locations)
             applyCustomers(data.customers)
             syncDao.upsertState(SyncStateEntity(KEY_CURSOR, data.cursor))
@@ -179,6 +204,28 @@ class SyncRepository(
         recoverStuckOperations()
         pushPending()
         syncInventory()
+        runCatching { syncInvoices() }
+    }
+
+    /**
+     * دریافت فاکتورهای صادرشده از GET /invoices و کش آن‌ها.
+     * شکست این مرحله کل همگام‌سازی را متوقف نمی‌کند.
+     */
+    suspend fun syncInvoices(): Boolean {
+        if (!store.isLoggedIn()) return false
+        return try {
+            val rows = api.invoices()
+            val now = System.currentTimeMillis()
+            val entities = rows.map { EntityMapper.serverInvoice(it, now) }
+                .filter { it.id.isNotBlank() }
+            if (entities.isNotEmpty()) {
+                db.withTransaction { catalogDao.upsertServerInvoices(entities) }
+            }
+            true
+        } catch (e: Exception) {
+            Log.w(TAG, "دریافت فاکتورهای صادرشده ناموفق بود", e)
+            false
+        }
     }
 
     suspend fun pull(maxPages: Int = 20) {
@@ -216,6 +263,13 @@ class SyncRepository(
                 }
                 "customer" -> if (payload != null) {
                     catalogDao.upsertCustomers(listOf(EntityMapper.customer(payload, now)))
+                }
+                "brand" -> if (payload != null) {
+                    catalogDao.upsertBrands(listOf(EntityMapper.brand(payload, now)))
+                }
+                "invoice" -> if (payload != null) {
+                    val entity = EntityMapper.serverInvoice(payload, now)
+                    if (entity.id.isNotBlank()) catalogDao.upsertServerInvoices(listOf(entity))
                 }
                 "inventory" -> if (payload != null) applyInventory(listOf(payload), now)
                 "location", "shelf" -> if (payload != null) {
@@ -267,6 +321,12 @@ class SyncRepository(
     private suspend fun applyCategories(items: List<JsonElement>) {
         val now = System.currentTimeMillis()
         catalogDao.upsertCategories(items.map { EntityMapper.category(it, now) })
+    }
+
+    private suspend fun applyBrands(items: List<JsonElement>) {
+        val now = System.currentTimeMillis()
+        val entities = items.map { EntityMapper.brand(it, now) }.filter { it.name.isNotBlank() }
+        if (entities.isNotEmpty()) catalogDao.upsertBrands(entities)
     }
 
     private suspend fun applyShelves(items: List<JsonElement>) {
@@ -497,6 +557,128 @@ class SyncRepository(
         }
     }
 
+    // ------------------------------------------------------------------ مدیریت دستی صف
+
+    /**
+     * پس از ورود موفق: عملیات‌های منتظر احراز هویت (waiting_auth) دوباره
+     * به صف برمی‌گردند (تبدیل معتبر WAITING_AUTH -> PENDING).
+     */
+    suspend fun requeueWaitingAuth() {
+        val items = syncDao.reconcilable().filter { it.status == ApiConfig.STATUS_WAITING_AUTH }
+        if (items.isEmpty()) return
+        val now = System.currentTimeMillis()
+        items.forEach { op ->
+            syncDao.update(
+                op.copy(
+                    status = ApiConfig.STATUS_PENDING,
+                    attempts = 0,
+                    nextRetryAt = 0,
+                    lastError = null,
+                    updatedAt = now
+                )
+            )
+        }
+        SyncScheduler.enqueueImmediate(context)
+    }
+
+    /** تلاش مجدد دستی برای یک عملیات ناموفق (FAILED -> PENDING) */
+    suspend fun retryOperation(operationId: String): Boolean {
+        val op = syncDao.byOperationId(operationId) ?: return false
+        if (op.status != ApiConfig.STATUS_FAILED) return false
+        syncDao.update(
+            op.copy(
+                status = ApiConfig.STATUS_PENDING,
+                attempts = 0,
+                nextRetryAt = 0,
+                lastError = null,
+                updatedAt = System.currentTimeMillis()
+            )
+        )
+        SyncScheduler.enqueueImmediate(context)
+        return true
+    }
+
+    /** تلاش مجدد همهٔ عملیات‌های ناموفق؛ تعداد برگردانده‌شده را برمی‌گرداند */
+    suspend fun retryAllFailed(): Int {
+        val items = syncDao.failedOperations()
+        val now = System.currentTimeMillis()
+        items.forEach { op ->
+            syncDao.update(
+                op.copy(
+                    status = ApiConfig.STATUS_PENDING,
+                    attempts = 0,
+                    nextRetryAt = 0,
+                    lastError = null,
+                    updatedAt = now
+                )
+            )
+        }
+        if (items.isNotEmpty()) SyncScheduler.enqueueImmediate(context)
+        return items.size
+    }
+
+    /** حذف یک عملیات ناموفق از صف (فقط برای مواردی که کاربر دیگر نمی‌خواهد) */
+    suspend fun dismissOperation(operationId: String) {
+        val op = syncDao.byOperationId(operationId) ?: return
+        if (op.status == ApiConfig.STATUS_FAILED) {
+            syncDao.deleteByOperationId(operationId)
+        }
+    }
+
+    /**
+     * بازیابی مغایرت صف با سرور: ابتدا recover سمت سرور، سپس تطبیق
+     * وضعیت عملیات‌های باز با POST /sync/operations/status.
+     */
+    suspend fun recover(): Boolean {
+        if (!store.isLoggedIn()) return false
+        return try {
+            val local = syncDao.reconcilable()
+            runCatching { api.recoverOperations(local.map { it.operationId }) }
+            reconcilePending()
+            refreshConflicts()
+            true
+        } catch (e: Exception) {
+            Log.w(TAG, "بازیابی صف ناموفق بود", e)
+            false
+        }
+    }
+
+    /**
+     * تطبیق وضعیت عملیات‌های باز با سرور.
+     * برای وقتی که پاسخ ارسال به گوشی نرسیده (Timeout/قطعی) ولی سرور اعمال کرده است؛
+     * در این حالت همان operationId تأیید می‌شود و عملیات جدید ساخته نمی‌گردد.
+     */
+    suspend fun reconcilePending() {
+        val local = syncDao.reconcilable()
+            .filter { it.status == ApiConfig.STATUS_PENDING || it.status == ApiConfig.STATUS_SENDING }
+        if (local.isEmpty()) return
+        try {
+            val statuses = api.operationStatuses(local.map { it.operationId }).associateBy { it.operationId }
+            val now = System.currentTimeMillis()
+            local.forEach { op ->
+                val remote = statuses[op.operationId] ?: return@forEach
+                when (remote.status?.lowercase()) {
+                    "applied", "success", "done", "completed" -> {
+                        syncDao.update(
+                            op.copy(
+                                status = ApiConfig.STATUS_APPLIED,
+                                resultJson = remote.result?.toString() ?: op.resultJson,
+                                lastError = null,
+                                updatedAt = now
+                            )
+                        )
+                        onApplied(op, remote.result)
+                    }
+                    "conflict", "conflicted" -> markConflict(op, "تضاد ثبت‌شده در سرور")
+                    "failed", "rejected", "error" -> markFailed(op, "سرور عملیات را رد کرد")
+                    // pending/processing/sending → دست نزن؛ در چرخهٔ عادی ارسال می‌شود
+                }
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "تطبیق وضعیت عملیات با سرور ناموفق بود", e)
+        }
+    }
+
     // ------------------------------------------------------------------ تضادها
 
     suspend fun refreshConflicts() {
@@ -522,8 +704,11 @@ class SyncRepository(
     }
 
     suspend fun resolveConflict(conflictId: String, decision: String, reason: String? = null) {
-        api.resolveConflict(conflictId, decision, reason)
         val entity = syncDao.conflict(conflictId) ?: return
+        // تضادهای محلی (از 409 هنگام ارسال) رکورد سروری ندارند؛ فقط محلی حل می‌شوند
+        if (!conflictId.startsWith("local-")) {
+            api.resolveConflict(conflictId, decision, reason)
+        }
         syncDao.upsertConflict(
             entity.copy(status = "resolved", resolutionJson = decision, serverStateJson = entity.serverStateJson)
         )
@@ -545,8 +730,56 @@ class SyncRepository(
                     updatedAt = System.currentTimeMillis()
                 )
             )
+            ApiConfig.DECISION_NEW_DRAFT -> {
+                syncDao.update(
+                    op.copy(
+                        status = ApiConfig.STATUS_FAILED,
+                        lastError = "پیش‌نویس جدید ساخته شد",
+                        updatedAt = System.currentTimeMillis()
+                    )
+                )
+                // برای فاکتور، از روی همان عملیات یک پیش‌نویس جدید می‌سازیم تا کاربر اصلاح و دوباره ثبت کند
+                if (op.type == ApiConfig.OP_INVOICE_CREATE) {
+                    createDraftFromOperation(op)
+                }
+            }
         }
         SyncScheduler.enqueueImmediate(context)
+    }
+
+    /** ساخت پیش‌نویس فاکتور از روی عملیاتِ دارای تضاد (تصمیم create_new_draft) */
+    private suspend fun createDraftFromOperation(op: SyncQueueEntity) {
+        try {
+            val payload = json.parseToJsonElement(op.payloadJson).jsonObject
+            val items = (payload["items"] as? JsonArray)?.toList().orEmpty()
+            val lines = items.mapNotNull { element ->
+                val obj = element as? JsonObject ?: return@mapNotNull null
+                val itemId = JsonPick.text(obj, "inventoryItemId", "itemId").orEmpty()
+                val quantity = JsonPick.count(obj, "quantity", "qty") ?: return@mapNotNull null
+                val unitRial = JsonPick.number(obj, "unitPrice", "price") ?: 0L
+                val productId = catalogDao.productByItemId(itemId)?.id ?: itemId
+                CartLine(productId = productId, quantity = quantity, unitPrice = EntityMapper.rialToToman(unitRial))
+            }
+            if (lines.isEmpty()) return
+            val now = System.currentTimeMillis()
+            val total = lines.sumOf { it.unitPrice * it.quantity }
+            catalogDao.upsertDraft(
+                DraftInvoiceEntity(
+                    id = UUID.randomUUID().toString(),
+                    localNumber = "local-${store.deviceId.takeLast(8)}-retry-${(now % 100000).toString().padStart(5, '0')}",
+                    customerId = JsonPick.text(payload, "customerId").orEmpty(),
+                    customerName = "",
+                    itemsJson = json.encodeToString(lines),
+                    total = total,
+                    notes = JsonPick.text(payload, "notes").orEmpty(),
+                    status = ApiConfig.STATUS_DRAFT,
+                    createdAt = now,
+                    updatedAt = now
+                )
+            )
+        } catch (e: Exception) {
+            Log.w(TAG, "ساخت پیش‌نویس جدید از روی عملیات ناموفق بود", e)
+        }
     }
 
     // ------------------------------------------------------------------ پیش‌نویس فاکتور
@@ -562,6 +795,161 @@ class SyncRepository(
     suspend fun draft(id: String): DraftInvoiceEntity? = catalogDao.draft(id)
 
     suspend fun deleteDraft(id: String) = catalogDao.deleteDraft(id)
+
+    // ------------------------------------------------------------------ دریافت‌های آنلاینِ تک‌موردی
+
+    /** آمار کل انبار (برای کارت بالای تب محصولات) */
+    suspend fun fetchInventorySummary(): InventorySummary? = try {
+        EntityMapper.inventorySummary(api.inventorySummary())
+    } catch (e: Exception) {
+        Log.w(TAG, "دریافت آمار انبار ناموفق بود", e)
+        null
+    }
+
+    /** تاریخچهٔ تغییرات یک قلم موجودی (آنلاین) */
+    suspend fun fetchTransactions(itemId: String): List<StockTransaction> =
+        api.itemTransactions(itemId).map { EntityMapper.transaction(it) }
+
+    /**
+     * جست‌وجوی بارکد: اول کش محلی، بعد سرور.
+     * نتیجهٔ سرور برای دفعات بعد کش می‌شود.
+     */
+    suspend fun lookupBarcode(barcode: String): ProductEntity? {
+        catalogDao.productByBarcode(barcode)?.let { return it }
+        val obj = api.barcodeLookup(barcode)
+        if (obj.isEmpty()) return null
+        val entity = EntityMapper.product(obj, emptyMap(), emptyMap(), buildLocationNames(), System.currentTimeMillis())
+        if (entity.id.isBlank() && entity.name.isBlank()) return null
+        runCatching { catalogDao.upsertProducts(listOf(entity)) }
+        return entity
+    }
+
+    /** مشخصات کامل یک محصول از سرور + به‌روزرسانی کش */
+    suspend fun fetchProductDetail(productId: String): ProductEntity? {
+        return try {
+            val obj = api.productDetail(productId)
+            if (obj.isEmpty()) return catalogDao.product(productId)
+            val entity = EntityMapper.product(obj, emptyMap(), emptyMap(), buildLocationNames(), System.currentTimeMillis())
+            if (entity.id.isBlank()) return catalogDao.product(productId)
+            catalogDao.upsertProducts(listOf(entity))
+            entity
+        } catch (e: Exception) {
+            Log.w(TAG, "دریافت مشخصات محصول ناموفق بود", e)
+            catalogDao.product(productId)
+        }
+    }
+
+    /** جست‌وجوی سروری مشتری برای فرم فاکتور */
+    suspend fun searchServerCustomers(query: String): List<com.hydro.salimvand.data.local.CustomerEntity> = try {
+        val now = System.currentTimeMillis()
+        api.invoiceCustomers(query)
+            .map { EntityMapper.customer(it, now) }
+            .filter { it.id.isNotBlank() && it.name.isNotBlank() }
+    } catch (e: Exception) {
+        Log.w(TAG, "جست‌وجوی مشتری در سرور ناموفق بود", e)
+        emptyList()
+    }
+
+    /** گزینه‌های فرم فاکتور (آنلاین) */
+    suspend fun fetchInvoiceOptions(): JsonObject? = try {
+        api.invoiceOptions()
+    } catch (e: Exception) {
+        Log.w(TAG, "دریافت گزینه‌های فاکتور ناموفق بود", e)
+        null
+    }
+
+    /** جزئیات یک فاکتور صادرشده: کش + تلاش آنلاین برای نسخهٔ کامل */
+    suspend fun serverInvoice(id: String): com.hydro.salimvand.data.local.ServerInvoiceEntity? {
+        val cached = catalogDao.serverInvoice(id)
+        return try {
+            val obj = api.invoiceDetail(id)
+            if (obj.isEmpty()) return cached
+            val entity = EntityMapper.serverInvoice(obj, System.currentTimeMillis())
+            if (entity.id.isBlank()) return cached
+            catalogDao.upsertServerInvoices(listOf(entity))
+            entity
+        } catch (e: Exception) {
+            Log.w(TAG, "دریافت جزئیات فاکتور ناموفق بود", e)
+            cached
+        }
+    }
+
+    // ------------------------------------------------------------------ ادغام ویرایش در عملیات در صف
+
+    /**
+     * اگر محصول هنوز در صف ایجاد (product.create) است، ویرایش روی همان
+     * عملیات Merge می‌شود تا چند عملیات غیرضروری ساخته نشود.
+     * همان operationId حفظ می‌گردد. true یعنی ادغام شد و عملیات جدید لازم نیست.
+     */
+    suspend fun mergePendingProductCreate(localProductId: String, fields: Map<String, String>): Boolean {
+        val product = catalogDao.product(localProductId) ?: return false
+        val opId = product.pendingOperationId?.takeIf { it.isNotBlank() } ?: return false
+        val op = syncDao.byOperationId(opId) ?: return false
+        if (op.type != ApiConfig.OP_PRODUCT_CREATE) return false
+        if (op.status != ApiConfig.STATUS_PENDING && op.status != ApiConfig.STATUS_FAILED) return false
+        val now = System.currentTimeMillis()
+
+        var updated = product
+        fields.forEach { (key, value) ->
+            updated = when (key) {
+                "name" -> updated.copy(name = value)
+                "brand" -> updated.copy(brand = value)
+                "partNumber" -> updated.copy(partNumber = value)
+                "barcode" -> updated.copy(barcode = value)
+                "categoryId" -> updated.copy(categoryId = value)
+                "buyPrice" -> updated.copy(buyPrice = value.filter(Char::isDigit).toLongOrNull() ?: updated.buyPrice)
+                "sellPrice" -> updated.copy(sellPrice = value.filter(Char::isDigit).toLongOrNull() ?: updated.sellPrice)
+                "minStock" -> updated.copy(minStock = value.filter(Char::isDigit).toIntOrNull() ?: updated.minStock)
+                "stock", "initialStock" -> updated.copy(stock = value.filter(Char::isDigit).toIntOrNull() ?: updated.stock)
+                "status" -> updated.copy(status = value)
+                "description" -> updated.copy(description = value)
+                "imageUrl" -> updated.copy(imageUrl = value)
+                "unit" -> updated.copy(unit = value)
+                else -> updated
+            }
+        }
+
+        // ادغام در payload همان عملیات (تصویر فقط محلی است و به سرور فرستاده نمی‌شود)
+        val oldPayload = runCatching { json.parseToJsonElement(op.payloadJson).jsonObject }
+            .getOrElse { JsonObject(emptyMap()) }
+        val merged = buildJsonObject {
+            oldPayload.forEach { (key, value) -> put(key, value) }
+            fields.forEach { (key, value) ->
+                when (key) {
+                    "imageUrl" -> { /* فقط محلی */ }
+                    "buyPrice", "purchasePrice", "sellPrice", "salePrice", "price" -> {
+                        val toman = value.filter(Char::isDigit).toLongOrNull()
+                        if (toman != null) put(key, EntityMapper.tomanToRial(toman).toString())
+                        else put(key, value)
+                    }
+                    "stock" -> {
+                        val number = value.filter(Char::isDigit).toIntOrNull()
+                        if (number != null) put("initialStock", number)
+                    }
+                    "minStock", "initialStock" -> {
+                        val number = value.filter(Char::isDigit).toIntOrNull()
+                        if (number != null) put(key, number) else put(key, value)
+                    }
+                    else -> put(key, value)
+                }
+            }
+        }
+        db.withTransaction {
+            catalogDao.upsertProducts(listOf(updated.copy(updatedAt = now)))
+            syncDao.update(
+                op.copy(
+                    payloadJson = merged.toString(),
+                    status = ApiConfig.STATUS_PENDING,
+                    attempts = 0,
+                    nextRetryAt = 0,
+                    lastError = null,
+                    updatedAt = now
+                )
+            )
+        }
+        SyncScheduler.enqueueImmediate(context)
+        return true
+    }
 
     suspend fun logout() {
         store.clearSession()
@@ -639,7 +1027,4 @@ private fun CustomerDto.toEntity(now: Long): CustomerEntity =
         deletedAt = if (deletedAt.isNullOrBlank()) null else now
     )
 
-private fun safeIcon(raw: String?): String {
-    if (raw.isNullOrBlank()) return CategoryIcon.ALL.name
-    return runCatching { CategoryIcon.valueOf(raw.uppercase()).name }.getOrDefault(CategoryIcon.ALL.name)
-}
+private fun safeIcon(raw: String?): String = EntityMapper.categoryIconFor(null, raw)

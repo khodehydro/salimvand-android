@@ -99,7 +99,24 @@ class ApiService(private val store: SecureStore) {
         return call(ApiConfig.url(path), "POST", payload).use { parse<T>(it) }
     }
 
+    /** استخراج فهرست ردیف‌ها از پاسخ‌های لیستی (فاکتورها، تراکنش‌ها، مشتریان و…) */
+    private suspend fun rows(path: String, query: Map<String, String> = emptyMap()): List<JsonElement> =
+        call(buildUrl(path, query), "GET", null).use { response ->
+            val raw = response.body?.string().orEmpty()
+            if (!response.isSuccessful) throw ApiException(response.code, raw)
+            val element = if (raw.isBlank()) JsonObject(emptyMap()) else json.parseToJsonElement(raw)
+            JsonPick.rows(dataNode(element))
+        }
+
     // ------------------------------------------------------------------ احراز هویت
+
+    /** خروج از سرور (بهترین تلاش؛ خطا نادیده گرفته می‌شود چون نشست محلی حتماً پاک می‌شود) */
+    suspend fun logout() {
+        try {
+            call(ApiConfig.url(ApiConfig.AUTH_LOGOUT), "POST", "{}").use { it.close() }
+        } catch (_: Exception) {
+        }
+    }
 
     suspend fun login(username: String, password: String) {
         val payload = json.encodeToString(LoginRequest(username, password))
@@ -179,12 +196,60 @@ class ApiService(private val store: SecureStore) {
      * مکان و قفسه است (داکیومنت رسمی API). مبالغ رشته‌ای و به ریال هستند.
      */
     suspend fun inventoryItems(query: Map<String, String> = emptyMap()): List<JsonElement> =
-        call(buildUrl(ApiConfig.INVENTORY_ITEMS, query), "GET", null).use { response ->
-            val raw = response.body?.string().orEmpty()
-            if (!response.isSuccessful) throw ApiException(response.code, raw)
-            val element = if (raw.isBlank()) JsonObject(emptyMap()) else json.parseToJsonElement(raw)
-            JsonPick.rows(dataNode(element))
-        }
+        rows(ApiConfig.INVENTORY_ITEMS, query)
+
+    /**
+     * مشخصات کامل یک محصول: GET /products/{id}.
+     * برای ویرایش دوطرفه (نمایش آخرین وضعیت سرور قبل از ارسال product.update).
+     */
+    suspend fun productDetail(productId: String): JsonObject =
+        get(ApiConfig.productDetail(productId))
+
+    /**
+     * جست‌وجو با بارکد: GET /inventory/barcode/{barcode}.
+     * پاسخ معمولاً یک ردیف موجودی/محصول است.
+     */
+    suspend fun barcodeLookup(barcode: String): JsonObject =
+        get(ApiConfig.barcodeLookup(barcode))
+
+    /** تاریخچهٔ تغییرات یک قلم: GET /inventory/items/{id}/transactions */
+    suspend fun itemTransactions(itemId: String): List<JsonElement> =
+        rows(ApiConfig.itemTransactions(itemId))
+
+    /** اقلام کم‌موجود و ناموجود: GET /inventory/low-stock */
+    suspend fun lowStock(): List<JsonElement> =
+        rows(ApiConfig.INVENTORY_LOW_STOCK)
+
+    // ------------------------------------------------------------------ فاکتورها (دریافت)
+
+    /**
+     * فهرست فاکتورهای صادرشده: GET /invoices.
+     * نتیجه در کش محلی ذخیره می‌شود تا آفلاین هم دیده شوند.
+     */
+    suspend fun invoices(query: Map<String, String> = emptyMap()): List<JsonElement> =
+        rows(ApiConfig.INVOICES, query)
+
+    /** جزئیات یک فاکتور صادرشده: GET /invoices/{id} */
+    suspend fun invoiceDetail(invoiceId: String): JsonObject =
+        get(ApiConfig.invoiceDetail(invoiceId))
+
+    /** گزینه‌های فرم فاکتور: GET /invoices/options */
+    suspend fun invoiceOptions(): JsonObject =
+        get(ApiConfig.INVOICES_OPTIONS)
+
+    /** جست‌وجوی سروری مشتری: GET /invoices/customers?search={text} */
+    suspend fun invoiceCustomers(search: String): List<JsonElement> =
+        rows(ApiConfig.INVOICES_CUSTOMERS, mapOf("search" to search))
+
+    // ------------------------------------------------------------------ تطبیق و بازیابی صف
+
+    /** عملیات‌های بازِ سمت سرور: GET /sync/operations?status=pending */
+    suspend fun pendingOperations(): List<JsonElement> =
+        rows(ApiConfig.SYNC_OPERATIONS_LIST, mapOf("status" to "pending"))
+
+    /** بازیابی مغایرت صف: POST /sync/operations/recover */
+    suspend fun recoverOperations(operationIds: List<String>): JsonObject =
+        post(ApiConfig.SYNC_OPERATIONS_RECOVER, RecoverRequest(operationIds))
 
     /** آمار کل انبار: تعداد اقلام، مجموع موجودی، ارزش خرید و فروش، کم‌موجود و ناموجود */
     suspend fun inventorySummary(): JsonObject =

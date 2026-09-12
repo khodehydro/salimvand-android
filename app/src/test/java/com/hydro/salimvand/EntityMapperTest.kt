@@ -1,0 +1,147 @@
+package com.hydro.salimvand
+
+import com.hydro.salimvand.data.remote.EntityMapper
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** تست نگاشت پاسخ سرور به موجودیت‌های محلی */
+class EntityMapperTest {
+
+    @Test
+    fun `تبدیل ریال به تومان و برعکس`() {
+        assertEquals(250_000L, EntityMapper.rialToToman(2_500_000L))
+        assertEquals(0L, EntityMapper.rialToToman(null))
+        assertEquals(2_500_000L, EntityMapper.tomanToRial(250_000L))
+    }
+
+    @Test
+    fun `ردیف موجودی به محصول نگاشت می‌شود`() {
+        val row = buildJsonObject {
+            put("id", "row-1")
+            put("productId", "p-1")
+            put("name", "لنت ترمز جلو پژو ۲۰۶")
+            put("quantity", 24)
+            put("salePrice", "2450000")
+            put("purchasePrice", "1850000")
+            put("shelf", "A-01")
+            put("brand", "الیگ")
+        }
+        val entity = EntityMapper.product(row, emptyMap(), emptyMap(), emptyMap(), 1000L)
+        assertEquals("p-1", entity.id)
+        assertEquals("row-1", entity.itemId)
+        assertEquals(24, entity.stock)
+        assertEquals(245_000L, entity.sellPrice)
+        assertEquals(185_000L, entity.buyPrice)
+        assertEquals("A-01", entity.shelf)
+        assertEquals("الیگ", entity.brand)
+    }
+
+    @Test
+    fun `تصویر از imageUrl یا آرایه images خوانده و مطلق می‌شود`() {
+        val direct = buildJsonObject {
+            put("id", "p-1")
+            put("imageUrl", "https://salimvand.ir/uploads/a.webp")
+        }
+        assertEquals(
+            "https://salimvand.ir/uploads/a.webp",
+            EntityMapper.product(direct, emptyMap(), emptyMap(), emptyMap(), 0L).imageUrl
+        )
+
+        val nested = buildJsonObject {
+            put("id", "p-2")
+            put("images", buildJsonArray {
+                add(buildJsonObject { put("path", "/uploads/products/x/large.webp") })
+            })
+        }
+        assertEquals(
+            "https://salimvand.ir/uploads/products/x/large.webp",
+            EntityMapper.product(nested, emptyMap(), emptyMap(), emptyMap(), 0L).imageUrl
+        )
+
+        assertEquals("", EntityMapper.absImageUrl(null))
+        assertEquals("", EntityMapper.absImageUrl("  "))
+    }
+
+    @Test
+    fun `آیکون دسته از روی نام فارسی تشخیص داده می‌شود`() {
+        assertEquals("BRAKE", EntityMapper.categoryIconFor("لنت و ترمز", null))
+        assertEquals("FILTER", EntityMapper.categoryIconFor("فیلتر روغن", null))
+        assertEquals("OIL", EntityMapper.categoryIconFor("روغن موتور", "custom-slug"))
+        assertEquals("BATTERY", EntityMapper.categoryIconFor(null, "battery"))
+        assertEquals("ALL", EntityMapper.categoryIconFor("دستهٔ ناشناختهٔ عجیب", null))
+    }
+
+    @Test
+    fun `برند رشته‌ای هم پشتیبانی می‌شود`() {
+        val entity = EntityMapper.brand(
+            kotlinx.serialization.json.JsonPrimitive("الیگ"),
+            0L
+        )
+        assertEquals("الیگ", entity.id)
+        assertEquals("الیگ", entity.name)
+    }
+
+    @Test
+    fun `فاکتور سرور با مبالغ تومان نرمال می‌شود`() {
+        val raw = buildJsonObject {
+            put("id", "inv-1")
+            put("number", "SLM-1403-1001")
+            put("total", "10000000")
+            put("paidAmount", "4000000")
+            put("customerName", "تعمیرگاه سعید")
+            put("createdAt", "2026-09-10T08:30:00.000Z")
+            put("items", buildJsonArray {
+                add(buildJsonObject {
+                    put("productName", "لنت ترمز")
+                    put("quantity", 2)
+                    put("unitPrice", "2450000")
+                })
+            })
+        }
+        val entity = EntityMapper.serverInvoice(raw, 0L)
+        assertEquals("inv-1", entity.id)
+        assertEquals("SLM-1403-1001", entity.number)
+        assertEquals(1_000_000L, entity.total)
+        assertEquals(400_000L, entity.paidAmount)
+        assertEquals(1, entity.itemCount)
+        assertTrue(entity.createdAt > 0L)
+        assertTrue(entity.itemsJson.contains("لنت ترمز"))
+    }
+
+    @Test
+    fun `خلاصه انبار نگاشت می‌شود`() {
+        val raw = buildJsonObject {
+            put("itemCount", 120)
+            put("totalQuantity", "850")
+            put("purchaseValue", "1250000000")
+            put("saleValue", "1780000000")
+            put("lowStockCount", 12)
+            put("outOfStockCount", 4)
+        }
+        val summary = EntityMapper.inventorySummary(raw)
+        assertEquals(120, summary.itemCount)
+        assertEquals(850, summary.totalQuantity)
+        assertEquals(125_000_000L, summary.purchaseValue)
+        assertEquals(178_000_000L, summary.saleValue)
+        assertEquals(12, summary.lowStockCount)
+        assertEquals(4, summary.outOfStockCount)
+    }
+
+    @Test
+    fun `تراکنش موجودی با برچسب فارسی`() {
+        val raw = buildJsonObject {
+            put("type", "inventory.receive")
+            put("quantity", 10)
+            put("reason", "دریافت از تأمین‌کننده")
+            put("balance", 34)
+        }
+        val tx = EntityMapper.transaction(raw)
+        assertEquals(10, tx.quantity)
+        assertEquals(34, tx.balance)
+        assertEquals("دریافت", tx.typeFa)
+    }
+}
