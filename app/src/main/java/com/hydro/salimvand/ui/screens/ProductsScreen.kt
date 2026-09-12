@@ -5,6 +5,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -67,7 +68,6 @@ import com.hydro.salimvand.ui.components.AppCard
 import com.hydro.salimvand.ui.components.AppFilterChip
 import com.hydro.salimvand.ui.components.bouncyClick
 import com.hydro.salimvand.ui.components.AppTextField
-import com.hydro.salimvand.ui.components.BrandSummaryCard
 import com.hydro.salimvand.ui.components.EmptyState
 import com.hydro.salimvand.ui.components.IconTile
 import com.hydro.salimvand.ui.components.InfoPill
@@ -130,128 +130,50 @@ fun ProductsScreen(state: AppState) {
         label = "refreshAngle"
     )
 
-    val lowCount = remember(state.products) {
-        state.products.count { it.stock > 0 && it.stock <= it.minStock }
-    }
-    val outCount = remember(state.products) { state.products.count { it.stock <= 0 } }
-    val stockValue = remember(state.products) {
-        state.products.sumOf { it.sellPrice * it.stock.toLong() }
-    }
-
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(colors.background)
     ) {
-        // ============ نوار ثابت: جست‌وجو و فیلترها ============
+        // ============ نوار ثابت: فقط جست‌وجو ============
         Surface(
             modifier = Modifier.fillMaxWidth(),
             color = colors.surface,
             shadowElevation = 3.dp,
             tonalElevation = 0.dp
         ) {
-            Column(
-                modifier = Modifier.padding(
-                    start = Dimens.ScreenPadding,
-                    end = Dimens.ScreenPadding,
-                    top = 10.dp,
-                    bottom = 8.dp
-                )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(
+                        start = Dimens.ScreenPadding,
+                        end = Dimens.ScreenPadding,
+                        top = 10.dp,
+                        bottom = 10.dp
+                    ),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    AppTextField(
-                        value = query,
-                        onValueChange = { query = it },
-                        placeholder = "جست‌وجو با نام، کد، بارکد یا شماره قطعه…",
-                        leadingIcon = Icons.Outlined.Search,
-                        modifier = Modifier.weight(1f),
-                        trailing = {
-                            SquareIconButton(
-                                icon = Icons.Outlined.CameraAlt,
-                                onClick = { state.showToast("بارکدخوان در نسخهٔ بعدی فعال می‌شود.") },
-                                size = 38.dp,
-                                iconSize = 19.dp,
-                                tint = colors.softFg,
-                                background = colors.surface3
-                            )
-                        }
-                    )
-                }
-
-                LazyRow(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(7.dp),
-                    contentPadding = PaddingValues(vertical = 4.dp)
-                ) {
-                    items(state.categories) { category ->
-                        CategoryPill(
-                            category = category,
-                            selected = categoryId == category.id,
-                            onClick = { categoryId = category.id }
+                AppTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    placeholder = "جست‌وجو با نام، کد، بارکد یا شماره قطعه…",
+                    leadingIcon = Icons.Outlined.Search,
+                    modifier = Modifier.weight(1f),
+                    trailing = {
+                        SquareIconButton(
+                            icon = Icons.Outlined.CameraAlt,
+                            onClick = { state.showToast("بارکدخوان در نسخهٔ بعدی فعال می‌شود.") },
+                            size = 38.dp,
+                            iconSize = 19.dp,
+                            tint = colors.softFg,
+                            background = colors.surface3
                         )
                     }
-                }
-
-                LazyRow(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(7.dp),
-                    contentPadding = PaddingValues(vertical = 4.dp)
-                ) {
-                    item {
-                        AppFilterChip(
-                            text = "همه",
-                            selected = stockFilter == StockFilter.ALL,
-                            onClick = { stockFilter = StockFilter.ALL }
-                        )
-                    }
-                    item {
-                        AppFilterChip(
-                            text = "کمبود موجودی",
-                            icon = Icons.Outlined.TrendingDown,
-                            selected = stockFilter == StockFilter.LOW,
-                            onClick = { stockFilter = StockFilter.LOW }
-                        )
-                    }
-                    item {
-                        AppFilterChip(
-                            text = "ناموجود",
-                            icon = Icons.Outlined.ErrorOutline,
-                            selected = stockFilter == StockFilter.OUT,
-                            onClick = { stockFilter = StockFilter.OUT }
-                        )
-                    }
-                    item {
-                        AppFilterChip(
-                            text = if (shelfFilter == "all") "قفسه" else "قفسهٔ ${shelfFilter.fa()}",
-                            icon = Icons.Outlined.Inbox,
-                            selected = shelfFilter != "all",
-                            onClick = {
-                                shelfFilterVisible = !shelfFilterVisible
-                                if (!shelfFilterVisible) shelfFilter = "all"
-                            }
-                        )
-                    }
-                }
-
-                if (shelfFilterVisible) {
-                    ShelfFilterGrid(
-                        shelves = state.shelves.map { it.code },
-                        selected = shelfFilter,
-                        onSelect = { shelfFilter = it },
-                        onClear = { shelfFilter = "all" }
-                    )
-                }
+                )
             }
         }
 
-        // ============ فهرست قابل اسکرول ============
+        // ============ فهرست: تا رسیدن دادهٔ واقعی، اسکلتون نمایش داده می‌شود ============
         LazyColumn(
             modifier = Modifier
                 .weight(1f)
@@ -264,82 +186,226 @@ fun ProductsScreen(state: AppState) {
             ),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            item {
-                BrandSummaryCard(
-                    label = "ارزش موجودی انبار",
-                    value = stockValue.money(),
-                    unit = "تومان",
-                    meta = "آخرین همگام‌سازی: همین لحظه",
-                    stats = listOf(
-                        state.products.size.num() to "کالا",
-                        lowCount.num() to "کم‌موجود",
-                        outCount.num() to "ناموجود"
-                    )
-                )
-            }
-
-            item {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 6.dp, bottom = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "${filtered.size.num()} کالا",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = colors.text
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "برای تغییر موجودی روی + یا − بزنید",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colors.text3
-                    )
-                    Spacer(modifier = Modifier.weight(1f))
-                    SquareIconButton(
-                        icon = Icons.Outlined.Refresh,
-                        onClick = { state.refreshProducts() },
-                        contentDescription = "به‌روزرسانی",
-                        size = 30.dp,
-                        tint = colors.text2,
-                        background = colors.surface3,
-                        modifier = Modifier.rotate(if (state.isRefreshing) refreshAngle else 0f)
-                    )
-                }
-            }
-
-            if (filtered.isEmpty()) {
-                item {
-                    EmptyState(
-                        icon = Icons.Outlined.Search,
-                        message = "کالایی با این فیلترها پیدا نشد.",
-                        hint = "فیلترها را تغییر دهید یا عبارت جست‌وجو را پاک کنید."
-                    )
-                }
+            if (!state.dataLoaded) {
+                items(6) { ProductSkeleton() }
             } else {
-                items(filtered, key = { it.id }) { product ->
-                    ProductCard(
-                        product = product,
-                        category = state.categoryById(product.categoryId),
-                        onReceive = {
-                            state.openSheet(
-                                AppSheetState.Stock(product.id, StockMode.RECEIVE)
-                            )
-                        },
-                        onAdjust = {
-                            state.openSheet(
-                                AppSheetState.Stock(product.id, StockMode.ADJUST)
-                            )
-                        },
-                        onTransfer = {
-                            state.openSheet(
-                                AppSheetState.Stock(product.id, StockMode.TRANSFER)
+                // دسته‌بندی و فیلترها همراه فهرست حرکت می‌کنند
+                item {
+                    LazyRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                        contentPadding = PaddingValues(vertical = 4.dp)
+                    ) {
+                        items(state.categories) { category ->
+                            CategoryPill(
+                                category = category,
+                                selected = categoryId == category.id,
+                                onClick = { categoryId = category.id }
                             )
                         }
-                    )
+                    }
+                }
+
+                item {
+                    LazyRow(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                        contentPadding = PaddingValues(vertical = 4.dp)
+                    ) {
+                        item {
+                            AppFilterChip(
+                                text = "همه",
+                                selected = stockFilter == StockFilter.ALL,
+                                onClick = { stockFilter = StockFilter.ALL }
+                            )
+                        }
+                        item {
+                            AppFilterChip(
+                                text = "کمبود موجودی",
+                                icon = Icons.Outlined.TrendingDown,
+                                selected = stockFilter == StockFilter.LOW,
+                                onClick = { stockFilter = StockFilter.LOW }
+                            )
+                        }
+                        item {
+                            AppFilterChip(
+                                text = "ناموجود",
+                                icon = Icons.Outlined.ErrorOutline,
+                                selected = stockFilter == StockFilter.OUT,
+                                onClick = { stockFilter = StockFilter.OUT }
+                            )
+                        }
+                        item {
+                            AppFilterChip(
+                                text = if (shelfFilter == "all") "قفسه" else "قفسهٔ ${shelfFilter.fa()}",
+                                icon = Icons.Outlined.Inbox,
+                                selected = shelfFilter != "all",
+                                onClick = {
+                                    shelfFilterVisible = !shelfFilterVisible
+                                    if (!shelfFilterVisible) shelfFilter = "all"
+                                }
+                            )
+                        }
+                    }
+                }
+
+                if (shelfFilterVisible) {
+                    item {
+                        ShelfFilterGrid(
+                            shelves = state.shelves.map { it.code },
+                            selected = shelfFilter,
+                            onSelect = { shelfFilter = it },
+                            onClear = { shelfFilter = "all" }
+                        )
+                    }
+                }
+
+                item {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 6.dp, bottom = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "${filtered.size.num()} کالا",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = colors.text
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "برای تغییر موجودی روی + یا − بزنید",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.text3
+                        )
+                        Spacer(modifier = Modifier.weight(1f))
+                        SquareIconButton(
+                            icon = Icons.Outlined.Refresh,
+                            onClick = { state.refreshProducts() },
+                            contentDescription = "به‌روزرسانی",
+                            size = 30.dp,
+                            tint = colors.text2,
+                            background = colors.surface3,
+                            modifier = Modifier.rotate(if (state.isRefreshing) refreshAngle else 0f)
+                        )
+                    }
+                }
+
+                if (filtered.isEmpty()) {
+                    item {
+                        EmptyState(
+                            icon = Icons.Outlined.Search,
+                            message = "کالایی با این فیلترها پیدا نشد.",
+                            hint = "فیلترها را تغییر دهید یا عبارت جست‌وجو را پاک کنید."
+                        )
+                    }
+                } else {
+                    items(filtered, key = { it.id }) { product ->
+                        ProductCard(
+                            product = product,
+                            category = state.categoryById(product.categoryId),
+                            onReceive = {
+                                state.openSheet(
+                                    AppSheetState.Stock(product.id, StockMode.RECEIVE)
+                                )
+                            },
+                            onAdjust = {
+                                state.openSheet(
+                                    AppSheetState.Stock(product.id, StockMode.ADJUST)
+                                )
+                            },
+                            onTransfer = {
+                                state.openSheet(
+                                    AppSheetState.Stock(product.id, StockMode.TRANSFER)
+                                )
+                            }
+                        )
+                    }
                 }
             }
+        }
+    }
+}
+
+/**
+ * جایگاهِ بارگذاری (Skeleton) — تا وقتی دادهٔ واقعی از سرور نرسیده،
+ * به‌جای کارت‌های نمایشی، قالبِ خالی با انیمیشنِ ملایم نشان داده می‌شود.
+ */
+@Composable
+private fun ProductSkeleton() {
+    val colors = LocalAppColors.current
+    val transition = rememberInfiniteTransition(label = "skeleton")
+    val alpha by transition.animateFloat(
+        initialValue = 0.32f,
+        targetValue = 0.85f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 900, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "skeletonAlpha"
+    )
+    val tone = colors.surface3.copy(alpha = alpha)
+
+    AppCard(modifier = Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(56.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(tone)
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(0.62f)
+                        .height(13.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(tone)
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(0.4f)
+                        .height(9.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(tone)
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .width(62.dp)
+                            .height(20.dp)
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(tone)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .width(48.dp)
+                            .height(20.dp)
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(tone)
+                    )
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(0.5f)
+                        .height(11.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(tone)
+                )
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            Box(
+                modifier = Modifier
+                    .size(width = 36.dp, height = 48.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(tone)
+            )
         }
     }
 }

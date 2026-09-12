@@ -10,6 +10,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import com.hydro.salimvand.data.ServiceLocator
+import com.hydro.salimvand.state.AppForeground
 import com.hydro.salimvand.state.AppState
 import com.hydro.salimvand.ui.AppRoot
 import com.hydro.salimvand.ui.theme.SalimvandTheme
@@ -30,5 +31,15 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        AppForeground.visible = true
+    }
+
+    override fun onPause() {
+        AppForeground.visible = false
+        super.onPause()
     }
 }

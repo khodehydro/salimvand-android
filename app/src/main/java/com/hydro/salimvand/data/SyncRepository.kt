@@ -167,6 +167,20 @@ class SyncRepository(
         return map
     }
 
+    /**
+     * ارسال فوری عملیات‌های آماده و سپس دریافت موجودیِ به‌روز از سرور.
+     *
+     * این متد برای رفتارِ رِیل‌تایم است: هم عملیاتِ ثبت‌شده را بی‌درنگ
+     * می‌فرستد و هم مقدار قطعی موجودی را از سرور می‌گیرد. خطاها به عهدهٔ
+     * فراخوان است (در لاگ ثبت می‌شود و صف عملیات دست‌نخورده می‌ماند).
+     */
+    suspend fun pushNow() {
+        if (!store.isLoggedIn()) return
+        recoverStuckOperations()
+        pushPending()
+        syncInventory()
+    }
+
     suspend fun pull(maxPages: Int = 20) {
         var pages = 0
         while (pages < maxPages) {

@@ -29,7 +29,9 @@ import com.hydro.salimvand.data.StockReason
 import com.hydro.salimvand.data.SyncStatus
 import com.hydro.salimvand.util.money
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.util.UUID
 import kotlin.random.Random
@@ -109,6 +111,10 @@ class AppState(private val scope: CoroutineScope) {
         if (repositoryOrNull?.isLoggedIn() == true) AuthState.LOGGED_IN else AuthState.LOGGED_OUT
     )
         private set
+    /** آیا دادهٔ واقعی (یا نتیجهٔ قطعی همگام‌سازی) آماده است؟ برای نمایش اسکلتون */
+    var dataLoaded by mutableStateOf(false)
+        private set
+
     var authError by mutableStateOf<String?>(null)
         private set
 
@@ -248,6 +254,8 @@ class AppState(private val scope: CoroutineScope) {
                     relatedId = productId
                 )
                 showToast("عملیات در صف همگام‌سازی قرار گرفت.")
+                // ارسال بی‌درنگ به سرور و دریافت مقدار قطعی (رِیل‌تایم)
+                runCatching { repository.pushNow() }
             } catch (e: Exception) {
                 updateProduct(productId) {
                     it.copy(stock = it.stock - delta, shelf = product.shelf, syncStatus = SyncStatus.FAILED)
@@ -463,6 +471,8 @@ class AppState(private val scope: CoroutineScope) {
     }
 
     fun logout() {
+        stopRealtimePolling()
+        dataLoaded = false
         scope.launch {
             repositoryOrNull?.logout()
             authState = AuthState.LOGGED_OUT
@@ -476,13 +486,43 @@ class AppState(private val scope: CoroutineScope) {
     }
 
     /** مشاهدهٔ جداول محلی (Room) و انعکاس آن‌ها در رابط کاربری */
+    // ------------------------------------------------------------------ رِیل‌تایم
+
+    /**
+     * نوسازیِ پیوسته: هر ۱۵ ثانیه، در صورتی که برنامه جلوی صفحه باشد،
+     * عملیات‌های در صف ارسال و موجودیِ قطعی از سرور دریافت می‌شود.
+     * این یعنی تغییرِ پنل مدیریت روی گوشی دیده می‌شود و برعکس.
+     */
+    private var pollingJob: Job? = null
+
+    private fun startRealtimePolling() {
+        if (pollingJob?.isActive == true) return
+        pollingJob = scope.launch {
+            while (isActive) {
+                delay(REALTIME_POLL_MS)
+                if (authState != AuthState.LOGGED_IN) continue
+                if (!AppForeground.visible) continue
+                val repository = repositoryOrNull ?: continue
+                // خطاها در خود مخزن ثبت می‌شوند؛ صف دست‌نخورده می‌ماند
+                runCatching { repository.pushNow() }
+            }
+        }
+    }
+
+    private fun stopRealtimePolling() {
+        pollingJob?.cancel()
+        pollingJob = null
+    }
+
     private fun observeLocalData() {
         val repository = repositoryOrNull ?: return
+        startRealtimePolling()
         scope.launch {
             repository.observeProducts().collect { list ->
                 val bootstrapped = repository.hasBootstrapped()
                 if (list.isNotEmpty() || bootstrapped) {
                     products = list.map { it.toProduct() }
+                    dataLoaded = true
                 }
             }
         }
@@ -609,6 +649,8 @@ class AppState(private val scope: CoroutineScope) {
     /** وقتی سرور اعلام می‌کند توکن دیگر معتبر نیست، کاربر باید دوباره وارد شود */
     private fun handleUnauthorized() {
         if (authState == AuthState.LOGGED_IN) {
+            stopRealtimePolling()
+            dataLoaded = false
             authState = AuthState.LOGGED_OUT
             showToast("نشست منقضی شده؛ برای ادامه دوباره وارد شوید.")
         }
@@ -646,6 +688,7 @@ class AppState(private val scope: CoroutineScope) {
                 isRefreshing = true
                 delay(650)
                 isRefreshing = false
+                dataLoaded = true
                 if (!silent) showToast("فهرست به‌روز شد (دادهٔ نمونه).")
             }
             return
@@ -661,6 +704,7 @@ class AppState(private val scope: CoroutineScope) {
                 repository.pull()
                 repository.syncInventory()
                 repository.refreshConflicts()
+                dataLoaded = true
                 if (!silent) showToast("موجودی و قیمت‌ها از سرور به‌روزرسانی شد.")
             } catch (e: Exception) {
                 when {
