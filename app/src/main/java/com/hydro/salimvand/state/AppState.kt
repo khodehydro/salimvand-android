@@ -60,6 +60,9 @@ sealed class AppSheetState {
  * WorkManager + POST /api/v1/sync/operations متصل می‌شود؛ قراردادها (operationId،
  * نوع عملیات، وضعیت‌ها) از همینجا تغییر نمی‌کنند.
  */
+/** فاصلهٔ نوسازیِ پیوسته (میلی‌ثانیه) — رفتار رِیل‌تایم هنگامی که برنامه جلوی صفحه است */
+private const val REALTIME_POLL_MS = 15_000L
+
 class AppState(private val scope: CoroutineScope) {
 
     // ---------- پوسته و ناوبری ----------
@@ -96,12 +99,16 @@ class AppState(private val scope: CoroutineScope) {
     var paymentStatus by mutableStateOf(SyncStatus.NONE)
         private set
     var lastInvoiceTotal by mutableStateOf(0L)
+        private set
+
     /** شناسهٔ فاکتور در سرور — فقط بعد از تأیید invoice.create مقدار می‌گیرد */
     var lastInvoiceServerId by mutableStateOf<String?>(null)
+        private set
+
     private var lastDraftId: String? = null
+
     /** برای ذخیرهٔ خطوط سبد در پیش‌نویس محلی */
     private val draftJson = Json { }
-        private set
 
     /** تضادهای همگام‌سازی (بخش ۱۵ نقشهٔ راه) */
     val conflicts = mutableStateListOf<SyncConflict>()
