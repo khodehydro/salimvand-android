@@ -61,12 +61,12 @@ data class AuthTokens(
 @Serializable
 data class BootstrapData(
     val deviceId: String? = null,
-    val categories: List<CategoryDto> = emptyList(),
-    val brands: List<BrandDto> = emptyList(),
-    val locations: List<LocationDto> = emptyList(),
-    val products: List<ProductDto> = emptyList(),
-    val inventory: List<InventoryDto> = emptyList(),
-    val customers: List<CustomerDto> = emptyList(),
+    val categories: List<JsonElement> = emptyList(),
+    val brands: List<JsonElement> = emptyList(),
+    val locations: List<JsonElement> = emptyList(),
+    val products: List<JsonElement> = emptyList(),
+    val inventory: List<JsonElement> = emptyList(),
+    val customers: List<JsonElement> = emptyList(),
     val cursor: String = "0"
 )
 

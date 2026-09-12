@@ -16,7 +16,7 @@ import androidx.room.RoomDatabase
         CustomerEntity::class,
         DraftInvoiceEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -29,7 +29,7 @@ abstract class AppDatabase : RoomDatabase() {
 
         fun build(context: Context): AppDatabase =
             Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, DB_NAME)
-                // در نسخهٔ اول، تغییر schema باعث بازسازی کش محلی می‌شود (دادهٔ معتبر از سرور دوباره گرفته می‌شود)
+                // تغییر نسخه باعث بازسازی کش محلی می‌شود؛ دادهٔ معتبر دوباره از سرور گرفته خواهد شد
                 .fallbackToDestructiveMigration()
                 .build()
     }

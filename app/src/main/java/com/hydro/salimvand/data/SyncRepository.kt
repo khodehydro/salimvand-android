@@ -18,6 +18,8 @@ import com.hydro.salimvand.data.remote.ApiService
 import com.hydro.salimvand.data.remote.CategoryDto
 import com.hydro.salimvand.data.remote.ChangeDto
 import com.hydro.salimvand.data.remote.CustomerDto
+import kotlinx.serialization.json.JsonElement
+import com.hydro.salimvand.data.remote.EntityMapper
 import com.hydro.salimvand.data.remote.InventoryDto
 import com.hydro.salimvand.data.remote.OperationRequest
 import com.hydro.salimvand.data.remote.ProductDto
@@ -83,6 +85,9 @@ class SyncRepository(
         registerDeviceIfNeeded()
     }
 
+    /** فقط یک بار نمونهٔ دادهٔ سرور در لاگ ثبت می‌شود (بدون اطلاعات حساس) */
+    private var sampleLogged = false
+
     /** آیا تاکنون بوت‌استرپ موفق داشته‌ایم؟ */
     suspend fun hasBootstrapped(): Boolean = syncDao.state(KEY_BOOTSTRAP) != null
 
@@ -102,7 +107,7 @@ class SyncRepository(
         if (!force && syncDao.state(KEY_BOOTSTRAP) != null) return
         val data = api.bootstrap()
         db.withTransaction {
-            applyProducts(data.products, data.inventory)
+            applyProducts(data.products, data.inventory, data.locations)
             applyCategories(data.categories)
             applyShelves(data.locations)
             applyCustomers(data.customers)
@@ -130,75 +135,83 @@ class SyncRepository(
         val now = System.currentTimeMillis()
         changes.forEach { change ->
             val payload = change.payload?.jsonObject
+            val deleted = change.action.equals("deleted", ignoreCase = true)
             when (change.entityType.lowercase()) {
-                "product" -> {
-                    if (change.action.equals("deleted", ignoreCase = true)) {
+                "product" -> when {
+                    deleted -> catalogDao.softDeleteProduct(change.entityId, now)
+                    payload != null && EntityMapper.isDeleted(payload) ->
                         catalogDao.softDeleteProduct(change.entityId, now)
-                    } else if (payload != null) {
-                        val dto = json.decodeFromJsonElement(ProductDto.serializer(), payload)
-                        catalogDao.upsertProducts(listOf(dto.toEntity(now)))
-                    }
+                    payload != null -> catalogDao.upsertProducts(
+                        listOf(EntityMapper.product(payload, emptyMap(), emptyMap(), emptyMap(), now))
+                    )
                 }
-                "category" -> {
-                    if (change.action.equals("deleted", ignoreCase = true)) {
-                        catalogDao.softDeleteCategory(change.entityId, now)
-                    } else if (payload != null) {
-                        val dto = json.decodeFromJsonElement(CategoryDto.serializer(), payload)
-                        catalogDao.upsertCategories(listOf(dto.toEntity(now)))
-                    }
+                "category" -> when {
+                    deleted -> catalogDao.softDeleteCategory(change.entityId, now)
+                    payload != null -> catalogDao.upsertCategories(listOf(EntityMapper.category(payload, now)))
                 }
                 "customer" -> if (payload != null) {
-                    val dto = json.decodeFromJsonElement(CustomerDto.serializer(), payload)
-                    catalogDao.upsertCustomers(listOf(dto.toEntity(now)))
+                    catalogDao.upsertCustomers(listOf(EntityMapper.customer(payload, now)))
                 }
-                "inventory" -> if (payload != null) {
-                    val dto = json.decodeFromJsonElement(InventoryDto.serializer(), payload)
-                    applyInventory(listOf(dto), now)
+                "inventory" -> if (payload != null) applyInventory(listOf(payload), now)
+                "location", "shelf" -> if (payload != null) {
+                    catalogDao.upsertShelves(listOf(EntityMapper.shelf(payload, now)))
                 }
             }
         }
     }
 
-    private suspend fun applyProducts(products: List<ProductDto>, inventory: List<InventoryDto>) {
+    private suspend fun applyProducts(
+        products: List<JsonElement>,
+        inventory: List<JsonElement>,
+        locations: List<JsonElement>
+    ) {
         val now = System.currentTimeMillis()
-        val byProduct = inventory.associateBy { it.productId ?: "" }
-        val entities = products.map { dto ->
-            val inv = byProduct[dto.id]
-            dto.toEntity(
-                now = now,
-                serverStock = inv?.quantity.asIntOrNull(),
-                itemId = inv?.id?.takeIf { it.isNotBlank() } ?: inv?.itemId.orEmpty()
+        val (stockMap, itemMap) = EntityMapper.inventoryIndex(inventory)
+        val locationNames = EntityMapper.locationIndex(locations)
+        val entities = products.map { EntityMapper.product(it, stockMap, itemMap, locationNames, now) }
+        catalogDao.upsertProducts(entities)
+        if (entities.isNotEmpty() && !sampleLogged) {
+            sampleLogged = true
+            Log.d(TAG, "کلیدهای محصول نمونه از سرور: ${(products.first() as? JsonObject)?.keys}")
+            val sample = entities.first()
+            Log.d(
+                TAG,
+                "نگاشت نمونه: نام=${sample.name} | فروش=${sample.sellPrice} | " +
+                    "خرید=${sample.buyPrice} | موجودی=${sample.stock} | " +
+                    "قفسه=${sample.shelf} | itemId=${sample.itemId}"
             )
         }
-        catalogDao.upsertProducts(entities)
     }
 
-    private suspend fun applyInventory(inventory: List<InventoryDto>, now: Long = System.currentTimeMillis()) {
-        inventory.forEach { inv ->
-            val productId = inv.productId
-            if (productId.isNullOrBlank()) return@forEach
+    private suspend fun applyInventory(inventory: List<JsonElement>, now: Long = System.currentTimeMillis()) {
+        val (stockMap, itemMap) = EntityMapper.inventoryIndex(inventory)
+        stockMap.forEach { (productId, quantity) ->
             val current = catalogDao.product(productId) ?: return@forEach
-            val qty = inv.quantity.asIntOrNull() ?: current.stock
-            val itemId = inv.id.takeIf { it.isNotBlank() } ?: inv.itemId?.takeIf { it.isNotBlank() } ?: current.itemId
-            catalogDao.upsertProducts(listOf(current.copy(stock = qty, itemId = itemId, updatedAt = now)))
+            catalogDao.upsertProducts(
+                listOf(
+                    current.copy(
+                        stock = quantity,
+                        itemId = itemMap[productId] ?: current.itemId,
+                        updatedAt = now
+                    )
+                )
+            )
         }
     }
 
-    private suspend fun applyCategories(items: List<CategoryDto>) {
+    private suspend fun applyCategories(items: List<JsonElement>) {
         val now = System.currentTimeMillis()
-        catalogDao.upsertCategories(items.map { it.toEntity(now) })
+        catalogDao.upsertCategories(items.map { EntityMapper.category(it, now) })
     }
 
-    private suspend fun applyShelves(items: List<com.hydro.salimvand.data.remote.LocationDto>) {
+    private suspend fun applyShelves(items: List<JsonElement>) {
         val now = System.currentTimeMillis()
-        catalogDao.upsertShelves(
-            items.map { ShelfEntity(id = it.id, name = it.name, code = it.code ?: it.name, updatedAt = now) }
-        )
+        catalogDao.upsertShelves(items.map { EntityMapper.shelf(it, now) })
     }
 
-    private suspend fun applyCustomers(items: List<CustomerDto>) {
+    private suspend fun applyCustomers(items: List<JsonElement>) {
         val now = System.currentTimeMillis()
-        catalogDao.upsertCustomers(items.map { it.toEntity(now) })
+        catalogDao.upsertCustomers(items.map { EntityMapper.customer(it, now) })
     }
 
     // ------------------------------------------------------------------ صف عملیات
