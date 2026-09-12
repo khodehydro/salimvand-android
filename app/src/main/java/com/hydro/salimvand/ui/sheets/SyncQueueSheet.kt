@@ -135,7 +135,7 @@ fun SyncQueueContent(state: AppState) {
         )
         Spacer(modifier = Modifier.height(6.dp))
         Text(
-            text = "در نسخهٔ متصل به سرور، تضادها از GET /api/v1/sync/conflicts خوانده می‌شوند.",
+            text = "تضادها از GET /api/v1/sync/conflicts خوانده می‌شوند و تصمیم شما با POST به سرور ارسال می‌گردد.",
             style = MaterialTheme.typography.labelSmall,
             color = colors.text3
         )

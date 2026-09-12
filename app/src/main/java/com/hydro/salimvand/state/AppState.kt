@@ -50,15 +50,17 @@ sealed class AppSheetState {
     data class Stock(val productId: String, val mode: StockMode = StockMode.RECEIVE) : AppSheetState()
     object ProductPicker : AppSheetState()
     object CustomerPicker : AppSheetState()
+    /** صف عملیات و تضادهای همگام‌سازی */
+    object Queue : AppSheetState()
 }
 
 /**
  * نگه‌دارندهٔ وضعیت کل اپلیکیشن.
  *
- * نکتهٔ مهم: در این نسخه، ارسال عملیات به سرور «شبیه‌سازی» شده است تا رابط کاربری،
- * صف عملیات و وضعیت‌ها قابل تست باشند. در فاز بعد، متد [enqueue] به
- * WorkManager + POST /api/v1/sync/operations متصل می‌شود؛ قراردادها (operationId،
- * نوع عملیات، وضعیت‌ها) از همینجا تغییر نمی‌کنند.
+ * ارسال عملیات‌ها با WorkManager و POST /api/v1/sync/operations انجام می‌شود و
+ * در زمانی که برنامه جلوی صفحه است، هر ۱۵ ثانیه وضعیت با سرور مبادله می‌گردد
+ * (رفتار رِیل‌تایم). قراردادها (operationId ثابت، نوع عملیات، وضعیت‌ها و تضادها)
+ * مطابق نقشهٔ راه و کاتالوگ رسمی API است.
  */
 /** فاصلهٔ نوسازیِ پیوسته (میلی‌ثانیه) — رفتار رِیل‌تایم هنگامی که برنامه جلوی صفحه است */
 private const val REALTIME_POLL_MS = 15_000L
@@ -161,6 +163,9 @@ class AppState(private val scope: CoroutineScope) {
             it.status == SyncStatus.PENDING || it.status == SyncStatus.SENDING ||
                 it.status == SyncStatus.CONFLICT || it.status == SyncStatus.FAILED
         }
+
+    /** تعداد تضادهای باز — باید در رابط دیده شوند و هرگز خودکار حل نشوند */
+    val openConflictCount: Int get() = conflicts.count { it.isOpen }
 
     val cartCount: Int get() = cart.sumOf { it.quantity }
     val cartTotal: Long get() = cart.sumOf { it.unitPrice * it.quantity }
@@ -595,16 +600,39 @@ class AppState(private val scope: CoroutineScope) {
         val index = conflicts.indexOfFirst { it.id == id }
         if (index < 0) return
         if (conflicts[index].status != "open") return
+
+        val repository = repositoryOrNull
+        if (repository == null) {
+            // حالت نمونه (بدون اتصال به سرور)
+            scope.launch {
+                conflicts[index] = conflicts[index].copy(status = "resolving")
+                delay(850)
+                conflicts[index] = conflicts[index].copy(
+                    status = "resolved",
+                    resolution = decision.apiValue
+                )
+                showToast("تصمیم «${decision.label}» برای سرور ارسال شد.")
+                delay(2600)
+                conflicts.removeAll { it.id == id }
+            }
+            return
+        }
+
         scope.launch {
-            conflicts[index] = conflicts[index].copy(status = "resolving")
-            delay(850)
-            conflicts[index] = conflicts[index].copy(
-                status = "resolved",
-                resolution = decision.apiValue
-            )
-            showToast("تصمیم «${decision.label}» برای سرور ارسال شد.")
-            delay(2600)
-            conflicts.removeAll { it.id == id }
+            val current = conflicts.indexOfFirst { it.id == id }
+            if (current < 0) return@launch
+            conflicts[current] = conflicts[current].copy(status = "resolving")
+            try {
+                // تا زمانی که سرور تصمیم را نپذیرد، تضاد محلاً حل‌شده تلقی نمی‌شود
+                repository.resolveConflict(id, decision.apiValue)
+                showToast("تصمیم «${decision.label}» ثبت شد؛ نتیجه از سرور دریافت می‌شود.")
+                repository.refreshConflicts()
+                repository.pushNow()
+            } catch (e: Exception) {
+                val retry = conflicts.indexOfFirst { it.id == id }
+                if (retry >= 0) conflicts[retry] = conflicts[retry].copy(status = "open")
+                showToast("ثبت تصمیم ناموفق بود: ${errorMessage(e)}")
+            }
         }
     }
 

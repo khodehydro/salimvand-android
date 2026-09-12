@@ -82,16 +82,8 @@ private fun MainShell(state: AppState) {
                 subtitle = headerSubtitle,
                 darkTheme = state.darkTheme,
                 onToggleTheme = { state.toggleTheme() },
-                pendingCount = state.pendingCount,
-                onPendingClick = {
-                    state.showToast(
-                        if (state.pendingCount > 0) {
-                            "${state.pendingCount} عملیات در صف همگام‌سازی است."
-                        } else {
-                            "همهٔ تغییرها با سرور همگام است."
-                        }
-                    )
-                },
+                pendingCount = state.pendingCount + state.openConflictCount,
+                onPendingClick = { state.openSheet(AppSheetState.Queue) },
                 onLogout = { state.logout() }
             )
 
@@ -159,6 +151,7 @@ private fun MainShell(state: AppState) {
                 )
                 AppSheetState.ProductPicker -> ProductPickerContent(state)
                 AppSheetState.CustomerPicker -> CustomerPickerContent(state)
+                AppSheetState.Queue -> SyncQueueContent(state)
                 null -> Unit
             }
         }
