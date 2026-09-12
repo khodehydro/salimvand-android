@@ -600,6 +600,14 @@ class AppState(private val scope: CoroutineScope) {
             return
         }
 
+        // گیت نقش: فقط seller/manager/super_admin اجازهٔ صدور فاکتور دارند (اعلام ایجنت سرور)
+        invoiceRoleError(storeOrNull?.userRole)?.let {
+            invoiceStatus = SyncStatus.NONE
+            draftNumber = null
+            showToast(it)
+            return
+        }
+
         // حالت واقعی: هر قلم باید شناسهٔ آیتم موجودیِ سرور را داشته باشد
         val items = lines.mapNotNull { line ->
             val itemId = productById(line.productId)?.itemId
@@ -625,20 +633,14 @@ class AppState(private val scope: CoroutineScope) {
                 // پیش‌نویس محلی با DRAFT شروع می‌شود؛ شمارهٔ LOCAL رسمی نیست
                 // تا سرور تأیید کند (قرارداد فاکتور ایجنت سرور)
                 val draftId = UUID.randomUUID().toString()
-                val typedName = if (!isServerCustomer) {
-                    selected?.name?.takeIf { it.isNotBlank() && selected?.isWalkIn != true }
-                } else {
-                    null
-                }
-                val typedPhone = if (!isServerCustomer) {
-                    selected?.phone?.takeIf { it.isNotBlank() }
-                } else {
-                    null
-                }
+                // ایجنت سرور: فعلاً customerId در invoice.create استفاده نمی‌شود؛
+                // برای همهٔ مشتری‌ها (سروری/جدید) نام و موبایل inline ارسال می‌شود
+                val typedName = selected?.name?.takeIf { it.isNotBlank() && selected?.isWalkIn != true }
+                val typedPhone = selected?.phone?.takeIf { it.isNotBlank() }
                 // مشتری جدید: اول customer.create در صف می‌رود (FIFO)؛ فاکتور
                 // همچنان نام/موبایل را inline دارد پس منتظر applied نمی‌مانیم.
                 // اگر همین موبایل قبلاً در سرور ثبت شده، دوباره ثبت نمی‌کنیم.
-                if (!typedName.isNullOrBlank()) {
+                if (!isServerCustomer && !typedName.isNullOrBlank()) {
                     val existingId = typedPhone?.let { repository.findCustomerIdByPhone(it) }
                     if (typedPhone.isNullOrBlank() || existingId.isNullOrBlank()) {
                         repository.enqueue(
@@ -665,7 +667,8 @@ class AppState(private val scope: CoroutineScope) {
                     type = ApiConfig.OP_INVOICE_CREATE,
                     payload = OperationPayloads.invoiceCreate(
                         items = items,
-                        customerId = if (isServerCustomer) selected?.id else null,
+                        // فعلاً null: ایجنت سرور اعلام کرد customerId در invoice.create استفاده نمی‌شود
+                        customerId = null,
                         notes = invoiceNotes.ifBlank { null },
                         customerName = typedName,
                         customerMobile = typedPhone
@@ -716,6 +719,9 @@ class AppState(private val scope: CoroutineScope) {
             return
         }
 
+        // گیت نقش: پرداخت فاکتور هم مثل صدور، مخصوص seller/manager/super_admin است
+        invoiceRoleError(storeOrNull?.userRole)?.let { showToast(it); return }
+
         // حالت واقعی: پرداخت فقط بعد از Applied شدن invoice.create ارسال می‌شود
         val invoiceId = lastInvoiceServerId
         if (invoiceId.isNullOrBlank() || invoiceStatus != SyncStatus.APPLIED) {
@@ -748,6 +754,7 @@ class AppState(private val scope: CoroutineScope) {
     /** amount ورودی کاربر به تومان است و اینجا به ریال می‌رود */
     fun payServerInvoice(invoiceId: String, amount: Long, method: PaymentMethod) {
         val repository = repositoryOrNull ?: return
+        invoiceRoleError(storeOrNull?.userRole)?.let { showToast(it); return }
         if (amount <= 0L) {
             showToast("مبلغ پرداخت معتبر نیست.")
             return
@@ -1371,6 +1378,12 @@ class AppState(private val scope: CoroutineScope) {
             authState = AuthState.LOGGED_OUT
             showToast("نشست منقضی شده؛ برای ادامه دوباره وارد شوید.")
         }
+    }
+
+    /** گیت نقش صدور/پرداخت فاکتور — null یعنی مجاز، وگرنه متن خطا برای نمایش */
+    private fun invoiceRoleError(role: String?): String? {
+        if (ApiConfig.isInvoiceRoleAllowed(role)) return null
+        return "نقش کاربری شما اجازهٔ صدور فاکتور ندارد (نقش: $role)."
     }
 
     private fun loginErrorMessage(e: Exception): String = when (e) {

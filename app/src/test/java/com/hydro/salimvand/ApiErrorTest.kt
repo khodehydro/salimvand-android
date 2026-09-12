@@ -28,4 +28,22 @@ class ApiErrorTest {
         val e = ApiException(500, "Internal Server Error")
         assertEquals("", e.serverMessage())
     }
+
+    @Test
+    fun `فقط seller و manager و super_admin اجازه صدور فاکتور دارند`() {
+        val config = com.hydro.salimvand.data.remote.ApiConfig
+        assertEquals(true, config.isInvoiceRoleAllowed("seller"))
+        assertEquals(true, config.isInvoiceRoleAllowed("manager"))
+        assertEquals(true, config.isInvoiceRoleAllowed("super_admin"))
+        assertEquals(false, config.isInvoiceRoleAllowed("warehouse"))
+        assertEquals(false, config.isInvoiceRoleAllowed("accountant"))
+        assertEquals(false, config.isInvoiceRoleAllowed("wholesale"))
+    }
+
+    @Test
+    fun `نقش خالی قفل نمی‌شود و تصمیم با سرور است`() {
+        val config = com.hydro.salimvand.data.remote.ApiConfig
+        assertEquals(true, config.isInvoiceRoleAllowed(null))
+        assertEquals(true, config.isInvoiceRoleAllowed(""))
+    }
 }

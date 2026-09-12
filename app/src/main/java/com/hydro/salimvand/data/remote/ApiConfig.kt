@@ -77,6 +77,17 @@ object ApiConfig {
     const val OP_INVOICE_PAY = "invoice.pay"
     const val OP_CUSTOMER_CREATE = "customer.create"
 
+    /** نقش‌های مجاز صدور/پرداخت فاکتور طبق اعلام ایجنت سرور */
+    val INVOICE_ALLOWED_ROLES = setOf("seller", "manager", "super_admin")
+
+    /**
+     * آیا این نقش اجازهٔ صدور فاکتور دارد؟
+     * نقش خالی یعنی هنوز از GET /auth/me خوانده نشده — در این حالت ارسال را
+     * قفل نمی‌کنیم و تصمیم نهایی با سرور است (۴۰۳ مدیریت می‌شود).
+     */
+    fun isInvoiceRoleAllowed(role: String?): Boolean =
+        role.isNullOrBlank() || role.trim().lowercase() in INVOICE_ALLOWED_ROLES
+
     // ---- وضعیت‌های محلی (طبق بخش ۱۶ نقشهٔ راه) ----
     const val STATUS_DRAFT = "draft"
     const val STATUS_PENDING = "pending"

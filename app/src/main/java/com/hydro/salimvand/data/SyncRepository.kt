@@ -379,7 +379,8 @@ class SyncRepository(
         relatedId: String = ""
     ): String {
         val counter = nextCounter()
-        val operationId = "${store.deviceId}-$counter"
+        // قرارداد: deviceId ثابت نصب + شناسهٔ یکتای هر عملیات؛ در Retry همین مقدار دوباره ارسال می‌شود
+        val operationId = "${store.deviceId}-op-${counter.toString().padStart(6, '0')}"
         val now = System.currentTimeMillis()
         syncDao.insert(
             SyncQueueEntity(
@@ -415,7 +416,7 @@ class SyncRepository(
             Log.i(
                 TAG,
                 "ارسال عملیات type=${item.type} id=${item.operationId} " +
-                    "وضعیت=${item.status} تلاش=${item.attempts}"
+                    "device=${item.deviceId} وضعیت=${item.status} تلاش=${item.attempts}"
             )
             syncDao.update(item.copy(status = ApiConfig.STATUS_SENDING, updatedAt = System.currentTimeMillis()))
             try {
@@ -452,7 +453,7 @@ class SyncRepository(
                                 updatedAt = System.currentTimeMillis()
                             )
                         )
-                        Log.i(TAG, "پاسخ ${item.operationId}: ${ack.status ?: "applied"}")
+                        Log.i(TAG, "پاسخ ${item.operationId}: ${ack.status ?: "applied"} تکراری=${ack.duplicate}")
                         onApplied(item, ack.serverId, ack.result)
                     }
                 }
@@ -482,20 +483,23 @@ class SyncRepository(
             val node = result?.jsonObjectOrNull()
             when (item.type) {
                 ApiConfig.OP_INVOICE_CREATE -> {
+                    // applied یعنی سرور قبول کرد — حتی با result خالی (حالت duplicate)،
+                    // پیش‌نویس محلی APPLIED می‌شود؛ شناسه‌ها فقط وقتی باشند به‌روز
+                    // می‌شوند و هرگز با خالی رونویسی نمی‌شوند.
+                    // مسیر رسمی پاسخ: data.status و data.result.id و data.result.number
                     val invoiceId = ackServerId?.takeIf { it.isNotBlank() }
                         ?: node?.primText("invoiceId", "id", "serverInvoiceId")
-                    if (!invoiceId.isNullOrBlank()) {
-                        val draft = catalogDao.draftByOperationId(item.operationId)
-                        if (draft != null) {
-                            catalogDao.upsertDraft(
-                                draft.copy(
-                                    status = ApiConfig.STATUS_APPLIED,
-                                    serverInvoiceId = invoiceId,
-                                    officialNumber = node?.primText("number", "invoiceNumber", "officialNumber"),
-                                    updatedAt = System.currentTimeMillis()
-                                )
+                    val official = node?.primText("number", "invoiceNumber", "officialNumber")
+                    val draft = catalogDao.draftByOperationId(item.operationId)
+                    if (draft != null) {
+                        catalogDao.upsertDraft(
+                            draft.copy(
+                                status = ApiConfig.STATUS_APPLIED,
+                                serverInvoiceId = invoiceId?.takeIf { it.isNotBlank() } ?: draft.serverInvoiceId,
+                                officialNumber = official?.takeIf { it.isNotBlank() } ?: draft.officialNumber,
+                                updatedAt = System.currentTimeMillis()
                             )
-                        }
+                        )
                     }
                 }
 
@@ -654,6 +658,17 @@ class SyncRepository(
                 createdAt = System.currentTimeMillis()
             )
         )
+        // تضاد فاکتور: پیش‌نویس محلی هم CONFLICT می‌شود (حذف نمی‌شود) تا بنر UI قفل نماند
+        if (item.type == ApiConfig.OP_INVOICE_CREATE) {
+            runCatching {
+                val draft = catalogDao.draftByOperationId(item.operationId)
+                if (draft != null) {
+                    catalogDao.upsertDraft(
+                        draft.copy(status = ApiConfig.STATUS_CONFLICT, updatedAt = System.currentTimeMillis())
+                    )
+                }
+            }
+        }
         refreshConflicts()
     }
 
