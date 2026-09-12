@@ -157,6 +157,11 @@ private fun MainShell(state: AppState) {
                 AppSheetState.ProductPicker -> ProductPickerContent(state)
                 AppSheetState.CustomerPicker -> CustomerPickerContent(state)
                 AppSheetState.Queue -> SyncQueueContent(state)
+                AppSheetState.Barcode -> BarcodeContent(state)
+                is AppSheetState.ProductDetail -> ProductDetailContent(state, sheet.productId)
+                is AppSheetState.EditProduct -> EditProductContent(state, sheet.productId)
+                is AppSheetState.Transactions -> TransactionsContent(state, sheet.productId)
+                is AppSheetState.InvoiceDetail -> InvoiceDetailContent(state, sheet.invoiceId)
                 null -> Unit
             }
         }

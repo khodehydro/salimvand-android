@@ -67,6 +67,8 @@ class SyncRepository(
     fun observeOpenConflicts(): Flow<List<SyncConflictEntity>> = syncDao.observeOpenConflicts()
     fun observeProducts() = catalogDao.observeProducts()
     fun observeCategories() = catalogDao.observeCategories()
+    fun observeBrands() = catalogDao.observeBrands()
+    fun observeServerInvoices() = catalogDao.observeServerInvoices()
     fun observeShelves() = catalogDao.observeShelves()
     fun observeCustomers() = catalogDao.observeCustomers()
     fun observeDrafts() = catalogDao.observeDrafts()
