@@ -111,7 +111,12 @@ fun ProductsScreen(state: AppState) {
                 StockFilter.LOW -> product.stock > 0 && product.stock <= product.minStock
                 StockFilter.OUT -> product.stock <= 0
             }
-            val matchesShelf = shelfFilter == "all" || product.shelf == shelfFilter
+            // سرور ممکن است قفسه را با کد یا با نام بفرستد؛ هر دو پذیرفته می‌شود
+            val shelfNames = state.shelves.filter { it.code == shelfFilter }.map { it.name }
+            val matchesShelf = shelfFilter == "all" ||
+                product.shelf == shelfFilter ||
+                (shelfNames.isNotEmpty() && product.shelf in shelfNames) ||
+                state.shelves.any { it.code == shelfFilter && it.name == product.shelf }
             matchesQuery && matchesCategory && matchesStock && matchesShelf
         }
     }

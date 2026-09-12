@@ -56,8 +56,8 @@ object JsonPick {
 
     /** تبدیل متن به عدد: ارقام فارسی/عربی، جداکنندهٔ هزارگان و اعشار را هم می‌پذیرد */
     fun toLong(raw: String?): Long? {
-        if (raw.isNullOrBlank()) return null
-        var text = raw
+        var text = raw ?: return null
+        if (text.isBlank()) return null
         val persian = "۰۱۲۳۴۵۶۷۸۹"
         val arabic = "٠١٢٣٤٥٦٧٨٩"
         for (i in 0..9) {

@@ -7,7 +7,7 @@ import com.hydro.salimvand.data.local.ShelfEntity
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
-import kotlin.math.absoluteValue
+import kotlin.math.abs
 
 /**
  * نگاشتِ پاسخ سرور به موجودیت‌های محلی.
@@ -167,14 +167,14 @@ object EntityMapper {
     private fun firstAmount(raw: JsonElement, vararg names: String): Long {
         names.forEach { name ->
             val value = JsonPick.number(raw, name)
-            if (value != null) return value.absoluteValue
+            if (value != null) return abs(value)
         }
         val obj = raw as? JsonObject ?: return 0L
         obj.keys.forEach { key ->
             val lower = key.lowercase()
             if (names.any { lower.contains(it.lowercase()) }) {
                 val value = JsonPick.number(obj, key)
-                if (value != null) return value.absoluteValue
+                if (value != null) return abs(value)
             }
         }
         return 0L
