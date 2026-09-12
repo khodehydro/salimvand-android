@@ -19,6 +19,7 @@ import com.hydro.salimvand.data.local.ProductEntity
 import com.hydro.salimvand.data.local.ServerInvoiceEntity
 import com.hydro.salimvand.data.remote.ApiConfig
 import com.hydro.salimvand.data.remote.ApiException
+import com.hydro.salimvand.data.remote.serverMessage
 import com.hydro.salimvand.data.remote.EntityMapper
 import com.hydro.salimvand.data.remote.OperationPayloads
 import com.hydro.salimvand.data.Category
@@ -567,9 +568,10 @@ class AppState(private val scope: CoroutineScope) {
             return
         }
         invoiceCounter += 1
-        val temp = "local-${deviceId.takeLast(8)}-${invoiceCounter.toString().padStart(4, '0')}"
+        val temp = "LOCAL-${deviceId.takeLast(8)}-${invoiceCounter.toString().padStart(4, '0')}"
         draftNumber = temp
-        invoiceStatus = SyncStatus.PENDING
+        // پیش‌نویس: شماره رسمی نیست تا سرور applied کند (قرارداد: شروع با DRAFT)
+        invoiceStatus = SyncStatus.DRAFT
         officialNumber = null
         paymentStatus = SyncStatus.NONE
         lastInvoiceServerId = null
@@ -620,8 +622,33 @@ class AppState(private val scope: CoroutineScope) {
 
         scope.launch {
             try {
-                // پیش‌نویس محلی: تا تأیید سرور رسمی نیست (بخش ۱۱ نقشهٔ راه)
+                // پیش‌نویس محلی با DRAFT شروع می‌شود؛ شمارهٔ LOCAL رسمی نیست
+                // تا سرور تأیید کند (قرارداد فاکتور ایجنت سرور)
                 val draftId = UUID.randomUUID().toString()
+                val typedName = if (!isServerCustomer) {
+                    selected?.name?.takeIf { it.isNotBlank() && selected?.isWalkIn != true }
+                } else {
+                    null
+                }
+                val typedPhone = if (!isServerCustomer) {
+                    selected?.phone?.takeIf { it.isNotBlank() }
+                } else {
+                    null
+                }
+                // مشتری جدید: اول customer.create در صف می‌رود (FIFO)؛ فاکتور
+                // همچنان نام/موبایل را inline دارد پس منتظر applied نمی‌مانیم.
+                // اگر همین موبایل قبلاً در سرور ثبت شده، دوباره ثبت نمی‌کنیم.
+                if (!typedName.isNullOrBlank()) {
+                    val existingId = typedPhone?.let { repository.findCustomerIdByPhone(it) }
+                    if (typedPhone.isNullOrBlank() || existingId.isNullOrBlank()) {
+                        repository.enqueue(
+                            type = ApiConfig.OP_CUSTOMER_CREATE,
+                            payload = OperationPayloads.customerCreate(typedName, typedPhone),
+                            title = "ثبت مشتری $typedName",
+                            relatedId = draftId
+                        )
+                    }
+                }
                 val draft = DraftInvoiceEntity(
                     id = draftId,
                     localNumber = temp,
@@ -631,7 +658,7 @@ class AppState(private val scope: CoroutineScope) {
                     total = total,
                     notes = invoiceNotes,
                     paymentMethod = paymentMethod.apiValue,
-                    status = ApiConfig.STATUS_PENDING
+                    status = ApiConfig.STATUS_DRAFT
                 )
                 repository.saveDraft(draft)
                 val operationId = repository.enqueue(
@@ -640,21 +667,14 @@ class AppState(private val scope: CoroutineScope) {
                         items = items,
                         customerId = if (isServerCustomer) selected?.id else null,
                         notes = invoiceNotes.ifBlank { null },
-                        customerName = if (!isServerCustomer) {
-                            selected?.name?.takeIf { it.isNotBlank() && selected?.isWalkIn != true }
-                        } else {
-                            null
-                        },
-                        customerMobile = if (!isServerCustomer) {
-                            selected?.phone?.takeIf { it.isNotBlank() }
-                        } else {
-                            null
-                        }
+                        customerName = typedName,
+                        customerMobile = typedPhone
                     ),
                     title = "صدور فاکتور ${lines.size} قلمی",
                     relatedId = draftId
                 )
-                repository.saveDraft(draft.copy(operationId = operationId))
+                // وارد صف شد: DRAFT ← PENDING (از این لحظه رسمی‌شدنش دست سرور است)
+                repository.saveDraft(draft.copy(operationId = operationId, status = ApiConfig.STATUS_PENDING))
                 lastDraftId = draftId
                 showToast("پیش‌نویس فاکتور ثبت شد؛ شمارهٔ رسمی بعد از تأیید سرور نمایش داده می‌شود.")
                 // ارسال بی‌درنگ
@@ -1080,7 +1100,11 @@ class AppState(private val scope: CoroutineScope) {
                 observeLocalData()
                 // عملیات‌های منتظر احراز هویت دوباره به صف برمی‌گردند
                 runCatching { repository.requeueWaitingAuth() }
-                showToast("ورود موفق؛ در حال دریافت اطلاعات از سرور…")
+                val displayName = storeOrNull?.userName?.takeIf { it.isNotBlank() }
+                showToast(
+                    if (displayName != null) "خوش آمدید $displayName؛ در حال دریافت اطلاعات از سرور…"
+                    else "ورود موفق؛ در حال دریافت اطلاعات از سرور…"
+                )
                 refreshProducts(silent = true)
             } catch (e: Exception) {
                 authState = AuthState.LOGGED_OUT
@@ -1353,7 +1377,8 @@ class AppState(private val scope: CoroutineScope) {
         is ApiException -> when (e.statusCode) {
             401, 403 -> "نام کاربری یا رمز عبور اشتباه است."
             in 500..599 -> "سرور در دسترس نیست؛ کمی بعد دوباره تلاش کنید."
-            else -> e.message.takeIf { !it.isNullOrBlank() } ?: "ورود ناموفق بود."
+            // پیام خوانای سرور از {"statusCode","message","error"}؛ اگر نبود، پیام پیش‌فرض
+            else -> e.serverMessage().ifBlank { e.message.takeIf { it.isNotBlank() } ?: "ورود ناموفق بود." }
         }
         else -> "ارتباط با سرور برقرار نشد؛ اتصال اینترنت را بررسی کنید."
     }
@@ -1363,7 +1388,8 @@ class AppState(private val scope: CoroutineScope) {
             401 -> "نشست منقضی شده؛ دوباره وارد شوید."
             403 -> "دسترسی به این حساب مجاز نیست."
             in 500..599 -> "سرور در دسترس نیست؛ کمی بعد دوباره تلاش کنید."
-            else -> e.message.takeIf { !it.isNullOrBlank() } ?: "خطا در برقراری ارتباط با سرور."
+            // پیام خوانای سرور از {"statusCode","message","error"}؛ اگر نبود، پیام پیش‌فرض
+            else -> e.serverMessage().ifBlank { e.message.takeIf { it.isNotBlank() } ?: "خطا در برقراری ارتباط با سرور." }
         }
         else -> "ارتباط با سرور برقرار نشد؛ اتصال اینترنت را بررسی کنید."
     }

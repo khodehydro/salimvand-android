@@ -26,6 +26,24 @@ import java.util.concurrent.TimeUnit
 class ApiException(val statusCode: Int, override val message: String) : Exception(message)
 
 /**
+ * استخراج پیام خوانای سرور از بدنهٔ خطا.
+ * شکل رسمی خطا: {"statusCode":400,"message":"...","error":"..."} — اگر بدنه JSON
+ * نباشد رشتهٔ خالی برمی‌گردد تا فراخواننده از پیام پیش‌فرض فارسی استفاده کند.
+ */
+fun ApiException.serverMessage(): String {
+    val raw = message.trim()
+    if (raw.isEmpty()) return ""
+    return runCatching {
+        val obj = kotlinx.serialization.json.Json
+            .parseToJsonElement(raw) as? kotlinx.serialization.json.JsonObject
+            ?: return ""
+        fun pick(key: String): String =
+            (obj[key] as? kotlinx.serialization.json.JsonPrimitive)?.content.orEmpty()
+        pick("message").ifBlank { pick("error") }
+    }.getOrDefault("")
+}
+
+/**
  * لایهٔ ارتباط با سرور.
  *
  * قواعد نقشهٔ راه که اینجا پیاده شده‌اند:
@@ -116,7 +134,9 @@ class ApiService(private val store: SecureStore) {
     /** خروج از سرور (بهترین تلاش؛ خطا نادیده گرفته می‌شود چون نشست محلی حتماً پاک می‌شود) */
     suspend fun logout() {
         try {
-            call(ApiConfig.url(ApiConfig.AUTH_LOGOUT), "POST", "{}").use { it.close() }
+            // کاتالوگ رسمی: خروج با بدنهٔ {"refreshToken": "..."} تا نشست سمت سرور هم بسته شود
+            val body = store.refreshToken?.let { "{\"refreshToken\":\"$it\"}" } ?: "{}"
+            call(ApiConfig.url(ApiConfig.AUTH_LOGOUT), "POST", body).use { it.close() }
         } catch (_: Exception) {
         }
     }
@@ -132,6 +152,12 @@ class ApiService(private val store: SecureStore) {
         tokens.userName?.let { store.userName = it }
         store.deviceRegistered = false
         Log.i(TAG, "ورود موفق؛ توکن Refresh دریافت شد: ${tokens.refresh != null}")
+    }
+
+    /** پروفایل کاربر واردشده: نام نمایشی + نقش (بعد از ورود، بهترین تلاش) */
+    suspend fun me(): UserDto {
+        val raw = call(ApiConfig.url(ApiConfig.AUTH_ME), "GET", null).use { it.body?.string().orEmpty() }
+        return json.decodeFromString(dataNode(json.parseToJsonElement(raw)).toString())
     }
 
     /** فقط یک بار پس از ۴۰۱ صدا زده می‌شود؛ در صورت شکست باید کاربر دوباره وارد شود */

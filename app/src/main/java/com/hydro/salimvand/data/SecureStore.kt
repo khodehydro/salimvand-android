@@ -68,12 +68,18 @@ class SecureStore(context: Context) {
         get() = prefs.getString(KEY_USER_NAME, null)
         set(value) = prefs.edit { if (value == null) remove(KEY_USER_NAME) else putString(KEY_USER_NAME, value) }
 
+    /** نقش کاربر از GET /auth/me (مثلاً seller/manager) — برای پیام مناسب در خطای 403 */
+    var userRole: String?
+        get() = prefs.getString(KEY_USER_ROLE, null)
+        set(value) = prefs.edit { if (value == null) remove(KEY_USER_ROLE) else putString(KEY_USER_ROLE, value) }
+
     fun isLoggedIn(): Boolean = !accessToken.isNullOrBlank()
 
     fun clearSession() = prefs.edit {
         remove(KEY_ACCESS)
         remove(KEY_REFRESH)
         remove(KEY_USER_NAME)
+        remove(KEY_USER_ROLE)
         putBoolean(KEY_DEVICE_REGISTERED, false)
     }
 
@@ -84,6 +90,7 @@ class SecureStore(context: Context) {
         private const val KEY_DEVICE_ID = "device_id"
         private const val KEY_DEVICE_REGISTERED = "device_registered"
         private const val KEY_USER_NAME = "user_name"
+        private const val KEY_USER_ROLE = "user_role"
         private const val KEY_USERNAME = "saved_username"
         private const val KEY_PASSWORD = "saved_password"
         private const val KEY_REMEMBER = "remember_credentials"

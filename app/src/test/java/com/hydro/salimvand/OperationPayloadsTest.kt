@@ -76,6 +76,13 @@ class OperationPayloadsTest {
     }
 
     @Test
+    fun `ایجاد مشتری با نام و موبایل`() {
+        val payload = OperationPayloads.customerCreate("رضا", "09120000000")
+        assertEquals("رضا", payload.getValue("name").jsonPrimitive.content)
+        assertEquals("09120000000", payload.getValue("mobile").jsonPrimitive.content)
+    }
+
+    @Test
     fun `پرداخت فاکتور با مبلغ ریال و روش مجاز`() {
         val payload = OperationPayloads.invoicePay("inv-1", 5_000_000L, "cash")
         assertEquals("inv-1", payload.getValue("invoiceId").jsonPrimitive.content)

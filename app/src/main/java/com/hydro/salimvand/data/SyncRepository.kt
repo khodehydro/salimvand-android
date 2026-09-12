@@ -14,6 +14,7 @@ import com.hydro.salimvand.data.local.SyncQueueEntity
 import com.hydro.salimvand.data.local.SyncStateEntity
 import com.hydro.salimvand.data.remote.ApiConfig
 import com.hydro.salimvand.data.remote.ApiException
+import com.hydro.salimvand.data.remote.serverMessage
 import com.hydro.salimvand.data.remote.ApiService
 import com.hydro.salimvand.data.CartLine
 import com.hydro.salimvand.data.InventorySummary
@@ -114,6 +115,14 @@ class SyncRepository(
     /** ورود: گرفتن توکن و ثبت دستگاه (بخش‌های ۳ و ۴ نقشهٔ راه) */
     suspend fun login(username: String, password: String) {
         api.login(username, password)
+        // پروفایل و نقش کاربر (بهترین تلاش؛ نبودنش ورود را خراب نمی‌کند)
+        try {
+            val me = api.me()
+            if (me.displayName.isNotBlank()) store.userName = me.displayName
+            if (me.role.isNotBlank()) store.userRole = me.role
+        } catch (e: Exception) {
+            Log.w(TAG, "دریافت پروفایل کاربر انجام نشد", e)
+        }
         registerDeviceIfNeeded()
     }
 
@@ -359,6 +368,10 @@ class SyncRepository(
      * ثبت یک Command جدید در صف.
      * operationId یکتا ساخته می‌شود و در تمام تلاش‌های مجدد ثابت می‌ماند.
      */
+    /** شناسهٔ سروری مشتری با موبایل — برای عدم تکرار customer.create */
+    suspend fun findCustomerIdByPhone(phone: String): String? =
+        catalogDao.findCustomerIdByPhone(phone)
+
     suspend fun enqueue(
         type: String,
         payload: JsonObject,
@@ -398,6 +411,12 @@ class SyncRepository(
         val now = System.currentTimeMillis()
         val items = syncDao.dueOperations(now, limit)
         for (item in items) {
+            // لاگ ساختاریافتهٔ همگام‌سازی: شناسه/نوع/وضعیت/شمارهٔ تلاش — هرگز توکن و رمز
+            Log.i(
+                TAG,
+                "ارسال عملیات type=${item.type} id=${item.operationId} " +
+                    "وضعیت=${item.status} تلاش=${item.attempts}"
+            )
             syncDao.update(item.copy(status = ApiConfig.STATUS_SENDING, updatedAt = System.currentTimeMillis()))
             try {
                 val payload = runCatching { json.parseToJsonElement(item.payloadJson).jsonObject }
@@ -433,10 +452,13 @@ class SyncRepository(
                                 updatedAt = System.currentTimeMillis()
                             )
                         )
+                        Log.i(TAG, "پاسخ ${item.operationId}: ${ack.status ?: "applied"}")
                         onApplied(item, ack.serverId, ack.result)
                     }
                 }
             } catch (e: ApiException) {
+                // کد وضعیت HTTP + پیام خوانای سرور — بدون بدنهٔ کامل و بدون دادهٔ حساس
+                Log.w(TAG, "خطای ${item.operationId}: HTTP ${e.statusCode} ${e.serverMessage()}")
                 when (e.statusCode) {
                     401 -> markWaitingAuth(item, e.message)
                     408, 429 -> scheduleRetry(item, e.message)
@@ -474,6 +496,29 @@ class SyncRepository(
                                 )
                             )
                         }
+                    }
+                }
+
+                ApiConfig.OP_CUSTOMER_CREATE -> {
+                    // مشتری جدید تأیید شد: شناسهٔ سرور را در کش ذخیره می‌کنیم تا در
+                    // فاکتورهای بعدی «مشتری سروری» شناخته شود و دوباره ثبت نشود
+                    val customerId = ackServerId?.takeIf { it.isNotBlank() }
+                        ?: node?.primText("customerId", "id")
+                    if (!customerId.isNullOrBlank()) {
+                        val sent = runCatching {
+                            kotlinx.serialization.json.Json.parseToJsonElement(item.payloadJson)
+                                .jsonObjectOrNull()
+                        }.getOrNull()
+                        catalogDao.upsertCustomers(
+                            listOf(
+                                com.hydro.salimvand.data.local.CustomerEntity(
+                                    id = customerId,
+                                    name = sent?.primText("name") ?: item.title,
+                                    phone = sent?.primText("mobile", "phone").orEmpty(),
+                                    updatedAt = System.currentTimeMillis()
+                                )
+                            )
+                        )
                     }
                 }
 
@@ -579,15 +624,17 @@ class SyncRepository(
 
     private suspend fun scheduleRetry(item: SyncQueueEntity, message: String) {
         val attempts = item.attempts + 1
+        val delayMs = backoffDelay(attempts)
         syncDao.update(
             item.copy(
                 status = ApiConfig.STATUS_PENDING,
                 attempts = attempts,
-                nextRetryAt = System.currentTimeMillis() + backoffDelay(attempts),
+                nextRetryAt = System.currentTimeMillis() + delayMs,
                 lastError = message,
                 updatedAt = System.currentTimeMillis()
             )
         )
+        Log.i(TAG, "تکرار بعدی ${item.operationId}: تلاش=$attempts بعد از حدود ${delayMs / 1000} ثانیه")
     }
 
     private suspend fun markConflict(item: SyncQueueEntity, message: String) {
@@ -825,7 +872,8 @@ class SyncRepository(
                 val quantity = JsonPick.count(obj, "quantity", "qty") ?: return@mapNotNull null
                 val unitRial = JsonPick.number(obj, "unitPrice", "price") ?: 0L
                 val productId = catalogDao.productByItemId(itemId)?.id ?: itemId
-                CartLine(productId = productId, quantity = quantity, unitPrice = EntityMapper.rialToToman(unitRial))
+                // مبلغ payload ریال است و دامین هم ریال؛ بدون تبدیل (باگ ۱۰برابری)
+                CartLine(productId = productId, quantity = quantity, unitPrice = unitRial)
             }
             if (lines.isEmpty()) return
             val now = System.currentTimeMillis()
@@ -833,7 +881,7 @@ class SyncRepository(
             catalogDao.upsertDraft(
                 DraftInvoiceEntity(
                     id = UUID.randomUUID().toString(),
-                    localNumber = "local-${store.deviceId.takeLast(8)}-retry-${(now % 100000).toString().padStart(5, '0')}",
+                    localNumber = "LOCAL-${store.deviceId.takeLast(8)}-retry-${(now % 100000).toString().padStart(5, '0')}",
                     customerId = JsonPick.text(payload, "customerId").orEmpty(),
                     customerName = "",
                     itemsJson = json.encodeToString(lines),
@@ -1059,6 +1107,7 @@ class SyncRepository(
             ApiConfig.OP_PRODUCT_UPDATE -> "ویرایش محصول"
             ApiConfig.OP_INVOICE_CREATE -> "صدور فاکتور"
             ApiConfig.OP_INVOICE_PAY -> "پرداخت فاکتور"
+            ApiConfig.OP_CUSTOMER_CREATE -> "ثبت مشتری"
             else -> type ?: "عملیات"
         }
     }

@@ -23,6 +23,7 @@ object ApiConfig {
     // ---- مسیرها ----
     const val AUTH_LOGIN = "/auth/login"
     const val AUTH_LOGOUT = "/auth/logout"
+    const val AUTH_ME = "/auth/me"
     /** تنها مسیر رسمی تمدید نشست (قرارداد بک‌اند 5d71ef4): بدنه {"refreshToken": "..."} */
     const val AUTH_REFRESH = "/auth/refresh"
 
@@ -74,6 +75,7 @@ object ApiConfig {
     const val OP_PRODUCT_UPDATE = "product.update"
     const val OP_INVOICE_CREATE = "invoice.create"
     const val OP_INVOICE_PAY = "invoice.pay"
+    const val OP_CUSTOMER_CREATE = "customer.create"
 
     // ---- وضعیت‌های محلی (طبق بخش ۱۶ نقشهٔ راه) ----
     const val STATUS_DRAFT = "draft"

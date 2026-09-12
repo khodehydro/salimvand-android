@@ -249,6 +249,8 @@ object EntityMapper {
             id = JsonPick.text(raw, "id", "_id").orEmpty(),
             name = name,
             code = JsonPick.text(raw, "code", "name", "title") ?: name,
+            parentId = JsonPick.text(raw, "parentId", "parent_id").orEmpty(),
+            type = JsonPick.text(raw, "type").orEmpty(),
             updatedAt = now,
             deletedAt = deletedAt(raw, now)
         )

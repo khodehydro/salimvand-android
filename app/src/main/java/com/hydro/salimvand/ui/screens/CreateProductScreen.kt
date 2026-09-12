@@ -88,6 +88,8 @@ fun CreateProductScreen(state: AppState) {
     }
     var status by rememberSaveable { mutableStateOf(ProductStatus.ACTIVE) }
     var submitted by rememberSaveable { mutableStateOf(false) }
+    // قفل «یک عملیات در هر کلیک»: تا پایان ثبت، کلیک دوباره عملیات جدید نمی‌سازد
+    var creating by rememberSaveable { mutableStateOf(false) }
 
     // پیش‌انتخاب دسته و قفسه از روی دادهٔ واقعی (نه شناسهٔ نمایشی)
     LaunchedEffect(state.categories) {
@@ -423,6 +425,8 @@ fun CreateProductScreen(state: AppState) {
             AppButton(
                 text = "ثبت محصول",
                 onClick = {
+                    // یک عملیات در هر کلیک: اگر ثبت قبلی هنوز تمام نشده، کلیک نادیده گرفته می‌شود
+                    if (creating) return@AppButton
                     submitted = true
                     val valid = name.trim().length >= 3 &&
                         buyPrice.filter(Char::isDigit).toLongOrNull() != null &&
@@ -432,6 +436,7 @@ fun CreateProductScreen(state: AppState) {
                         state.showToast("فیلدهای الزامی را کامل کنید.")
                         return@AppButton
                     }
+                    creating = true
                     val created = state.createProduct(
                         ProductDraft(
                             name = name,
@@ -463,6 +468,7 @@ fun CreateProductScreen(state: AppState) {
                         imagePath = ""
                         submitted = false
                     }
+                    creating = false
                 },
                 icon = Icons.Outlined.Save,
                 modifier = Modifier.fillMaxWidth(),

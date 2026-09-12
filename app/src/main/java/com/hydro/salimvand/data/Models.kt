@@ -17,7 +17,7 @@ enum class StockFilter { ALL, LOW, OUT }
 /**نوع تغییر موجودی — هر کدام یک Command مستقل با operationId ثابت */
 enum class StockMode(val label: String, val operationType: String) {
     RECEIVE("افزایش", "inventory.receive"),
-    ADJUST("کاهش", "inventory.adjust"),
+    ADJUST("اصلاح", "inventory.adjust"),
     TRANSFER("انتقال", "inventory.transfer")
 }
 

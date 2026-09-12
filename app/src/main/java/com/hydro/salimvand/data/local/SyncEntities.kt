@@ -135,6 +135,10 @@ data class ShelfEntity(
     @PrimaryKey val id: String,
     val name: String = "",
     val code: String = "",
+    /** شناسهٔ مکان والد (انبار) از bootstrap */
+    val parentId: String = "",
+    /** نوع مکان (مثلاً warehouse/shelf) */
+    val type: String = "",
     val updatedAt: Long = 0L,
     val deletedAt: Long? = null
 )

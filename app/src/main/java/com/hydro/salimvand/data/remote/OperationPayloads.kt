@@ -128,4 +128,16 @@ object OperationPayloads {
             put("method", method)
             if (!notes.isNullOrBlank()) put("notes", notes)
         }
+
+    /**
+     * ایجاد مشتری (کاتالوگ رسمی): هنگام صدور فاکتور برای مشتری جدید، «قبل» از
+     * invoice.create در صف می‌رود (FIFO)؛ فاکتور همچنان نام/موبایل را inline دارد
+     * پس طبق قرارداد منتظر applied شدن مشتری نمی‌ماند.
+     */
+    fun customerCreate(name: String, mobile: String?, notes: String? = null): JsonObject =
+        buildJsonObject {
+            put("name", name)
+            if (!mobile.isNullOrBlank()) put("mobile", mobile)
+            if (!notes.isNullOrBlank()) put("notes", notes)
+        }
 }

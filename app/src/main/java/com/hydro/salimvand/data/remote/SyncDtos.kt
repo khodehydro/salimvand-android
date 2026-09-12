@@ -63,6 +63,17 @@ data class AuthTokens(
         }
 }
 
+/** پاسخ GET /auth/me — پروفایل و نقش کاربر واردشده */
+@Serializable
+data class UserDto(
+    val id: String = "",
+    val username: String = "",
+    val name: String = "",
+    val role: String = ""
+) {
+    val displayName: String get() = name.ifBlank { username }
+}
+
 // ---------- بوت‌استرپ ----------
 
 @Serializable

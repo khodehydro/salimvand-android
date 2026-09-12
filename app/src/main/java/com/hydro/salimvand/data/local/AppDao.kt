@@ -150,6 +150,10 @@ interface CatalogDao {
     @Query("SELECT * FROM customers WHERE deletedAt IS NULL ORDER BY name ASC")
     fun observeCustomers(): Flow<List<CustomerEntity>>
 
+    /** جست‌وجوی شناسهٔ مشتری سرور با شماره موبایل — برای عدم تکرار customer.create */
+    @Query("SELECT id FROM customers WHERE phone = :phone AND deletedAt IS NULL LIMIT 1")
+    suspend fun findCustomerIdByPhone(phone: String): String?
+
     @Upsert
     suspend fun upsertCustomers(items: List<CustomerEntity>)
 
