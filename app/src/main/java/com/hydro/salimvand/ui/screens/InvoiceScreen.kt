@@ -150,6 +150,18 @@ fun InvoiceScreen(state: AppState) {
             )
         }
 
+        // مشخصات فروشگاه از سطح اصلی پاسخ options
+        if (state.invoiceOptionsLoaded && (state.storeAddress.isNotBlank() || state.storePhone.isNotBlank())) {
+            item {
+                Text(
+                    text = listOf(state.storeAddress, state.storePhone)
+                        .filter { it.isNotBlank() }.joinToString(" • "),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.text3
+                )
+            }
+        }
+
         if (state.cart.isEmpty()) {
             item {
                 AppCard(modifier = Modifier.fillMaxWidth()) {
@@ -341,6 +353,7 @@ fun InvoiceScreen(state: AppState) {
 private fun PaymentCard(state: AppState) {
     val colors = LocalAppColors.current
     val paid = state.paymentStatus == SyncStatus.APPLIED
+    var checks by remember { mutableStateOf("") }
 
     AppCard(
         modifier = Modifier.fillMaxWidth(),
@@ -394,6 +407,17 @@ private fun PaymentCard(state: AppState) {
 
         Spacer(modifier = Modifier.height(12.dp))
 
+        // قرارداد: پرداخت اعتباری به اطلاعات چک نیاز دارد
+        if (!paid && state.paymentMethod == PaymentMethod.CREDIT) {
+            AppTextField(
+                value = checks,
+                onValueChange = { checks = it },
+                placeholder = "اطلاعات چک (شماره/تاریخ)",
+                maxLines = 2
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+        }
+
         if (paid) {
             InfoPill(
                 text = "پرداخت با موفقیت ثبت شد",
@@ -406,7 +430,7 @@ private fun PaymentCard(state: AppState) {
                 state.paymentStatus == SyncStatus.SENDING
             AppButton(
                 text = if (sending) "در حال ارسال…" else "ثبت پرداخت",
-                onClick = { state.submitPayment() },
+                onClick = { state.submitPayment(checks) },
                 icon = Icons.Outlined.CreditCard,
                 enabled = !sending,
                 modifier = Modifier.fillMaxWidth()

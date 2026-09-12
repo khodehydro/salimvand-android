@@ -83,6 +83,13 @@ class OperationPayloadsTest {
     }
 
     @Test
+    fun `پرداخت اعتباری شامل checks می‌شود`() {
+        val payload = OperationPayloads.invoicePay("inv-1", 5_000_000L, "credit", checks = "چک ۱۲۳۴۵")
+        assertEquals("credit", payload.getValue("method").jsonPrimitive.content)
+        assertEquals("چک ۱۲۳۴۵", payload.getValue("checks").jsonPrimitive.content)
+    }
+
+    @Test
     fun `پرداخت فاکتور با مبلغ ریال و روش مجاز`() {
         val payload = OperationPayloads.invoicePay("inv-1", 5_000_000L, "cash")
         assertEquals("inv-1", payload.getValue("invoiceId").jsonPrimitive.content)

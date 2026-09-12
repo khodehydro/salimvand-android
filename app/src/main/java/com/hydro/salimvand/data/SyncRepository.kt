@@ -25,6 +25,7 @@ import com.hydro.salimvand.data.remote.CustomerDto
 import kotlinx.serialization.json.JsonElement
 import com.hydro.salimvand.data.remote.EntityMapper
 import com.hydro.salimvand.data.remote.InventoryDto
+import com.hydro.salimvand.data.remote.InvoiceOptions
 import com.hydro.salimvand.data.remote.JsonPick
 import com.hydro.salimvand.data.remote.OperationRequest
 import com.hydro.salimvand.data.remote.ProductDto
@@ -1018,26 +1019,47 @@ class SyncRepository(
     }
 
     /**
-     * گزینه‌های فرم فاکتور از GET /invoices/options.
+     * گزینه‌های فرم فاکتور از GET /invoices/options: اقلام قابل فروش + مشخصات فروشگاه.
      * موفق آنلاین → در کش ذخیره می‌شود؛ ناموفق/آفلاین → از کش خوانده می‌شود تا
      * فرم قفل نماند. قرارداد: فرم فقط وقتی فعال است که این تابع غیر-null بدهد.
      */
-    suspend fun loadInvoiceOptions(): JsonObject? {
+    suspend fun loadInvoiceOptions(): InvoiceOptions? {
         val fresh = try {
-            api.invoiceOptions()
+            api.invoiceOptions().takeIf { it.items.isNotEmpty() }
         } catch (e: Exception) {
             Log.w(TAG, "دریافت گزینه‌های فاکتور ناموفق بود", e)
             null
         }
         if (fresh != null) {
-            runCatching { syncDao.upsertState(SyncStateEntity(KEY_INVOICE_OPTIONS, fresh.toString())) }
+            runCatching { syncDao.upsertState(SyncStateEntity(KEY_INVOICE_OPTIONS, encodeInvoiceOptions(fresh))) }
             return fresh
         }
-        return runCatching {
-            val cached = syncDao.state(KEY_INVOICE_OPTIONS)?.stateValue.orEmpty()
-            if (cached.isBlank()) null
-            else json.parseToJsonElement(cached) as? JsonObject
-        }.getOrNull()
+        return runCatching { decodeInvoiceOptions(syncDao.state(KEY_INVOICE_OPTIONS)?.stateValue.orEmpty()) }
+            .getOrNull()
+    }
+
+    private fun encodeInvoiceOptions(options: InvoiceOptions): String =
+        buildJsonObject {
+            put("items", JsonArray(options.items))
+            put("storeAddress", options.storeAddress)
+            put("storePhone", options.storePhone)
+            put("storeLogoUrl", options.storeLogoUrl)
+        }.toString()
+
+    private fun decodeInvoiceOptions(cached: String): InvoiceOptions? {
+        if (cached.isBlank()) return null
+        val obj = runCatching { json.parseToJsonElement(cached) as? JsonObject }.getOrNull()
+            ?: return null
+        val items = (obj["items"] as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty()
+        if (items.isEmpty()) return null
+        fun pick(key: String): String =
+            (obj[key] as? kotlinx.serialization.json.JsonPrimitive)?.content.orEmpty()
+        return InvoiceOptions(
+            items = items,
+            storeAddress = pick("storeAddress"),
+            storePhone = pick("storePhone"),
+            storeLogoUrl = pick("storeLogoUrl")
+        )
     }
 
     /** جزئیات یک فاکتور صادرشده: کش + تلاش آنلاین برای نسخهٔ کامل */

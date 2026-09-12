@@ -2,6 +2,7 @@ package com.hydro.salimvand.data.remote
 
 import com.hydro.salimvand.data.CategoryIcon
 import com.hydro.salimvand.data.InventorySummary
+import com.hydro.salimvand.data.Product
 import com.hydro.salimvand.data.StockTransaction
 import com.hydro.salimvand.data.local.BrandEntity
 import com.hydro.salimvand.data.local.CategoryEntity
@@ -235,6 +236,36 @@ object EntityMapper {
             name = name,
             updatedAt = now,
             deletedAt = deletedAt(raw, now)
+        )
+    }
+
+    /**
+     * نگاشت یک ردیف GET /invoices/options به قلم قابل فروش در فاکتور.
+     * قرارداد ایجنت سرور:
+     * - inventoryItemId از data[i].id ــ قیمت اولیه از data[i].salePrice (ریال، رشته)
+     * - نام/کد از data[i].product ــ موجودی از data[i].quantity
+     * - برند از data[i].brand.name ــ قفسه از data[i].location.name
+     */
+    fun invoiceSaleItem(raw: JsonObject): Product {
+        val itemId = JsonPick.text(raw, "id", "_id").orEmpty()
+        val product = raw["product"] as? JsonObject
+        val brand = raw["brand"] as? JsonObject
+        val location = raw["location"] as? JsonObject
+        return Product(
+            id = "sale-$itemId",
+            name = product?.let { JsonPick.text(it, "name", "title") }.orEmpty(),
+            code = product?.let { JsonPick.text(it, "code") }.orEmpty(),
+            partNumber = "",
+            barcode = JsonPick.text(raw, "barcode").orEmpty(),
+            categoryId = "",
+            brand = brand?.let { JsonPick.text(it, "name") }.orEmpty(),
+            shelf = location?.let { JsonPick.text(it, "name") }
+                ?: location?.let { JsonPick.text(it, "code") }.orEmpty(),
+            buyPrice = 0L,
+            sellPrice = JsonPick.number(raw, "salePrice", "price") ?: 0L,
+            stock = JsonPick.count(raw, "quantity", "qty") ?: 0,
+            minStock = 0,
+            itemId = itemId
         )
     }
 

@@ -180,6 +180,17 @@ data class ChangeDto(
     val createdAt: String? = null
 )
 
+/**
+ * پاسخ GET /invoices/options: اقلام قابل فروش در data (آرایه) + مشخصات
+ * فروشگاه در سطح اصلی پاسخ (بیرون از data): storeAddress/storePhone/storeLogoUrl
+ */
+data class InvoiceOptions(
+    val items: List<JsonObject>,
+    val storeAddress: String = "",
+    val storePhone: String = "",
+    val storeLogoUrl: String = ""
+)
+
 // ---------- عملیات ----------
 
 @Serializable

@@ -188,6 +188,16 @@ class AppState(private val scope: CoroutineScope) {
         private set
     var invoiceOptionsLoading by mutableStateOf(false)
         private set
+    /** اقلام قابل فروش از GET /invoices/options — منبع انتخاب کالا در فاکتور */
+    var invoiceSaleItems by mutableStateOf<List<Product>>(emptyList())
+        private set
+    /** مشخصات فروشگاه از سطح اصلی پاسخ options (بیرون از data) */
+    var storeAddress by mutableStateOf("")
+        private set
+    var storePhone by mutableStateOf("")
+        private set
+    var storeLogoUrl by mutableStateOf("")
+        private set
     var lastInvoiceTotal by mutableStateOf(0L)
         private set
 
@@ -287,6 +297,7 @@ class AppState(private val scope: CoroutineScope) {
     }
 
     fun productById(id: String): Product? = products.firstOrNull { it.id == id }
+        ?: invoiceSaleItems.firstOrNull { it.id == id }
     fun categoryById(id: String): Category? = categories.firstOrNull { it.id == id }
 
     // ---------- موجودی ----------
@@ -574,7 +585,16 @@ class AppState(private val scope: CoroutineScope) {
         invoiceOptionsLoading = true
         scope.launch {
             try {
-                invoiceOptionsLoaded = repository.loadInvoiceOptions() != null
+                val options = repository.loadInvoiceOptions()
+                if (options != null) {
+                    invoiceSaleItems = options.items
+                        .map { EntityMapper.invoiceSaleItem(it) }
+                        .filter { it.itemId.isNotBlank() }
+                    storeAddress = options.storeAddress
+                    storePhone = options.storePhone
+                    storeLogoUrl = options.storeLogoUrl
+                    invoiceOptionsLoaded = invoiceSaleItems.isNotEmpty()
+                }
             } finally {
                 invoiceOptionsLoading = false
             }
@@ -725,7 +745,7 @@ class AppState(private val scope: CoroutineScope) {
      * پرداخت فاکتور: فقط بعد از این‌که invoice.create در سرور با موفقیت ثبت شد
      * ارسال می‌شود (بخش ۱۱ نقشهٔ راه).
      */
-    fun submitPayment() {
+    fun submitPayment(checks: String = "") {
         if (paymentStatus == SyncStatus.PENDING || paymentStatus == SyncStatus.SENDING) {
             showToast("پرداخت در حال ارسال است؛ کمی صبر کنید.")
             return
@@ -764,9 +784,18 @@ class AppState(private val scope: CoroutineScope) {
         paymentStatus = SyncStatus.PENDING
         scope.launch {
             try {
+                // قرارداد: پرداخت اعتباری به اطلاعات چک (checks) نیاز دارد
+                if (paymentMethod == PaymentMethod.CREDIT && checks.isBlank()) {
+                    paymentStatus = SyncStatus.FAILED
+                    showToast("برای پرداخت اعتباری، اطلاعات چک الزامی است.")
+                    return@launch
+                }
                 repository.enqueue(
                     type = ApiConfig.OP_INVOICE_PAY,
-                    payload = OperationPayloads.invoicePay(invoiceId, amount, paymentMethod.apiValue),
+                    payload = OperationPayloads.invoicePay(
+                        invoiceId, amount, paymentMethod.apiValue,
+                        checks = checks.ifBlank { null }
+                    ),
                     title = "پرداخت فاکتور ${officialNumber ?: draftNumber.orEmpty()}",
                     relatedId = lastDraftId.orEmpty()
                 )
@@ -784,11 +813,16 @@ class AppState(private val scope: CoroutineScope) {
      * مثل submitPayment یک عملیات مستقل invoice.pay است.
      */
     /** amount ورودی کاربر به تومان است و اینجا به ریال می‌رود */
-    fun payServerInvoice(invoiceId: String, amount: Long, method: PaymentMethod) {
+    fun payServerInvoice(invoiceId: String, amount: Long, method: PaymentMethod, checks: String = "") {
         val repository = repositoryOrNull ?: return
         invoiceRoleError(storeOrNull?.userRole)?.let { showToast(it); return }
         if (amount <= 0L) {
             showToast("مبلغ پرداخت معتبر نیست.")
+            return
+        }
+        // قرارداد: پرداخت اعتباری به اطلاعات چک (checks) نیاز دارد
+        if (method == PaymentMethod.CREDIT && checks.isBlank()) {
+            showToast("برای پرداخت اعتباری، اطلاعات چک الزامی است.")
             return
         }
         val invoice = serverInvoices.firstOrNull { it.id == invoiceId }
@@ -797,7 +831,10 @@ class AppState(private val scope: CoroutineScope) {
             try {
                 repository.enqueue(
                     type = ApiConfig.OP_INVOICE_PAY,
-                    payload = OperationPayloads.invoicePay(invoiceId, amountRial, method.apiValue),
+                    payload = OperationPayloads.invoicePay(
+                        invoiceId, amountRial, method.apiValue,
+                        checks = checks.ifBlank { null }
+                    ),
                     title = "پرداخت فاکتور ${invoice?.number ?: invoiceId}",
                     relatedId = invoiceId
                 )

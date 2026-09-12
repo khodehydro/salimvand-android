@@ -52,6 +52,7 @@ fun InvoiceDetailContent(state: AppState, invoiceId: String) {
         mutableStateOf((invoice?.remaining ?: 0L).rialToTomanText().toString())
     }
     var method by remember(invoiceId) { mutableStateOf(PaymentMethod.CASH) }
+    var checks by remember(invoiceId) { mutableStateOf("") }
     val paymentItems = remember {
         PaymentMethod.values().map { it to it.label }
     }
@@ -199,6 +200,15 @@ fun InvoiceDetailContent(state: AppState, invoiceId: String) {
                     onSelect = { method = it },
                     modifier = Modifier.fillMaxWidth()
                 )
+                // قرارداد: پرداخت اعتباری به اطلاعات چک نیاز دارد
+                if (method == PaymentMethod.CREDIT) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    AppTextField(
+                        value = checks,
+                        onValueChange = { checks = it },
+                        label = "اطلاعات چک (شماره/تاریخ)"
+                    )
+                }
                 Spacer(modifier = Modifier.height(10.dp))
                 AppButton(
                     text = "ثبت پرداخت",
@@ -209,7 +219,7 @@ fun InvoiceDetailContent(state: AppState, invoiceId: String) {
                             state.showToast("مبلغ پرداخت معتبر نیست.")
                             return@AppButton
                         }
-                        state.payServerInvoice(invoice.id, value, method)
+                        state.payServerInvoice(invoice.id, value, method, checks)
                         state.closeSheet()
                     },
                     icon = Icons.Outlined.CreditCard,

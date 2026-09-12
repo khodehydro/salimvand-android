@@ -247,9 +247,26 @@ class ApiService(private val store: SecureStore) {
     suspend fun invoiceDetail(invoiceId: String): JsonObject =
         get(ApiConfig.invoiceDetail(invoiceId))
 
-    /** گزینه‌های فرم فاکتور: GET /invoices/options */
-    suspend fun invoiceOptions(): JsonObject =
-        get(ApiConfig.INVOICES_OPTIONS)
+    /**
+     * گزینه‌های فرم فاکتور: GET /invoices/options.
+     * data آرایهٔ اقلام قابل فروش است؛ مشخصات فروشگاه (storeAddress/Phone/LogoUrl)
+     * در سطح اصلی پاسخ است — بیرون از data — پس جداگانه خوانده می‌شود.
+     */
+    suspend fun invoiceOptions(): InvoiceOptions =
+        call(ApiConfig.url(ApiConfig.INVOICES_OPTIONS), "GET", null).use { response ->
+            val raw = response.body?.string().orEmpty()
+            if (!response.isSuccessful) throw ApiException(response.code, raw)
+            val root = if (raw.isBlank()) JsonObject(emptyMap())
+            else json.parseToJsonElement(raw) as? JsonObject ?: JsonObject(emptyMap())
+            val items = JsonPick.rows(dataNode(root)).mapNotNull { it as? JsonObject }
+            fun top(key: String): String = (root[key] as? JsonPrimitive)?.content.orEmpty()
+            InvoiceOptions(
+                items = items,
+                storeAddress = top("storeAddress"),
+                storePhone = top("storePhone"),
+                storeLogoUrl = top("storeLogoUrl")
+            )
+        }
 
     /** جست‌وجوی سروری مشتری: GET /invoices/customers?search={text} */
     suspend fun invoiceCustomers(search: String): List<JsonElement> =

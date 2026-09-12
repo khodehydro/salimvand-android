@@ -15,6 +15,33 @@ import org.junit.Test
 class EntityMapperTest {
 
     @Test
+    fun `ردیف options به قلم قابل فروش فاکتور نگاشت می‌شود`() {
+        val row = buildJsonObject {
+            put("id", "item-1")
+            put("barcode", "6261234567890")
+            put("quantity", 12)
+            put("salePrice", "2450000")
+            put("product", buildJsonObject {
+                put("name", "لنت ترمز پژو 206")
+                put("code", "PRODUCT-000123")
+            })
+            put("brand", buildJsonObject { put("name", "برند نمونه") })
+            put("location", buildJsonObject {
+                put("code", "SHELF-01")
+                put("name", "قفسه ۱")
+            })
+        }
+        val product = EntityMapper.invoiceSaleItem(row)
+        assertEquals("item-1", product.itemId)
+        assertEquals("لنت ترمز پژو 206", product.name)
+        assertEquals("PRODUCT-000123", product.code)
+        assertEquals(2_450_000L, product.sellPrice)
+        assertEquals(12, product.stock)
+        assertEquals("برند نمونه", product.brand)
+        assertEquals("قفسه ۱", product.shelf)
+    }
+
+    @Test
     fun `تبدیل ریال به تومان و برعکس`() {
         assertEquals(250_000L, EntityMapper.rialToToman(2_500_000L))
         assertEquals(0L, EntityMapper.rialToToman(null))

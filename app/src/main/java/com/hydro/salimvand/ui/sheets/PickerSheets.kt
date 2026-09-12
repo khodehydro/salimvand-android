@@ -64,12 +64,14 @@ fun ProductPickerContent(state: AppState) {
     val colors = LocalAppColors.current
     var query by remember { mutableStateOf("") }
 
-    val results = remember(state.products, query) {
+    // منبع انتخاب در فاکتور: اقلام قابل فروش از options (در حالت نمونه: محصولات نمایشی)
+    val source = if (state.invoiceOptionsLoaded) state.invoiceSaleItems else state.products
+    val results = remember(source, query) {
         val q = query.normalizeDigits().trim()
         if (q.isEmpty()) {
-            state.products
+            source
         } else {
-            state.products.filter {
+            source.filter {
                 it.name.contains(q, ignoreCase = true) ||
                     it.code.contains(q, ignoreCase = true) ||
                     it.partNumber.contains(q, ignoreCase = true) ||
@@ -82,7 +84,8 @@ fun ProductPickerContent(state: AppState) {
     Column {
         SheetHeader(
             title = "افزودن کالا",
-            subtitle = "از موجودی انبار انتخاب کنید",
+            subtitle = if (state.invoiceOptionsLoaded) "از اقلام قابل فروش انتخاب کنید"
+            else "از موجودی انبار انتخاب کنید",
             onClose = { state.closeSheet() },
             icon = Icons.Outlined.Inbox
         )

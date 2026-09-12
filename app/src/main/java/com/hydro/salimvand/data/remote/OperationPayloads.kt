@@ -120,13 +120,23 @@ object OperationPayloads {
         }
     }
 
-    /** method یکی از: cash | card | transfer | credit — مبلغ ورودی «ریال» است */
-    fun invoicePay(invoiceId: String, amountRial: Long, method: String, notes: String? = null): JsonObject =
+    /**
+     * method یکی از: cash | card | transfer | credit — مبلغ ورودی «ریال» است.
+     * قرارداد: روش credit به checks (اطلاعات چک) نیاز دارد.
+     */
+    fun invoicePay(
+        invoiceId: String,
+        amountRial: Long,
+        method: String,
+        notes: String? = null,
+        checks: String? = null
+    ): JsonObject =
         buildJsonObject {
             put("invoiceId", invoiceId)
             put("amount", amountRial.toString())
             put("method", method)
             if (!notes.isNullOrBlank()) put("notes", notes)
+            if (!checks.isNullOrBlank()) put("checks", checks)
         }
 
     /**
