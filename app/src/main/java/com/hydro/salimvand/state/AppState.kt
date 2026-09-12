@@ -179,6 +179,15 @@ class AppState(private val scope: CoroutineScope) {
         private set
     var paymentStatus by mutableStateOf(SyncStatus.NONE)
         private set
+    /**
+     * قرارداد بک‌اند: فرم صدور فقط بعد از دریافت موفق GET /invoices/options
+     * فعال می‌شود. چون ورود خودش آنلاین است، گزینه‌ها همان‌جا کش می‌شوند و
+     * بعداً آفلاین هم فرم قفل نمی‌ماند.
+     */
+    var invoiceOptionsLoaded by mutableStateOf(false)
+        private set
+    var invoiceOptionsLoading by mutableStateOf(false)
+        private set
     var lastInvoiceTotal by mutableStateOf(0L)
         private set
 
@@ -558,6 +567,20 @@ class AppState(private val scope: CoroutineScope) {
      * ثبت فاکتور: ابتدا پیش‌نویس محلی با شمارهٔ موقت، و فقط بعد از تأیید سرور
      * شمارهٔ رسمی صادر می‌شود.
      */
+    /** دریافت گزینه‌های فرم فاکتور (آنلاین + کش) — قرارداد: فرم فقط بعد از موفقیت فعال است */
+    fun fetchInvoiceOptions() {
+        val repository = repositoryOrNull ?: return
+        if (invoiceOptionsLoading || invoiceOptionsLoaded) return
+        invoiceOptionsLoading = true
+        scope.launch {
+            try {
+                invoiceOptionsLoaded = repository.loadInvoiceOptions() != null
+            } finally {
+                invoiceOptionsLoading = false
+            }
+        }
+    }
+
     fun submitInvoice() {
         if (cart.isEmpty()) {
             showToast("سبد خرید خالی است.")
@@ -605,6 +628,15 @@ class AppState(private val scope: CoroutineScope) {
             invoiceStatus = SyncStatus.NONE
             draftNumber = null
             showToast(it)
+            return
+        }
+
+        // گیت قرارداد: فرم فقط بعد از دریافت موفق گزینه‌های فاکتور فعال است
+        if (!invoiceOptionsLoaded) {
+            fetchInvoiceOptions()
+            invoiceStatus = SyncStatus.NONE
+            draftNumber = null
+            showToast("در حال دریافت گزینه‌های فاکتور از سرور؛ چند لحظه بعد دوباره تلاش کنید.")
             return
         }
 
@@ -1180,6 +1212,8 @@ class AppState(private val scope: CoroutineScope) {
     private fun observeLocalData() {
         val repository = repositoryOrNull ?: return
         startRealtimePolling()
+        // قرارداد: گزینه‌های فاکتور همان ابتدای ورود/شروع کش می‌شود تا فرم فعال شود
+        fetchInvoiceOptions()
         scope.launch {
             repository.observeProducts().collect { list ->
                 val bootstrapped = repository.hasBootstrapped()

@@ -416,7 +416,8 @@ class SyncRepository(
             Log.i(
                 TAG,
                 "ارسال عملیات type=${item.type} id=${item.operationId} " +
-                    "device=${item.deviceId} وضعیت=${item.status} تلاش=${item.attempts}"
+                    "device=${item.deviceId} وضعیت=${item.status} تلاش=${item.attempts} " +
+                    "url=${ApiConfig.url(ApiConfig.SYNC_OPERATIONS)}"
             )
             syncDao.update(item.copy(status = ApiConfig.STATUS_SENDING, updatedAt = System.currentTimeMillis()))
             try {
@@ -444,17 +445,23 @@ class SyncRepository(
                     }
                     // applied / success / خالی (پاسخ قدیمی) → ثبت موفقیت
                     else -> {
-                        val resultJson = runCatching { json.encodeToString(ack) }.getOrNull()
-                        syncDao.update(
-                            item.copy(
-                                status = ApiConfig.STATUS_APPLIED,
-                                resultJson = resultJson,
-                                lastError = null,
-                                updatedAt = System.currentTimeMillis()
+                        val resultObj = ack.result?.jsonObjectOrNull()
+                        if (ack.duplicate && (resultObj == null || resultObj.isEmpty())) {
+                            // قرارداد بک‌اند: duplicate با result خالی → استعلام وضعیت واقعی از سرور
+                            resolveDuplicateStatus(item)
+                        } else {
+                            val resultJson = runCatching { json.encodeToString(ack) }.getOrNull()
+                            syncDao.update(
+                                item.copy(
+                                    status = ApiConfig.STATUS_APPLIED,
+                                    resultJson = resultJson,
+                                    lastError = null,
+                                    updatedAt = System.currentTimeMillis()
+                                )
                             )
-                        )
-                        Log.i(TAG, "پاسخ ${item.operationId}: ${ack.status ?: "applied"} تکراری=${ack.duplicate}")
-                        onApplied(item, ack.serverId, ack.result)
+                            Log.i(TAG, "پاسخ ${item.operationId}: ${ack.status ?: "applied"} تکراری=${ack.duplicate}")
+                            onApplied(item, ack.serverId, ack.result)
+                        }
                     }
                 }
             } catch (e: ApiException) {
@@ -773,6 +780,36 @@ class SyncRepository(
     }
 
     /**
+     * قرارداد بک‌اند: اگر ack با duplicate=true و result خالی آمد، وضعیت واقعی
+     * عملیات از POST /sync/operations/status استعلام می‌شود و همان operationId
+     * تعیین‌تکلیف می‌گردد (عملیات جدید ساخته نمی‌شود).
+     */
+    private suspend fun resolveDuplicateStatus(item: SyncQueueEntity) {
+        try {
+            val remote = api.operationStatuses(listOf(item.operationId)).firstOrNull()
+            when (remote?.status?.lowercase()) {
+                "applied", "success", "done", "completed" -> {
+                    syncDao.update(
+                        item.copy(
+                            status = ApiConfig.STATUS_APPLIED,
+                            resultJson = remote.result?.toString() ?: item.resultJson,
+                            lastError = null,
+                            updatedAt = System.currentTimeMillis()
+                        )
+                    )
+                    Log.i(TAG, "استعلام وضعیت ${item.operationId}: applied")
+                    onApplied(item, null, remote?.result)
+                }
+                "conflict", "conflicted" -> markConflict(item, "تضاد اعلام‌شده در استعلام وضعیت")
+                "failed", "rejected", "error" -> markFailed(item, "سرور عملیات را رد کرد (استعلام وضعیت)")
+                else -> scheduleRetry(item, "وضعیت عملیات در سرور مشخص نشد؛ تلاش مجدد")
+            }
+        } catch (e: Exception) {
+            scheduleRetry(item, e.message ?: "خطا در استعلام وضعیت عملیات")
+        }
+    }
+
+    /**
      * تطبیق وضعیت عملیات‌های باز با سرور.
      * برای وقتی که پاسخ ارسال به گوشی نرسیده (Timeout/قطعی) ولی سرور اعمال کرده است؛
      * در این حالت همان operationId تأیید می‌شود و عملیات جدید ساخته نمی‌گردد.
@@ -980,12 +1017,27 @@ class SyncRepository(
         emptyList()
     }
 
-    /** گزینه‌های فرم فاکتور (آنلاین) */
-    suspend fun fetchInvoiceOptions(): JsonObject? = try {
-        api.invoiceOptions()
-    } catch (e: Exception) {
-        Log.w(TAG, "دریافت گزینه‌های فاکتور ناموفق بود", e)
-        null
+    /**
+     * گزینه‌های فرم فاکتور از GET /invoices/options.
+     * موفق آنلاین → در کش ذخیره می‌شود؛ ناموفق/آفلاین → از کش خوانده می‌شود تا
+     * فرم قفل نماند. قرارداد: فرم فقط وقتی فعال است که این تابع غیر-null بدهد.
+     */
+    suspend fun loadInvoiceOptions(): JsonObject? {
+        val fresh = try {
+            api.invoiceOptions()
+        } catch (e: Exception) {
+            Log.w(TAG, "دریافت گزینه‌های فاکتور ناموفق بود", e)
+            null
+        }
+        if (fresh != null) {
+            runCatching { syncDao.upsertState(SyncStateEntity(KEY_INVOICE_OPTIONS, fresh.toString())) }
+            return fresh
+        }
+        return runCatching {
+            val cached = syncDao.state(KEY_INVOICE_OPTIONS)?.stateValue.orEmpty()
+            if (cached.isBlank()) null
+            else json.parseToJsonElement(cached) as? JsonObject
+        }.getOrNull()
     }
 
     /** جزئیات یک فاکتور صادرشده: کش + تلاش آنلاین برای نسخهٔ کامل */
@@ -1104,6 +1156,7 @@ class SyncRepository(
         private const val TAG = "SyncRepository"
         private const val KEY_CURSOR = "cursor"
         private const val KEY_COUNTER = "operation_counter"
+        private const val KEY_INVOICE_OPTIONS = "invoice_options"
         private const val KEY_BOOTSTRAP = "last_bootstrap_at"
 
         /** Backoff پیشنهادی نقشهٔ راه: ۱، ۲، ۵، ۱۵، ۳۰ و ۶۰ دقیقه */

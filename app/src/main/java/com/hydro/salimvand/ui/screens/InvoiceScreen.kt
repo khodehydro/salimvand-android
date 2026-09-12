@@ -103,6 +103,29 @@ fun InvoiceScreen(state: AppState) {
             )
         }
 
+        // قرارداد بک‌اند: تا گزینه‌های فاکتور از سرور گرفته نشود، فرم غیرفعال است
+        if (state.authState == AuthState.LOGGED_IN && !state.invoiceOptionsLoaded) {
+            item {
+                AppCard(modifier = Modifier.fillMaxWidth()) {
+                    Column {
+                        Text(
+                            text = if (state.invoiceOptionsLoading) "در حال دریافت گزینه‌های فاکتور از سرور…"
+                            else "گزینه‌های فاکتور دریافت نشد؛ برای فعال شدن فرم دوباره تلاش کنید.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.text2
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        AppButton(
+                            text = "تلاش مجدد",
+                            onClick = { state.fetchInvoiceOptions() },
+                            enabled = !state.invoiceOptionsLoading,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+            }
+        }
+
         item {
             AnimatedVisibility(
                 visible = state.draftNumber != null,
@@ -269,11 +292,13 @@ fun InvoiceScreen(state: AppState) {
         item {
             val submitting = state.invoiceStatus == SyncStatus.PENDING ||
                 state.invoiceStatus == SyncStatus.SENDING
+            // در حالت متصل، فرم فقط بعد از دریافت گزینه‌های فاکتور فعال است (قرارداد بک‌اند)
+            val optionsReady = state.authState != AuthState.LOGGED_IN || state.invoiceOptionsLoaded
             AppButton(
                 text = if (submitting) "در حال ارسال…" else "ثبت فاکتور",
                 onClick = { state.submitInvoice() },
                 icon = Icons.Outlined.Receipt,
-                enabled = state.cart.isNotEmpty() && !submitting,
+                enabled = state.cart.isNotEmpty() && !submitting && optionsReady,
                 modifier = Modifier.fillMaxWidth(),
                 minHeight = 50.dp
             )
