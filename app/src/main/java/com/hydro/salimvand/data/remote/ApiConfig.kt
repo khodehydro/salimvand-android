@@ -20,6 +20,8 @@ object ApiConfig {
     // ---- مسیرها ----
     const val AUTH_LOGIN = "/auth/login"
     const val AUTH_REFRESH = "/auth/refresh"
+    /** مسیرهای رایج برای تمدید نشست؛ تا زمان قطعی شدن قرارداد، همه امتحان می‌شوند */
+    val AUTH_REFRESH_PATHS = listOf("/auth/refresh", "/auth/refresh-token", "/auth/token/refresh")
 
     const val SYNC_DEVICES = "/sync/devices"
     const val SYNC_BOOTSTRAP = "/sync/bootstrap"

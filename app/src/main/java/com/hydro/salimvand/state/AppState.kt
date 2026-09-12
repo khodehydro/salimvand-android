@@ -431,7 +431,7 @@ class AppState(private val scope: CoroutineScope) {
                 refreshProducts(silent = true)
             } catch (e: Exception) {
                 authState = AuthState.LOGGED_OUT
-                authError = errorMessage(e)
+                authError = loginErrorMessage(e)
             }
         }
     }
@@ -580,9 +580,26 @@ class AppState(private val scope: CoroutineScope) {
         else -> SyncStatus.NONE
     }
 
+    /** وقتی سرور اعلام می‌کند توکن دیگر معتبر نیست، کاربر باید دوباره وارد شود */
+    private fun handleUnauthorized() {
+        if (authState == AuthState.LOGGED_IN) {
+            authState = AuthState.LOGGED_OUT
+            showToast("نشست منقضی شده؛ برای ادامه دوباره وارد شوید.")
+        }
+    }
+
+    private fun loginErrorMessage(e: Exception): String = when (e) {
+        is ApiException -> when (e.statusCode) {
+            401, 403 -> "نام کاربری یا رمز عبور اشتباه است."
+            in 500..599 -> "سرور در دسترس نیست؛ کمی بعد دوباره تلاش کنید."
+            else -> e.message.takeIf { !it.isNullOrBlank() } ?: "ورود ناموفق بود."
+        }
+        else -> "ارتباط با سرور برقرار نشد؛ اتصال اینترنت را بررسی کنید."
+    }
+
     private fun errorMessage(e: Exception): String = when (e) {
         is ApiException -> when (e.statusCode) {
-            401 -> "نام کاربری یا رمز عبور اشتباه است."
+            401 -> "نشست منقضی شده؛ دوباره وارد شوید."
             403 -> "دسترسی به این حساب مجاز نیست."
             in 500..599 -> "سرور در دسترس نیست؛ کمی بعد دوباره تلاش کنید."
             else -> e.message.takeIf { !it.isNullOrBlank() } ?: "خطا در برقراری ارتباط با سرور."
@@ -618,7 +635,10 @@ class AppState(private val scope: CoroutineScope) {
                 repository.refreshConflicts()
                 if (!silent) showToast("موجودی و قیمت‌ها از سرور به‌روزرسانی شد.")
             } catch (e: Exception) {
-                if (!silent) showToast("به‌روزرسانی ناموفق: ${errorMessage(e)}")
+                when {
+                    e is ApiException && e.statusCode == 401 -> handleUnauthorized()
+                    !silent -> showToast("به‌روزرسانی ناموفق: ${errorMessage(e)}")
+                }
             } finally {
                 isRefreshing = false
             }

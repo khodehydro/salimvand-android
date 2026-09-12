@@ -91,7 +91,8 @@ private fun MainShell(state: AppState) {
                             "همهٔ تغییرها با سرور همگام است."
                         }
                     )
-                }
+                },
+                onLogout = { state.logout() }
             )
 
             Box(

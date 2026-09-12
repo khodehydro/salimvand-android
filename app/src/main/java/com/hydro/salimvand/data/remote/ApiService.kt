@@ -9,6 +9,8 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.serializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -103,34 +105,62 @@ class ApiService(private val store: SecureStore) {
         val payload = json.encodeToString(LoginRequest(username, password))
         val raw = call(ApiConfig.url(ApiConfig.AUTH_LOGIN), "POST", payload).use { it.body?.string().orEmpty() }
         val tokens = json.decodeFromString<AuthTokens>(dataNode(json.parseToJsonElement(raw)).toString())
-        val access = tokens.accessToken ?: tokens.token
+        val access = tokens.access
         if (access.isNullOrBlank()) throw ApiException(200, "پاسخ ورود شامل توکن نبود")
         store.accessToken = access
-        store.refreshToken = tokens.refreshToken
+        store.refreshToken = tokens.refresh
         store.deviceRegistered = false
+        Log.i(TAG, "ورود موفق؛ توکن Refresh دریافت شد: ${tokens.refresh != null}")
     }
 
     /** فقط یک بار پس از ۴۰۱ صدا زده می‌شود؛ در صورت شکست باید کاربر دوباره وارد شود */
+    /**
+     * تمدید نشست با Refresh Token (بخش ۳ نقشهٔ راه).
+     * چون قرارداد دقیقِ تمدید هنوز قطعی نیست، چند شکل رایج امتحان می‌شود
+     * و نتیجه در لاگ ثبت می‌گردد (بدون نمایش خودِ توکن‌ها).
+     */
     private fun refreshAccessToken(): Boolean {
         val current = store.refreshToken
-        if (current.isNullOrBlank()) return false
+        if (current.isNullOrBlank()) {
+            Log.w(TAG, "توکن Refresh در دسترس نیست؛ تمدید نشست ممکن نیست")
+            return false
+        }
+        ApiConfig.AUTH_REFRESH_PATHS.forEach { path ->
+            if (tryRefresh(path, bodyStyle = 0, refreshToken = current)) return true
+            if (tryRefresh(path, bodyStyle = 1, refreshToken = current)) return true
+            if (tryRefresh(path, bodyStyle = 2, refreshToken = current)) return true
+        }
+        Log.w(TAG, "هیچ‌کدام از مسیرهای تمدید نشست پاسخ نداد")
+        return false
+    }
+
+    /** bodyStyle: ۰ = refreshToken در بدنه، ۱ = refresh_token در بدنه، ۲ = توکن در هدر Authorization */
+    private fun tryRefresh(path: String, bodyStyle: Int, refreshToken: String): Boolean {
         return try {
-            val payload = json.encodeToString(RefreshRequest(current))
-            val request = requestBuilder(ApiConfig.url(ApiConfig.AUTH_REFRESH), null)
-                .post(payload.toRequestBody(JSON_MEDIA))
-                .build()
-            val raw = client.newCall(request).execute().use { it.body?.string().orEmpty() }
-            val tokens = json.decodeFromString<AuthTokens>(dataNode(json.parseToJsonElement(raw)).toString())
-            val access = tokens.accessToken ?: tokens.token
-            if (access.isNullOrBlank()) {
-                false
-            } else {
-                store.accessToken = access
-                if (!tokens.refreshToken.isNullOrBlank()) store.refreshToken = tokens.refreshToken
-                true
+            val builder = requestBuilder(ApiConfig.url(path), null)
+            when (bodyStyle) {
+                0 -> builder.post(json.encodeToString(RefreshRequest(refreshToken)).toRequestBody(JSON_MEDIA))
+                1 -> builder.post(
+                    buildJsonObject { put("refresh_token", refreshToken) }.toString().toRequestBody(JSON_MEDIA)
+                )
+                else -> builder
+                    .addHeader("Authorization", "Bearer $refreshToken")
+                    .post("{}".toRequestBody(JSON_MEDIA))
             }
+            val response = client.newCall(builder.build()).execute()
+            val code = response.code
+            val raw = response.use { it.body?.string().orEmpty() }
+            Log.i(TAG, "تمدید نشست $path (روش $bodyStyle): کد پاسخ $code")
+            if (!response.isSuccessful) return false
+            val tokens = json.decodeFromString<AuthTokens>(dataNode(json.parseToJsonElement(raw)).toString())
+            val access = tokens.access
+            if (access.isNullOrBlank()) return false
+            store.accessToken = access
+            tokens.refresh?.let { store.refreshToken = it }
+            Log.i(TAG, "نشست با موفقیت تمدید شد از $path (روش $bodyStyle)")
+            true
         } catch (e: Exception) {
-            Log.w(TAG, "دریافت توکن جدید ناموفق بود", e)
+            Log.w(TAG, "تلاش برای تمدید نشست از $path ناموفق بود", e)
             false
         }
     }

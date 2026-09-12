@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Brightness4
+import androidx.compose.material.icons.outlined.Logout
 import androidx.compose.material.icons.outlined.WbSunny
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material3.Icon
@@ -59,6 +60,7 @@ fun AppHeader(
     onToggleTheme: () -> Unit,
     pendingCount: Int,
     onPendingClick: () -> Unit,
+    onLogout: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val colors = LocalAppColors.current
@@ -98,6 +100,13 @@ fun AppHeader(
                 contentDescription = "وضعیت همگام‌سازی",
                 badgeCount = pendingCount
             )
+            if (onLogout != null) {
+                HeaderIconButton(
+                    icon = Icons.Outlined.Logout,
+                    onClick = onLogout,
+                    contentDescription = "خروج از حساب"
+                )
+            }
         }
         AppDivider()
     }

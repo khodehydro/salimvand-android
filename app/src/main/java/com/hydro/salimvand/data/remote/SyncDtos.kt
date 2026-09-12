@@ -45,10 +45,16 @@ data class RefreshRequest(val refreshToken: String)
 @Serializable
 data class AuthTokens(
     val accessToken: String? = null,
+    val access_token: String? = null,
     val token: String? = null,
     val refreshToken: String? = null,
+    val refresh_token: String? = null,
     val user: JsonElement? = null
-)
+) {
+    /** نام فیلدها در پیاده‌سازی‌های مختلف فرق می‌کند؛ همهٔ حالت‌های رایج پوشش داده می‌شود */
+    val access: String? get() = accessToken ?: access_token ?: token
+    val refresh: String? get() = refreshToken ?: refresh_token
+}
 
 // ---------- بوت‌استرپ ----------
 
