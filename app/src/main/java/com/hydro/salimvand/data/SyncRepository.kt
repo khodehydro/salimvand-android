@@ -73,9 +73,12 @@ class SyncRepository(
         registerDeviceIfNeeded()
         recoverStuckOperations()
         bootstrapIfNeeded()
+        syncInventory()
         pull()
         pushPending()
         pull()
+        // بعد از اعمال عملیات، مقدار قطعی موجودی دوباره از سرور گرفته می‌شود
+        syncInventory()
         refreshConflicts()
     }
 
@@ -114,6 +117,54 @@ class SyncRepository(
             syncDao.upsertState(SyncStateEntity(KEY_CURSOR, data.cursor))
             syncDao.upsertState(SyncStateEntity(KEY_BOOTSTRAP, System.currentTimeMillis().toString()))
         }
+        // دادهٔ واقعی موجودی و قیمت‌ها از /inventory/items می‌آید
+        syncInventory()
+    }
+
+    /**
+     * دریافت ردیف‌های موجودی از GET /inventory/items — منبع اصلی دادهٔ تب محصولات.
+     *
+     * هر ردیف شامل اطلاعات محصول، دسته، برند، بارکد، تعداد، قیمت خرید، قیمت فروش،
+     * مکان و قفسه است. مبالغ به ریال هستند و اینجا به تومان تبدیل می‌شوند.
+     * شکستِ این مرحله نباید کل همگام‌سازی را متوقف کند.
+     */
+    suspend fun syncInventory(): Boolean {
+        if (!store.isLoggedIn()) return false
+        return try {
+            val rows = api.inventoryItems()
+            if (rows.isEmpty()) return false
+            val locationNames = buildLocationNames()
+            val now = System.currentTimeMillis()
+            val entities = rows.map { EntityMapper.product(it, emptyMap(), emptyMap(), locationNames, now) }
+            db.withTransaction { catalogDao.upsertProducts(entities) }
+            if (!sampleLogged) {
+                sampleLogged = true
+                Log.d(TAG, "نمونه ردیف خام از /inventory/items: ${rows.first()}")
+                val sample = entities.first()
+                Log.d(
+                    TAG,
+                    "نگاشت نمونه: نام=${sample.name} | فروش=${sample.sellPrice} تومان | " +
+                        "خرید=${sample.buyPrice} تومان | موجودی=${sample.stock} | " +
+                        "قفسه=${sample.shelf} | itemId=${sample.itemId}"
+                )
+            }
+            true
+        } catch (e: Exception) {
+            Log.w(TAG, "دریافت ردیف‌های موجودی ناموفق بود", e)
+            false
+        }
+    }
+
+    /** نامِ خوانای مکان‌ها بر اساس شناسه یا کد (برای نمایش قفسه روی کارت محصول) */
+    private suspend fun buildLocationNames(): Map<String, String> {
+        val map = mutableMapOf<String, String>()
+        catalogDao.shelvesOnce().forEach { shelf ->
+            val label = shelf.name.ifBlank { shelf.code }
+            if (label.isBlank()) return@forEach
+            if (shelf.id.isNotBlank()) map[shelf.id] = label
+            if (shelf.code.isNotBlank()) map[shelf.code] = label
+        }
+        return map
     }
 
     suspend fun pull(maxPages: Int = 20) {

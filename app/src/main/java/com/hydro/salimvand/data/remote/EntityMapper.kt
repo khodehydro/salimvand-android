@@ -7,27 +7,36 @@ import com.hydro.salimvand.data.local.ShelfEntity
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlin.math.abs
 
 /**
  * نگاشتِ پاسخ سرور به موجودیت‌های محلی.
  *
- * نکته: سرور منبع حقیقت است؛ اینجا فقط داده را به شکل قابل‌نمایش تبدیل می‌کنیم
- * و هیچ محاسبهٔ مالی یا موجودی‌ای انجام نمی‌دهیم (بخش ۲۳ نقشهٔ راه).
+ * بر اساس «کاتالوگ رسمی API»:
+ *  - ردیف‌های موجودی از GET /inventory/items می‌آیند و شامل اطلاعات محصول،
+ *    دسته، برند، بارکد، تعداد، قیمت خرید، قیمت فروش، مکان و قفسه هستند.
+ *  - تمام مبالغ رشته‌ای و با واحد «ریال» هستند.
+ *
+ * سرور منبع حقیقت است؛ اینجا فقط داده به شکل قابل‌نمایش تبدیل می‌شود و هیچ
+ * محاسبهٔ مالی یا موجودی‌ای انجام نمی‌گیرد (بخش ۲۳ نقشهٔ راه).
  */
 object EntityMapper {
 
+    /** واحدِ مبلغ در سمت سرور ریال است و برنامه با تومان کار می‌کند */
+    private const val RIALS_PER_TOMAN = 10L
+
     // ---------- نام‌های محتمل برای هر فیلد ----------
     private val SELL_PRICE_KEYS = arrayOf(
-        "sellPrice", "salePrice", "sellingPrice", "retailPrice",
-        "unitPrice", "price", "consumerPrice", "finalPrice", "publicPrice"
+        "salePrice", "sellPrice", "sellingPrice", "retailPrice", "unitPrice",
+        "price", "consumerPrice", "finalPrice", "publicPrice", "sale_price"
     )
     private val BUY_PRICE_KEYS = arrayOf(
-        "buyPrice", "purchasePrice", "costPrice", "cost",
-        "wholesalePrice", "supplierPrice", "primeCost", "lastPurchasePrice"
+        "purchasePrice", "buyPrice", "costPrice", "cost", "wholesalePrice",
+        "supplierPrice", "primeCost", "lastPurchasePrice", "purchase_price"
     )
     private val STOCK_KEYS = arrayOf(
-        "stock", "quantity", "qty", "onHand", "available",
+        "quantity", "qty", "stock", "onHand", "available",
         "availableQuantity", "balance", "count", "remaining"
     )
     private val MIN_STOCK_KEYS = arrayOf(
@@ -36,7 +45,12 @@ object EntityMapper {
     )
     private val SHELF_KEYS = arrayOf(
         "shelf", "shelfName", "shelfCode", "shelfTitle",
-        "location", "locationName", "locationCode", "shelfId", "locationId", "warehouse"
+        "location", "locationName", "locationCode", "rack", "warehouse",
+        "shelfId", "locationId"
+    )
+    /** کلیدهایی که ممکن است اطلاعات محصول داخل آن‌ها تو در تو باشد */
+    private val PRODUCT_OBJECT_KEYS = arrayOf(
+        "product", "item", "inventoryItem", "productInfo", "productData"
     )
 
     fun product(
@@ -47,54 +61,84 @@ object EntityMapper {
         now: Long
     ): ProductEntity {
         val obj = raw as? JsonObject
-        val id = JsonPick.text(raw, "id", "_id", "productId").orEmpty()
+        val scopes = scopes(raw)
 
-        // موجودی: اول از جدول موجودی سرور، بعد از شیء تو در تو، بعد از خود محصول
-        val nested = if (obj != null) JsonPick.child(obj, "inventory", "stockInfo", "inventoryItem") else null
-        val stockFromNested = when (nested) {
-            is JsonArray -> nested.sumOf { JsonPick.count(it, *STOCK_KEYS) ?: 0 }
-            else -> JsonPick.count(nested, *STOCK_KEYS)
+        // شناسهٔ محصول (ردیف موجودی: productId؛ محصول ساده: id)
+        val id = pickText(scopes, "productId", "product_id")
+            ?: JsonPick.text(raw, "id", "_id").orEmpty()
+
+        // در ردیف موجودی، شناسهٔ خودِ ردیف همان itemId است (برای inventory.* لازم است)
+        val isInventoryRow = JsonPick.text(raw, "productId", "product_id") != null ||
+            JsonPick.count(raw, *STOCK_KEYS) != null
+        val itemId = itemByProduct[id]
+            ?: JsonPick.text(raw, "itemId", "inventoryItemId", "inventory_item_id").orEmpty()
+                .ifBlank { if (isInventoryRow) JsonPick.text(raw, "id", "_id").orEmpty() else "" }
+
+        // موجودی
+        val nestedInventory = obj?.let { JsonPick.child(it, "inventory", "inventoryItems", "stockInfo") }
+        val stockFromArray = if (nestedInventory is JsonArray) {
+            nestedInventory.sumOf { JsonPick.count(it, *STOCK_KEYS) ?: 0 }
+        } else {
+            null
         }
         val stock = stockByProduct[id]
-            ?: stockFromNested
             ?: JsonPick.count(raw, *STOCK_KEYS)
+            ?: stockFromArray
+            ?: pickCount(scopes, *STOCK_KEYS)
             ?: 0
 
-        val sellPrice = firstAmount(raw, *SELL_PRICE_KEYS)
-        val buyPrice = firstAmount(raw, *BUY_PRICE_KEYS)
-        val minStock = JsonPick.count(raw, *MIN_STOCK_KEYS) ?: 0
+        // قیمت‌ها: رشته‌ای و به ریال
+        val sellPrice = rialToToman(pickAmount(scopes, *SELL_PRICE_KEYS))
+        val buyPrice = rialToToman(pickAmount(scopes, *BUY_PRICE_KEYS))
+        val minStock = pickCount(scopes, *MIN_STOCK_KEYS) ?: 0
 
-        val shelfRaw = JsonPick.text(raw, *SHELF_KEYS)
-        val shelf = locationNames[shelfRaw] ?: shelfRaw.orEmpty()
+        // قفسه: یا نام/کد مستقیم، یا شناسه‌ای که به نام ترجمه می‌شود
+        val shelfValue = pickText(scopes, *SHELF_KEYS)
+        val shelf = locationNames[shelfValue] ?: shelfValue.orEmpty()
 
-        val itemId = itemByProduct[id]
-            ?: JsonPick.text(nested, "id", "_id", "itemId")
-            ?: JsonPick.text(raw, "itemId", "inventoryItemId", "inventoryId").orEmpty()
-
-        val name = JsonPick.text(raw, "name", "title", "productName", "label").orEmpty()
+        val categoryNode = pickChild(scopes, "category", "categoryInfo")
+        val locationNode = pickChild(scopes, "location", "shelf", "locationInfo")
 
         return ProductEntity(
             id = id,
-            name = name,
-            code = JsonPick.text(raw, "code", "sku", "productCode", "serial").orEmpty(),
-            partNumber = JsonPick.text(raw, "partNumber", "part_number", "partNo", "oem", "code").orEmpty(),
-            barcode = JsonPick.text(raw, "barcode", "barCode", "ean", "qrCode").orEmpty(),
-            categoryId = JsonPick.text(raw, "categoryId", "category_id", "category").orEmpty(),
-            brand = JsonPick.text(raw, "brand", "brandName", "brandTitle", "manufacturer", "make").orEmpty(),
+            name = pickText(scopes, "name", "title", "productName", "label").orEmpty(),
+            code = pickText(scopes, "code", "sku", "productCode", "serial").orEmpty(),
+            partNumber = pickText(scopes, "partNumber", "part_number", "partNo", "oem").orEmpty(),
+            barcode = pickText(scopes, "barcode", "barCode", "ean", "qrCode").orEmpty(),
+            categoryId = JsonPick.text(raw, "categoryId", "category_id").orEmpty()
+                .ifBlank { idOf(categoryNode) },
+            brand = pickText(scopes, "brand", "brandName", "brandTitle", "manufacturer", "make").orEmpty(),
             shelf = shelf,
             buyPrice = buyPrice,
             sellPrice = sellPrice,
             stock = stock,
             minStock = minStock,
-            unit = JsonPick.text(raw, "unit", "unitName", "uom").orEmpty().ifBlank { "عدد" },
-            status = JsonPick.text(raw, "status", "state") ?: "active",
+            unit = pickText(scopes, "unit", "unitName", "uom").orEmpty().ifBlank { "عدد" },
+            status = pickText(scopes, "status", "state") ?: "active",
             itemId = itemId,
-            locationId = JsonPick.text(raw, "locationId", "location_id").orEmpty(),
-            imageUrl = JsonPick.text(raw, "imageUrl", "image", "thumbnail", "photo", "picture").orEmpty(),
+            locationId = JsonPick.text(raw, "locationId", "location_id").orEmpty()
+                .ifBlank { idOf(locationNode) },
+            imageUrl = pickText(scopes, "imageUrl", "image", "thumbnail", "photo", "picture").orEmpty(),
             updatedAt = now,
             deletedAt = deletedAt(raw, now),
             isLocalDraft = false
         )
+    }
+
+    // ------------------------------------------------------------------ دسته و مکان
+
+    /** نمایهٔ مکان‌ها: شناسه یا کد -> نامِ خوانا */
+    fun locationIndex(locations: List<JsonElement>): Map<String, String> {
+        val map = mutableMapOf<String, String>()
+        locations.forEach { row ->
+            val id = JsonPick.text(row, "id", "_id")
+            val name = JsonPick.text(row, "name", "title", "label")
+                ?: JsonPick.text(row, "code")
+            if (!id.isNullOrBlank() && !name.isNullOrBlank()) map[id] = name
+            val code = JsonPick.text(row, "code")
+            if (!code.isNullOrBlank() && !name.isNullOrBlank()) map[code] = name
+        }
+        return map
     }
 
     /** نمایهٔ موجودی سرور: شناسهٔ محصول -> (مقدار موجودی، شناسهٔ آیتم موجودی) */
@@ -109,20 +153,6 @@ object EntityMapper {
             if (!itemId.isNullOrBlank()) items[productId] = itemId
         }
         return stock to items
-    }
-
-    /** نمایهٔ مکان‌ها: شناسه یا کد -> نامِ خوانا */
-    fun locationIndex(locations: List<JsonElement>): Map<String, String> {
-        val map = mutableMapOf<String, String>()
-        locations.forEach { row ->
-            val id = JsonPick.text(row, "id", "_id")
-            val name = JsonPick.text(row, "name", "title", "label")
-                ?: JsonPick.text(row, "code")
-            if (!id.isNullOrBlank() && !name.isNullOrBlank()) map[id] = name
-            val code = JsonPick.text(row, "code")
-            if (!code.isNullOrBlank() && !name.isNullOrBlank()) map[code] = name
-        }
-        return map
     }
 
     fun category(raw: JsonElement, now: Long): CategoryEntity = CategoryEntity(
@@ -149,7 +179,7 @@ object EntityMapper {
         id = JsonPick.text(raw, "id", "_id").orEmpty(),
         name = JsonPick.text(raw, "name", "title", "fullName", "displayName", "label").orEmpty(),
         phone = JsonPick.text(raw, "phone", "mobile", "phoneNumber", "tel").orEmpty(),
-        balance = JsonPick.number(raw, "balance", "credit", "accountBalance", "remaining") ?: 0L,
+        balance = rialToToman(JsonPick.number(raw, "balance", "credit", "accountBalance", "remaining")),
         updatedAt = now,
         deletedAt = deletedAt(raw, now)
     )
@@ -161,22 +191,60 @@ object EntityMapper {
         return JsonPick.text(raw, "isDeleted", "deleted")?.toBooleanStrictOrNull() == true
     }
 
-    private fun deletedAt(raw: JsonElement, now: Long): Long? = if (isDeleted(raw)) now else null
+    // ------------------------------------------------------------------ ابزارها
 
-    /** اولین مقدار عددی معتبر از میان کلیدهای داده‌شده (با جستجوی هوشمندِ شبیه‌کلید) */
-    private fun firstAmount(raw: JsonElement, vararg names: String): Long {
-        names.forEach { name ->
-            val value = JsonPick.number(raw, name)
-            if (value != null) return abs(value)
+    /** تبدیل ریال به تومان (مبالغ سرور به ریال هستند) */
+    fun rialToToman(rials: Long?): Long = (rials ?: 0L) / RIALS_PER_TOMAN
+
+    /** تبدیل تومان به ریال برای ارسال به سرور */
+    fun tomanToRial(tomans: Long): Long = tomans * RIALS_PER_TOMAN
+
+    /** ردیف + اشیاء تو در توی محصول */
+    private fun scopes(raw: JsonElement): List<JsonElement> {
+        val obj = raw as? JsonObject ?: return listOf(raw)
+        val result = mutableListOf<JsonElement>(raw)
+        PRODUCT_OBJECT_KEYS.forEach { key ->
+            val nested = JsonPick.child(obj, key)
+            if (nested is JsonObject) result.add(nested)
         }
-        val obj = raw as? JsonObject ?: return 0L
-        obj.keys.forEach { key ->
-            val lower = key.lowercase()
-            if (names.any { lower.contains(it.lowercase()) }) {
-                val value = JsonPick.number(obj, key)
+        return result
+    }
+
+    private fun pickText(scopes: List<JsonElement>, vararg names: String): String? =
+        scopes.firstNotNullOfOrNull { JsonPick.text(it, *names) }
+
+    private fun pickCount(scopes: List<JsonElement>, vararg names: String): Int? =
+        scopes.firstNotNullOfOrNull { JsonPick.count(it, *names) }
+
+    private fun pickChild(scopes: List<JsonElement>, vararg names: String): JsonElement? =
+        scopes.firstNotNullOfOrNull { (it as? JsonObject)?.let { obj -> JsonPick.child(obj, *names) } }
+
+    /** اولین مقدار عددی معتبر از میان کلیدها (با جستجوی هوشمندِ شبیه‌کلید) */
+    private fun pickAmount(scopes: List<JsonElement>, vararg names: String): Long? {
+        scopes.forEach { scope ->
+            names.forEach { name ->
+                val value = JsonPick.number(scope, name)
                 if (value != null) return abs(value)
             }
         }
-        return 0L
+        scopes.forEach { scope ->
+            val obj = scope as? JsonObject ?: return@forEach
+            obj.keys.forEach { key ->
+                val lower = key.lowercase()
+                if (names.any { lower.contains(it.lowercase()) }) {
+                    val value = JsonPick.number(obj, key)
+                    if (value != null) return abs(value)
+                }
+            }
+        }
+        return null
     }
+
+    private fun idOf(node: JsonElement?): String = when (node) {
+        is JsonObject -> JsonPick.text(node, "id", "_id").orEmpty()
+        is JsonPrimitive -> node.content
+        else -> ""
+    }
+
+    private fun deletedAt(raw: JsonElement, now: Long): Long? = if (isDeleted(raw)) now else null
 }

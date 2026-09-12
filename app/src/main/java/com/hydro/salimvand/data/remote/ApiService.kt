@@ -8,6 +8,7 @@ import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.serializer
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -84,15 +85,14 @@ class ApiService(private val store: SecureStore) {
         return json.decodeFromJsonElement(json.serializersModule.serializer<T>(), dataNode(element))
     }
 
-    private suspend inline fun <reified T> get(path: String, query: Map<String, String> = emptyMap()): T {
-        val url = if (query.isEmpty()) {
-            ApiConfig.url(path)
-        } else {
-            val qs = query.entries.joinToString("&") { "${it.key}=${URLEncoder.encode(it.value, "UTF-8")}" }
-            ApiConfig.url(path) + "?" + qs
-        }
-        return call(url, "GET", null).use { parse<T>(it) }
+    private fun buildUrl(path: String, query: Map<String, String> = emptyMap()): String {
+        if (query.isEmpty()) return ApiConfig.url(path)
+        val qs = query.entries.joinToString("&") { "${it.key}=${URLEncoder.encode(it.value, "UTF-8")}" }
+        return ApiConfig.url(path) + "?" + qs
     }
+
+    private suspend inline fun <reified T> get(path: String, query: Map<String, String> = emptyMap()): T =
+        call(buildUrl(path, query), "GET", null).use { parse<T>(it) }
 
     private suspend inline fun <reified T, reified B : Any> post(path: String, body: B): T {
         val payload = json.encodeToString<B>(body)
@@ -172,6 +172,23 @@ class ApiService(private val store: SecureStore) {
     }
 
     suspend fun bootstrap(): BootstrapData = get(ApiConfig.SYNC_BOOTSTRAP)
+
+    /**
+     * ردیف‌های موجودی (تب محصولات).
+     * هر ردیف شامل اطلاعات محصول، دسته، برند، بارکد، تعداد، قیمت خرید، قیمت فروش،
+     * مکان و قفسه است (داکیومنت رسمی API). مبالغ رشته‌ای و به ریال هستند.
+     */
+    suspend fun inventoryItems(query: Map<String, String> = emptyMap()): List<JsonElement> =
+        call(buildUrl(ApiConfig.INVENTORY_ITEMS, query), "GET", null).use { response ->
+            val raw = response.body?.string().orEmpty()
+            if (!response.isSuccessful) throw ApiException(response.code, raw)
+            val element = if (raw.isBlank()) JsonObject(emptyMap()) else json.parseToJsonElement(raw)
+            JsonPick.rows(dataNode(element))
+        }
+
+    /** آمار کل انبار: تعداد اقلام، مجموع موجودی، ارزش خرید و فروش، کم‌موجود و ناموجود */
+    suspend fun inventorySummary(): JsonObject =
+        get<JsonObject>(ApiConfig.INVENTORY_SUMMARY)
 
     suspend fun pull(cursor: String, limit: Int = 200): PullData =
         get(ApiConfig.SYNC_PULL, mapOf("cursor" to cursor, "limit" to limit.toString()))

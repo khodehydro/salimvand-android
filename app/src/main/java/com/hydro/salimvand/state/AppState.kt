@@ -655,9 +655,11 @@ class AppState(private val scope: CoroutineScope) {
             try {
                 repository.registerDeviceIfNeeded()
                 repository.bootstrapIfNeeded()
+                repository.syncInventory()
                 repository.pull()
                 repository.pushPending()
                 repository.pull()
+                repository.syncInventory()
                 repository.refreshConflicts()
                 if (!silent) showToast("موجودی و قیمت‌ها از سرور به‌روزرسانی شد.")
             } catch (e: Exception) {

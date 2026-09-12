@@ -54,6 +54,30 @@ object JsonPick {
 
     fun count(source: JsonElement?, vararg names: String): Int? = number(source, *names)?.toInt()
 
+    /**
+     * استخراج فهرست ردیف‌ها از پاسخ سرور:
+     * اگر خودش آرایه باشد همان، وگرنه آرایه‌ای را پیدا می‌کند که داخل شیء است
+     * (items / data / rows / results / inventory / …).
+     */
+    fun rows(node: JsonElement?): List<JsonElement> {
+        when (node) {
+            is JsonArray -> return node.toList()
+            is JsonObject -> {
+                listOf("items", "data", "rows", "results", "inventoryItems", "inventory", "content")
+                    .forEach { key ->
+                        val value = node[key]
+                        if (value is JsonArray) return value.toList()
+                        if (value is JsonObject) {
+                            val nested = rows(value)
+                            if (nested.isNotEmpty()) return nested
+                        }
+                    }
+                return listOf(node)
+            }
+            else -> return emptyList()
+        }
+    }
+
     /** تبدیل متن به عدد: ارقام فارسی/عربی، جداکنندهٔ هزارگان و اعشار را هم می‌پذیرد */
     fun toLong(raw: String?): Long? {
         var text = raw ?: return null

@@ -20,7 +20,7 @@ object ApiConfig {
     // ---- مسیرها ----
     const val AUTH_LOGIN = "/auth/login"
     const val AUTH_REFRESH = "/auth/refresh"
-    /** مسیرهای رایج برای تمدید نشست؛ تا زمان قطعی شدن قرارداد، همه امتحان می‌شوند */
+    /** طبق داکیومنت رسمی مسیر تمدید نشست همین است؛ بقیه فقط برای احتیاط امتحان می‌شوند */
     val AUTH_REFRESH_PATHS = listOf("/auth/refresh", "/auth/refresh-token", "/auth/token/refresh")
 
     const val SYNC_DEVICES = "/sync/devices"
@@ -29,6 +29,14 @@ object ApiConfig {
     const val SYNC_OPERATIONS = "/sync/operations"
     const val SYNC_OPERATIONS_STATUS = "/sync/operations/status"
     const val SYNC_CONFLICTS = "/sync/conflicts"
+    const val SYNC_OPERATIONS_LIST = "/sync/operations"
+    const val SYNC_OPERATIONS_RECOVER = "/sync/operations/recover"
+
+    // ---- کاتالوگ و موجودی (داکیومنت رسمی API) ----
+    const val INVENTORY_ITEMS = "/inventory/items"
+    const val INVENTORY_SUMMARY = "/inventory/summary"
+    const val INVENTORY_LOW_STOCK = "/inventory/low-stock"
+    const val PRODUCTS = "/products"
 
     fun conflictResolve(conflictId: String): String = "/sync/conflicts/$conflictId/resolve"
 
