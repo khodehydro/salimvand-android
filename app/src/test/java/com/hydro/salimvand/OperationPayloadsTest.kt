@@ -113,7 +113,7 @@ class OperationPayloadsTest {
     @Test
     fun `اعتبارسنجی چک‌های پرداخت اعتباری`() {
         val valid = listOf(
-            com.hydro.salimvand.data.remote.PayCheck(amountRial = 1_000_000L, dueDate = "2026-10-01")
+            com.hydro.salimvand.data.remote.PayCheck(amountRial = 1_000_000L, dueDate = "2030-10-01")
         )
         assertNull(OperationPayloads.validateChecks(valid, 1_000_000L))
         assertEquals(false, OperationPayloads.validateChecks(emptyList(), 1_000_000L) == null)
@@ -122,6 +122,14 @@ class OperationPayloadsTest {
             com.hydro.salimvand.data.remote.PayCheck(amountRial = 1_000_000L, dueDate = "01/10/2026")
         )
         assertEquals(false, OperationPayloads.validateChecks(badDate, 1_000_000L) == null)
+        // تاریخ گذشته (قبل از امروز ایران) با پیام دقیق قرارداد رد می‌شود
+        val past = listOf(
+            com.hydro.salimvand.data.remote.PayCheck(amountRial = 1_000_000L, dueDate = "2020-01-01")
+        )
+        assertEquals(
+            "تاریخ سررسید چک نمی‌تواند گذشته باشد.",
+            OperationPayloads.validateChecks(past, 1_000_000L)
+        )
     }
 
     @Test

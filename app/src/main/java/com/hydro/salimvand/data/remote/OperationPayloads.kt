@@ -145,6 +145,7 @@ object OperationPayloads {
     /**
      * اعتبارسنجی چک‌های پرداخت اعتباری — null یعنی معتبر، وگرنه متن خطای فارسی.
      * قرارداد: حداقل یک چک، مبلغ هر چک مثبت، dueDate همه الزامی (YYYY-MM-DD)،
+     * تاریخ سررسید نباید گذشته باشد (امروز یا آینده به تاریخ ایران)،
      * و جمع مبالغ دقیقاً برابر مبلغ پرداخت.
      */
     fun validateChecks(checks: List<PayCheck>, totalRial: Long): String? {
@@ -152,6 +153,7 @@ object OperationPayloads {
         checks.forEachIndexed { index, check ->
             if (check.amountRial <= 0L) return "مبلغ چک ${index + 1} باید بزرگ‌تر از صفر باشد."
             if (!isValidDueDate(check.dueDate)) return "تاریخ سررسید چک ${index + 1} معتبر نیست (YYYY-MM-DD)."
+            if (isPastDueDate(check.dueDate)) return "تاریخ سررسید چک نمی‌تواند گذشته باشد."
         }
         if (checks.sumOf { it.amountRial } != totalRial) {
             return "جمع مبالغ چک‌ها باید دقیقاً برابر مبلغ پرداخت باشد."
@@ -164,6 +166,23 @@ object OperationPayloads {
         val text = value.trim()
         if (text.length != 10 || text[4] != '-' || text[7] != '-') return false
         return text.filterIndexed { i, _ -> i != 4 && i != 7 }.all { it.isDigit() }
+    }
+
+    /** تاریخ امروز ایران (Asia/Tehran) به قالب YYYY-MM-DD — برای مقایسهٔ سررسید چک */
+    fun todayTehran(): String {
+        val zone = java.util.TimeZone.getTimeZone("Asia/Tehran")
+        val calendar = java.util.Calendar.getInstance(zone)
+        return "%04d-%02d-%02d".format(
+            calendar.get(java.util.Calendar.YEAR),
+            calendar.get(java.util.Calendar.MONTH) + 1,
+            calendar.get(java.util.Calendar.DAY_OF_MONTH)
+        )
+    }
+
+    /** آیا تاریخ سررسید قبل از امروز ایران است؟ (فرمت نامعتبر false می‌دهد) */
+    fun isPastDueDate(value: String): Boolean {
+        if (!isValidDueDate(value)) return false
+        return value.trim() < todayTehran()
     }
 }
 
