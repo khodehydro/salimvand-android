@@ -94,10 +94,10 @@ interface CatalogDao {
 
     // ---- قفسه‌ها / مکان‌ها ----
 
-    @Query("SELECT * FROM shelves WHERE deletedAt IS NULL ORDER BY name ASC")
     @Query("SELECT * FROM shelves WHERE deletedAt IS NULL")
     suspend fun shelvesOnce(): List<ShelfEntity>
 
+    @Query("SELECT * FROM shelves WHERE deletedAt IS NULL ORDER BY name ASC")
     fun observeShelves(): Flow<List<ShelfEntity>>
 
     @Upsert
