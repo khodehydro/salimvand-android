@@ -216,6 +216,15 @@ private fun OperationRow(state: AppState, operation: OperationLog) {
             Spacer(modifier = Modifier.width(8.dp))
             SyncBadge(status = operation.status)
         }
+        // پیام دقیق سرور برای عملیات ناموفق (قرارداد: عیناً به کاربر نشان داده شود)
+        if (operation.status == SyncStatus.FAILED && operation.lastError.isNotBlank()) {
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = operation.lastError,
+                style = MaterialTheme.typography.labelMedium,
+                color = colors.danger
+            )
+        }
         // عملیات ناموفق را می‌توان دوباره به صف برگرداند یا حذف کرد
         if (operation.status == SyncStatus.FAILED) {
             Spacer(modifier = Modifier.height(8.dp))

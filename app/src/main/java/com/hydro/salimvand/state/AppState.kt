@@ -1396,11 +1396,13 @@ class AppState(private val scope: CoroutineScope) {
                             type = entity.type,
                             title = entity.title.ifBlank { SyncRepository.titleForType(entity.type) },
                             status = statusFrom(entity.status),
-                            createdAt = entity.createdAt
+                            createdAt = entity.createdAt,
+                            lastError = entity.lastError.orEmpty()
                         )
                     }
                 )
                 applyOperationStatuses(list)
+                notifyNewFailures(list)
             }
         }
         scope.launch {
@@ -1429,6 +1431,42 @@ class AppState(private val scope: CoroutineScope) {
      * وضعیت عملیات‌های جاری را روی کارت محصول منعکس می‌کند.
      * مقدار قطعی موجودی فقط از سرور می‌آید؛ این فقط نمایش وضعیت است.
      */
+    /** خرابی‌هایی که پیامشان قبلاً به کاربر اعلام شده — هر خطا فقط یک‌بار تست می‌شود */
+    private val announcedFailures = mutableSetOf<String>()
+    private var queueFirstEmission = true
+
+    /**
+     * قرارداد پرداخت (بک‌اند 0ab735f): خطای 400 اصلاح‌پذیر (مثل تاریخ چک) retry
+     * خودکار نمی‌شود؛ پیام دقیق سرور تست می‌شود و اگر شیت دیگری باز نباشد، فرم
+     * پرداخت همان فاکتور دوباره باز می‌شود تا کاربر اصلاح کند و با operationId
+     * جدید ارسال کند (ارسال مجدد فرم همیشه عملیات جدید می‌سازد و retry دستی هم
+     * هیچ‌وقت payload را عوض نمی‌کند).
+     */
+    private fun notifyNewFailures(list: List<com.hydro.salimvand.data.local.SyncQueueEntity>) {
+        val failed = list.filter { it.status == ApiConfig.STATUS_FAILED }
+        if (queueFirstEmission) {
+            // اولین انتشار (شروع اپ): خرابی‌های قدیمی دوباره اعلام نمی‌شوند
+            announcedFailures.addAll(failed.map { it.operationId })
+            queueFirstEmission = false
+            return
+        }
+        val fresh = failed.filter { it.operationId !in announcedFailures }
+        announcedFailures.retainAll(failed.map { it.operationId }.toSet())
+        if (fresh.isEmpty()) return
+        fresh.forEach { announcedFailures.add(it.operationId) }
+        fresh.take(2).forEach { op ->
+            val message = op.lastError?.ifBlank { null } ?: "عملیات ناموفق بود."
+            showToast("${op.title.ifBlank { "عملیات" }} ناموفق بود: $message")
+            // بازگشایی فرم پرداخت فاکتورِ مرتبط (فقط اگر شیت دیگری باز نباشد و خطا تازه باشد)
+            if (op.type == ApiConfig.OP_INVOICE_PAY && op.relatedId.isNotBlank() &&
+                activeSheet == null &&
+                System.currentTimeMillis() - op.updatedAt < 120_000L
+            ) {
+                openInvoiceDetail(op.relatedId)
+            }
+        }
+    }
+
     private fun applyOperationStatuses(list: List<com.hydro.salimvand.data.local.SyncQueueEntity>) {
         val active = list.filter {
             it.relatedId.isNotBlank() && it.status != ApiConfig.STATUS_APPLIED

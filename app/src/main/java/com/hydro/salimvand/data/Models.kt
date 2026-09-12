@@ -186,7 +186,9 @@ data class OperationLog(
     val type: String,
     val title: String,
     val status: SyncStatus,
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    /** پیام خوانای آخرین خطا (از سرور) — برای نمایش در صف */
+    val lastError: String = ""
 )
 
 /** تضاد همگام‌سازی — مطابق بخش ۱۵ نقشهٔ راه */
