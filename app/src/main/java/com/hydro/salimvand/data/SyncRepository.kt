@@ -35,6 +35,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import com.hydro.salimvand.util.normalizeDigits
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.jsonObject
 import java.util.UUID
@@ -965,19 +966,19 @@ class SyncRepository(
                 "categoryId" -> updated.copy(categoryId = value)
                 // ورودی ویرایش تومان است (حتی با ارقام فارسی)؛ موجودیت ریال نگه می‌دارد
                 "buyPrice" -> updated.copy(
-                    buyPrice = com.hydro.salimvand.util.normalizeDigits(value).filter(Char::isDigit).toLongOrNull()
+                    buyPrice = value.normalizeDigits().filter(Char::isDigit).toLongOrNull()
                         ?.let { EntityMapper.tomanToRial(it) } ?: updated.buyPrice
                 )
                 "sellPrice" -> updated.copy(
-                    sellPrice = com.hydro.salimvand.util.normalizeDigits(value).filter(Char::isDigit).toLongOrNull()
+                    sellPrice = value.normalizeDigits().filter(Char::isDigit).toLongOrNull()
                         ?.let { EntityMapper.tomanToRial(it) } ?: updated.sellPrice
                 )
                 "minStock" -> updated.copy(
-                    minStock = com.hydro.salimvand.util.normalizeDigits(value).filter(Char::isDigit).toIntOrNull()
+                    minStock = value.normalizeDigits().filter(Char::isDigit).toIntOrNull()
                         ?: updated.minStock
                 )
                 "stock", "initialStock" -> updated.copy(
-                    stock = com.hydro.salimvand.util.normalizeDigits(value).filter(Char::isDigit).toIntOrNull()
+                    stock = value.normalizeDigits().filter(Char::isDigit).toIntOrNull()
                         ?: updated.stock
                 )
                 "status" -> updated.copy(status = value)
@@ -994,7 +995,7 @@ class SyncRepository(
         val merged = buildJsonObject {
             oldPayload.forEach { (key, value) -> put(key, value) }
             fields.forEach { (key, value) ->
-                val digits = com.hydro.salimvand.util.normalizeDigits(value).filter(Char::isDigit)
+                val digits = value.normalizeDigits().filter(Char::isDigit)
                 when (key) {
                     "imageUrl" -> { /* فقط محلی */ }
                     "buyPrice", "purchasePrice", "sellPrice", "salePrice", "price" -> {

@@ -5,6 +5,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import com.hydro.salimvand.util.normalizeDigits
 
 /**
  * سازنده‌های Payload برای هر نوع عملیات (قرارداد بک‌اند 5d71ef4).
@@ -79,7 +80,7 @@ object OperationPayloads {
             put("productId", productId)
             fields.forEach { (key, value) ->
                 if (key in PRICE_KEYS) {
-                    val toman = com.hydro.salimvand.util.normalizeDigits(value).filter(Char::isDigit).toLongOrNull()
+                    val toman = value.normalizeDigits().filter(Char::isDigit).toLongOrNull()
                     if (toman != null) put(key, EntityMapper.tomanToRial(toman).toString())
                     else put(key, value)
                 } else {

@@ -36,6 +36,8 @@ import com.hydro.salimvand.util.dateTimeFa
 import com.hydro.salimvand.util.fa
 import com.hydro.salimvand.util.money
 import com.hydro.salimvand.util.moneyRial
+import com.hydro.salimvand.util.normalizeDigits
+import com.hydro.salimvand.util.rialToTomanText
 import com.hydro.salimvand.util.num
 
 /** جزئیات فاکتور صادرشده + پرداخت مانده */
@@ -47,7 +49,7 @@ fun InvoiceDetailContent(state: AppState, invoiceId: String) {
 
     // مانده به ریال است؛ ورودی کاربر تومان (تبدیل فقط در UI)
     var amount by remember(invoiceId, invoice?.remaining) {
-        mutableStateOf(com.hydro.salimvand.util.rialToTomanText(invoice?.remaining ?: 0L).toString())
+        mutableStateOf((invoice?.remaining ?: 0L).rialToTomanText().toString())
     }
     var method by remember(invoiceId) { mutableStateOf(PaymentMethod.CASH) }
     val paymentItems = remember {
@@ -201,7 +203,7 @@ fun InvoiceDetailContent(state: AppState, invoiceId: String) {
                 AppButton(
                     text = "ثبت پرداخت",
                     onClick = {
-                        val value = com.hydro.salimvand.util.normalizeDigits(amount)
+                        val value = amount.normalizeDigits()
                             .filter(Char::isDigit).toLongOrNull() ?: 0L
                         if (value <= 0L) {
                             state.showToast("مبلغ پرداخت معتبر نیست.")

@@ -266,8 +266,8 @@ fun EditProductContent(state: AppState, productId: String) {
     var partNumber by remember(productId) { mutableStateOf(product.partNumber) }
     var barcode by remember(productId) { mutableStateOf(product.barcode) }
     // قیمت‌های دامین ریال‌اند؛ فرم ویرایش تومان نشان می‌دهد
-    var buyPrice by remember(productId) { mutableStateOf(rialToTomanText(product.buyPrice).toString()) }
-    var sellPrice by remember(productId) { mutableStateOf(rialToTomanText(product.sellPrice).toString()) }
+    var buyPrice by remember(productId) { mutableStateOf(product.buyPrice.rialToTomanText().toString()) }
+    var sellPrice by remember(productId) { mutableStateOf(product.sellPrice.rialToTomanText().toString()) }
     var minStock by remember(productId) { mutableStateOf(product.minStock.toString()) }
     var description by remember(productId) { mutableStateOf(product.description) }
     var status by remember(productId) { mutableStateOf(product.status) }
@@ -394,9 +394,9 @@ fun EditProductContent(state: AppState, productId: String) {
                     if (partNumber.trim() != product.partNumber) fields["partNumber"] = partNumber.trim()
                     if (barcode.trim() != product.barcode) fields["barcode"] = barcode.trim()
                     val buy = buyPrice.filter(Char::isDigit)
-                    if (buy != rialToTomanText(product.buyPrice).toString()) fields["buyPrice"] = buy
+                    if (buy != product.buyPrice.rialToTomanText().toString()) fields["buyPrice"] = buy
                     val sell = sellPrice.filter(Char::isDigit)
-                    if (sell != rialToTomanText(product.sellPrice).toString()) fields["sellPrice"] = sell
+                    if (sell != product.sellPrice.rialToTomanText().toString()) fields["sellPrice"] = sell
                     val min = minStock.filter(Char::isDigit)
                     if (min != product.minStock.toString()) fields["minStock"] = min
                     val newStatus = if (status == ProductStatus.ACTIVE) "active" else "hidden"

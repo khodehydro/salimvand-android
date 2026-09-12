@@ -36,6 +36,7 @@ import com.hydro.salimvand.data.StockReason
 import com.hydro.salimvand.data.SyncStatus
 import com.hydro.salimvand.util.money
 import com.hydro.salimvand.util.moneyRial
+import com.hydro.salimvand.util.normalizeDigits
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -1474,7 +1475,7 @@ private fun String.farsi(): String {
 }
 
 /** نرمال‌سازی ارقام فارسی/عربی ورودی کاربر به انگلیسی برای پارس عددی */
-private fun String.normDigits(): String = com.hydro.salimvand.util.normalizeDigits(this)
+private fun String.normDigits(): String = this.normalizeDigits()
 
 private fun ProductEntity.toProduct(): Product = Product(
     id = id,
