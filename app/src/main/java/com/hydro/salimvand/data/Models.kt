@@ -45,7 +45,7 @@ data class Category(
 )
 
 /** قفسه/مکان انبار — id برای ارسال عملیات به سرور لازم است */
-data class Shelf(val code: String, val id: String = "")
+data class Shelf(val code: String, val id: String = "", val name: String = "")
 
 data class Product(
     val id: String,

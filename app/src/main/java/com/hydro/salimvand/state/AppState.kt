@@ -231,7 +231,7 @@ class AppState(private val scope: CoroutineScope) {
         }
 
         val detail = if (note.isBlank()) reason.label else "${reason.label} — $note"
-        val locationId = shelves.firstOrNull { it.code == newShelf }?.id?.takeIf { it.isNotBlank() } ?: newShelf
+        val locationId = shelves.firstOrNull { it.code == newShelf || it.name == newShelf }?.id?.takeIf { it.isNotBlank() } ?: newShelf
         val payload = when (mode) {
             StockMode.RECEIVE -> OperationPayloads.inventoryReceive(product.itemId, quantity, detail)
             StockMode.ADJUST -> OperationPayloads.inventoryAdjust(product.itemId, -quantity, detail)
@@ -506,7 +506,7 @@ class AppState(private val scope: CoroutineScope) {
             repository.observeShelves().collect { list ->
                 if (list.isNotEmpty()) {
                     shelves.clear()
-                    shelves.addAll(list.map { Shelf(code = it.code.ifBlank { it.name }, id = it.id) })
+                    shelves.addAll(list.map { Shelf(code = it.code.ifBlank { it.name }, name = it.name, id = it.id) })
                 }
             }
         }

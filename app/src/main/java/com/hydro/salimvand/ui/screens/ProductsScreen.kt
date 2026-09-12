@@ -112,11 +112,10 @@ fun ProductsScreen(state: AppState) {
                 StockFilter.OUT -> product.stock <= 0
             }
             // سرور ممکن است قفسه را با کد یا با نام بفرستد؛ هر دو پذیرفته می‌شود
-            val shelfNames = state.shelves.filter { it.code == shelfFilter }.map { it.name }
+            val shelfMatches = state.shelves.filter { it.code == shelfFilter || it.name == shelfFilter }
             val matchesShelf = shelfFilter == "all" ||
                 product.shelf == shelfFilter ||
-                (shelfNames.isNotEmpty() && product.shelf in shelfNames) ||
-                state.shelves.any { it.code == shelfFilter && it.name == product.shelf }
+                shelfMatches.any { it.name == product.shelf || it.code == product.shelf }
             matchesQuery && matchesCategory && matchesStock && matchesShelf
         }
     }
