@@ -11,6 +11,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -55,7 +56,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
@@ -124,8 +124,32 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
         }
     }
 
-    val filtered = remember(state.products, query, categoryId, stockFilter, shelfFilter, brandFilter, sort) {
+    // بخش فیلتر روی Main thread اجرا می‌شود. نسخهٔ قبلی در حلقهٔ تک‌تک محصول‌ها
+    // کل فهرست قفسه‌ها را filter می‌کرد؛ برای کاتالوگ بزرگ، لود و اسکرول را سنگین
+    // می‌کرد. lookup قفسه یک‌بار ساخته می‌شود و سپس membership آن O(1) است.
+    val shelvesSnapshot = state.shelves.toList()
+    val categoriesSnapshot = state.categories.toList()
+    val categoriesById = remember(categoriesSnapshot) { categoriesSnapshot.associateBy(Category::id) }
+    val filtered = remember(
+        state.products,
+        shelvesSnapshot,
+        query,
+        categoryId,
+        stockFilter,
+        shelfFilter,
+        brandFilter,
+        sort
+    ) {
         val q = query.normalizeDigits().trim()
+        val matchingShelfValues = if (shelfFilter == "all") {
+            emptySet()
+        } else {
+            shelvesSnapshot.asSequence()
+                .filter { it.code == shelfFilter || it.name == shelfFilter }
+                .flatMap { sequenceOf(it.code, it.name) }
+                .filter { it.isNotBlank() }
+                .toSet()
+        }
         val list = state.products.filter { product ->
             val matchesQuery = q.isEmpty() ||
                 product.name.contains(q, ignoreCase = true) ||
@@ -141,11 +165,8 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
                 StockFilter.LOW -> product.stock > 0 && product.stock <= product.minStock
                 StockFilter.OUT -> product.stock <= 0
             }
-            // سرور ممکن است قفسه را با کد یا با نام بفرستد؛ هر دو پذیرفته می‌شود
-            val shelfMatches = state.shelves.filter { it.code == shelfFilter || it.name == shelfFilter }
             val matchesShelf = shelfFilter == "all" ||
-                product.shelf == shelfFilter ||
-                shelfMatches.any { it.name == product.shelf || it.code == product.shelf }
+                product.shelf == shelfFilter || product.shelf in matchingShelfValues
             matchesQuery && matchesCategory && matchesBrand && matchesStock && matchesShelf
         }
         when (sort) {
@@ -236,7 +257,7 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
                         horizontalArrangement = Arrangement.spacedBy(7.dp),
                         contentPadding = PaddingValues(vertical = 4.dp)
                     ) {
-                        items(state.categories) { category ->
+                        items(categoriesSnapshot, key = { it.id }) { category ->
                             CategoryPill(
                                 category = category,
                                 selected = categoryId == category.id,
@@ -378,10 +399,14 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
                         )
                     }
                 } else {
-                    items(filtered, key = { it.id }) { product ->
+                    items(
+                        items = filtered,
+                        key = { it.id },
+                        contentType = { "product-row" }
+                    ) { product ->
                         ProductCard(
                             product = product,
-                            category = state.categoryById(product.categoryId),
+                            category = categoriesById[product.categoryId],
                             onOpen = {
                                 state.openSheet(AppSheetState.ProductDetail(product.id))
                             },
@@ -631,7 +656,15 @@ private fun ProductCard(
         (product.stock.toFloat() / (product.minStock * 3f)).coerceIn(0f, 1f)
     }
 
-    AppCard(modifier = Modifier.fillMaxWidth().bouncyClick(onClick = onOpen)) {
+    AppCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            // کارت‌های فهرست زیاد و دائماً در حال حرکت‌اند؛ انیمیشن scale برای هر
+            // کارت allocation و invalidation اضافه می‌ساخت. ripple استاندارد فقط
+            // هنگام لمس فعال است و در زمان اسکرول هزینه‌ای ندارد.
+            .clickable(onClick = onOpen),
+        elevation = 0.dp
+    ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             ProductThumb(product = product, category = category)
             Spacer(modifier = Modifier.width(10.dp))
@@ -727,13 +760,15 @@ private fun ProductCard(
                         icon = Icons.Outlined.Add,
                         onClick = onReceive,
                         contentDescription = "افزایش موجودی",
-                        size = 32.dp
+                        size = 32.dp,
+                        usePressAnimation = false
                     )
                     SquareIconButton(
                         icon = Icons.Outlined.Remove,
                         onClick = onAdjust,
                         contentDescription = "کاهش موجودی",
-                        size = 32.dp
+                        size = 32.dp,
+                        usePressAnimation = false
                     )
                 }
                 SquareIconButton(
@@ -742,7 +777,8 @@ private fun ProductCard(
                     contentDescription = "انتقال به قفسهٔ دیگر",
                     size = 32.dp,
                     tint = colors.text2,
-                    background = colors.surface3
+                    background = colors.surface3,
+                    usePressAnimation = false
                 )
             }
         }
@@ -752,7 +788,9 @@ private fun ProductCard(
 @Composable
 private fun ProductThumb(product: Product, category: Category?) {
     val colors = LocalAppColors.current
-    val accent = if (colors.isDark) colors.surface3 else colors.brand50
+    // بسیاری از محصولات تصویر ندارند. برای آن‌ها ساخت painter و request مربوط به
+    // Coil بی‌فایده بود؛ آیکون دسته هم placeholder سبک‌تر و خواناتری است.
+    val imageModel = product.imageUrl.ifBlank { product.pendingImagePath }
     Box(
         modifier = Modifier
             .size(56.dp)
@@ -761,31 +799,27 @@ private fun ProductThumb(product: Product, category: Category?) {
             .background(colors.surface2),
         contentAlignment = Alignment.Center
     ) {
-        Box(
-            modifier = Modifier
-                .matchParentSize()
-                .background(Brush.radialGradient(0f to accent, 0.65f to Color.Transparent))
-        )
-        Icon(
-            imageVector = categoryIcon(category?.icon ?: com.hydro.salimvand.data.CategoryIcon.ALL),
-            contentDescription = null,
-            tint = colors.brand500,
-            modifier = Modifier.size(24.dp)
-        )
-        // سه وضعیت تصویر (قرارداد 5d71ef4 §۷): loaded / placeholder / error
-        val imageModel = product.imageUrl.ifBlank { product.pendingImagePath }
-        AsyncImage(
-            model = imageModel.ifBlank { null },
-            contentDescription = product.name,
-            modifier = Modifier.matchParentSize(),
-            contentScale = ContentScale.Crop,
-            placeholder = androidx.compose.ui.res.painterResource(
-                com.hydro.salimvand.R.drawable.product_placeholder
-            ),
-            error = androidx.compose.ui.res.painterResource(
-                com.hydro.salimvand.R.drawable.product_placeholder
+        if (imageModel.isBlank()) {
+            Icon(
+                imageVector = categoryIcon(category?.icon ?: com.hydro.salimvand.data.CategoryIcon.ALL),
+                contentDescription = null,
+                tint = colors.brand500,
+                modifier = Modifier.size(24.dp)
             )
-        )
+        } else {
+            AsyncImage(
+                model = imageModel,
+                contentDescription = product.name,
+                modifier = Modifier.matchParentSize(),
+                contentScale = ContentScale.Crop,
+                placeholder = androidx.compose.ui.res.painterResource(
+                    com.hydro.salimvand.R.drawable.product_placeholder
+                ),
+                error = androidx.compose.ui.res.painterResource(
+                    com.hydro.salimvand.R.drawable.product_placeholder
+                )
+            )
+        }
     }
 }
 

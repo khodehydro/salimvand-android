@@ -3,6 +3,7 @@ package com.hydro.salimvand.ui.components
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -107,12 +108,18 @@ fun SquareIconButton(
     iconSize: Dp = 18.dp,
     tint: Color = LocalAppColors.current.softFg,
     background: Color = LocalAppColors.current.softBg,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    usePressAnimation: Boolean = true
 ) {
+    val clickModifier = if (usePressAnimation) {
+        Modifier.bouncyClick(enabled = enabled, scale = 0.9f, onClick = onClick)
+    } else {
+        Modifier.clickable(enabled = enabled, onClick = onClick)
+    }
     Surface(
         modifier = modifier
             .size(size)
-            .bouncyClick(enabled = enabled, scale = 0.9f, onClick = onClick),
+            .then(clickModifier),
         shape = RoundedCornerShape(Dimens.RadiusChip),
         color = if (enabled) background else background.copy(alpha = 0.5f),
         contentColor = tint
