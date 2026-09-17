@@ -39,7 +39,6 @@ import androidx.compose.material.icons.outlined.CameraAlt
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Remove
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material.icons.outlined.TrendingDown
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -421,11 +420,6 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
                                 state.openSheet(
                                     AppSheetState.Stock(product.id, StockMode.ADJUST)
                                 )
-                            },
-                            onTransfer = {
-                                state.openSheet(
-                                    AppSheetState.Stock(product.id, StockMode.TRANSFER)
-                                )
                             }
                         )
                     }
@@ -631,8 +625,7 @@ private fun ProductCard(
     category: Category?,
     onOpen: () -> Unit,
     onReceive: () -> Unit,
-    onAdjust: () -> Unit,
-    onTransfer: () -> Unit
+    onAdjust: () -> Unit
 ) {
     val colors = LocalAppColors.current
     val level = when {
@@ -748,15 +741,6 @@ private fun ProductCard(
                         usePressAnimation = false
                     )
                 }
-                SquareIconButton(
-                    icon = Icons.Outlined.SwapHoriz,
-                    onClick = onTransfer,
-                    contentDescription = "انتقال به قفسهٔ دیگر",
-                    size = 32.dp,
-                    tint = colors.text2,
-                    background = colors.surface3,
-                    usePressAnimation = false
-                )
             }
         }
     }

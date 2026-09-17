@@ -56,11 +56,20 @@ fun StockSheetContent(
     var adjustIncrease by remember(productId) { mutableStateOf(false) }
     var reason by remember(productId) { mutableStateOf(StockReason.SUPPLIER) }
     var note by remember(productId) { mutableStateOf("") }
-    var destination by remember(productId) {
-        mutableStateOf(
-            state.shelves.firstOrNull { it.code != product.shelf }?.code ?: product.shelf
-        )
+    // product.shelf ممکن است code، id یا نام قفسه باشد؛ chipها با code نمایش داده
+    // می‌شوند، پس ابتدا مقدار فعلی را به همان codeِ قابل انتخاب تبدیل می‌کنیم.
+    val currentShelfCode = state.shelves.firstOrNull { shelf ->
+        shelf.code == product.shelf || shelf.id == product.shelf || shelf.name == product.shelf
+    }?.code ?: product.shelf
+    // اگر قفسهٔ فعلی هنوز در فهرست sync‌شده نیست هم آن را نشان می‌دهیم تا انتخاب
+    // اولیه برای کاربر روشن باشد؛ ثبت انتقال همچنان به اعتبارسنجی سرور وابسته است.
+    val shelfCodes = buildList {
+        if (currentShelfCode.isNotBlank()) add(currentShelfCode)
+        addAll(state.shelves.map { it.code }.filter { it.isNotBlank() && it != currentShelfCode })
     }
+    // انتقال با انتخاب قفسهٔ فعلی شروع می‌شود، نه اولین مقصد دیگر. به این ترتیب
+    // کاربر وضعیت واقعی کالا را می‌بیند و باید آگاهانه مقصد جدید انتخاب کند.
+    var destination by remember(productId, currentShelfCode) { mutableStateOf(currentShelfCode) }
     // جلوگیری از ثبت تکراری با لمس سریع و دوباره (همان operationId حفظ می‌شود)
     var submitting by remember(productId) { mutableStateOf(false) }
 
@@ -110,7 +119,7 @@ fun StockSheetContent(
             )
             Spacer(modifier = Modifier.height(8.dp))
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                state.shelves.map { it.code }.chunked(4).forEach { row ->
+                shelfCodes.chunked(4).forEach { row ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -128,6 +137,12 @@ fun StockSheetContent(
                     }
                 }
             }
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "قفسهٔ فعلی انتخاب شده است؛ برای انتقال، مقصد دیگری انتخاب کنید.",
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.text3
+            )
         } else {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -281,6 +296,10 @@ fun StockSheetContent(
                 },
                 onClick = {
                     if (submitting) return@AppButton
+                    if (mode == StockMode.TRANSFER && destination == currentShelfCode) {
+                        state.showToast("برای انتقال، یک قفسهٔ مقصد متفاوت انتخاب کنید.")
+                        return@AppButton
+                    }
                     submitting = true
                     val ok = state.submitStockChange(
                         productId = productId,
@@ -297,7 +316,7 @@ fun StockSheetContent(
                         submitting = false
                     }
                 },
-                enabled = !submitting,
+                enabled = !submitting && (mode != StockMode.TRANSFER || destination != currentShelfCode),
                 modifier = Modifier.weight(1f)
             )
         }
