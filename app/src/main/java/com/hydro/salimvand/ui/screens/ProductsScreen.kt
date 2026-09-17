@@ -789,10 +789,20 @@ private fun ProductThumb(product: Product, category: Category?) {
 private fun InventorySummaryCard(summary: InventorySummary) {
     val colors = LocalAppColors.current
     val shape = RoundedCornerShape(Dimens.RadiusCard)
+    // brand50 در پوستهٔ تاریک سفید است؛ استفادهٔ بدون شرط از آن، کارت را شسته و
+    // متن/موج‌ها را کم‌کنتراست می‌کرد. برای دارک‌مود، گرادیان فقط از آبی‌های عمیق
+    // برند ساخته می‌شود تا هم با پس‌زمینه یکپارچه باشد و هم داده‌ها خوانا بمانند.
+    val cardGradient = if (colors.isDark) {
+        listOf(colors.brand950, colors.brand850, colors.brand900)
+    } else {
+        listOf(colors.surface, colors.brand50, colors.surface2)
+    }
+    val primaryValueColor = if (colors.isDark) colors.brand200 else colors.brand700
+    val secondaryValueColor = if (colors.isDark) colors.brand300 else colors.brand600
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = shape,
-        color = colors.surface,
+        color = if (colors.isDark) colors.brand950 else colors.surface,
         contentColor = colors.text,
         border = BorderStroke(
             1.dp,
@@ -804,11 +814,7 @@ private fun InventorySummaryCard(summary: InventorySummary) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(
-                    Brush.linearGradient(
-                        listOf(colors.surface, colors.brand50, colors.surface2)
-                    )
-                )
+                .background(Brush.linearGradient(cardGradient))
         ) {
             // این انیمیشن فقط زمانی compose می‌شود که کارت آمار در viewport باشد؛
             // بنابراین به لیست محصول‌ها یا اسکرول آن invalidation نمی‌دهد.
@@ -827,7 +833,7 @@ private fun InventorySummaryCard(summary: InventorySummary) {
                     Text(
                         text = "موجودی و ارزش کالاها",
                         style = MaterialTheme.typography.labelSmall,
-                        color = colors.text3
+                        color = if (colors.isDark) colors.brand200.copy(alpha = 0.82f) else colors.text3
                     )
                 }
                 Spacer(modifier = Modifier.height(10.dp))
@@ -838,25 +844,25 @@ private fun InventorySummaryCard(summary: InventorySummary) {
                     SummaryStat(
                         label = "اقلام",
                         value = summary.itemCount.num(),
-                        valueColor = colors.brand700,
+                        valueColor = primaryValueColor,
                         modifier = Modifier.weight(1f)
                     )
                     SummaryStat(
                         label = "موجودی کل",
                         value = summary.totalQuantity.num(),
-                        valueColor = colors.brand600,
+                        valueColor = secondaryValueColor,
                         modifier = Modifier.weight(1f)
                     )
                     SummaryStat(
                         label = "کمبود",
                         value = summary.lowStockCount.num(),
-                        valueColor = if (summary.lowStockCount > 0) colors.warn else colors.brand600,
+                        valueColor = if (summary.lowStockCount > 0) colors.warn else secondaryValueColor,
                         modifier = Modifier.weight(1f)
                     )
                     SummaryStat(
                         label = "ناموجود",
                         value = summary.outOfStockCount.num(),
-                        valueColor = if (summary.outOfStockCount > 0) colors.danger else colors.brand600,
+                        valueColor = if (summary.outOfStockCount > 0) colors.danger else secondaryValueColor,
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -868,13 +874,13 @@ private fun InventorySummaryCard(summary: InventorySummary) {
                     SummaryAmount(
                         label = "ارزش خرید",
                         value = "${summary.purchaseValue.moneyRial()} تومان",
-                        valueColor = colors.brand700,
+                        valueColor = primaryValueColor,
                         modifier = Modifier.weight(1f)
                     )
                     SummaryAmount(
                         label = "ارزش فروش",
                         value = "${summary.saleValue.moneyRial()} تومان",
-                        valueColor = colors.brand600,
+                        valueColor = secondaryValueColor,
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -892,16 +898,25 @@ private fun SummaryAmount(
     modifier: Modifier = Modifier
 ) {
     val colors = LocalAppColors.current
+    val amountShape = RoundedCornerShape(12.dp)
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(colors.surface.copy(alpha = if (colors.isDark) 0.58f else 0.74f))
+            .clip(amountShape)
+            .background(
+                if (colors.isDark) colors.brand950.copy(alpha = 0.72f)
+                else colors.surface.copy(alpha = 0.74f)
+            )
+            .border(
+                1.dp,
+                if (colors.isDark) colors.brand500.copy(alpha = 0.34f) else colors.brand100,
+                amountShape
+            )
             .padding(horizontal = 10.dp, vertical = 8.dp)
     ) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
-            color = colors.text3
+            color = if (colors.isDark) colors.text2 else colors.text3
         )
         Spacer(modifier = Modifier.height(2.dp))
         Text(
@@ -936,21 +951,21 @@ private fun SummaryWaveBackground(modifier: Modifier = Modifier) {
             amplitude = height * 0.075f,
             wavelength = width * 0.88f,
             phase = phase,
-            color = colors.brand200.copy(alpha = if (colors.isDark) 0.20f else 0.40f)
+            color = colors.brand300.copy(alpha = if (colors.isDark) 0.16f else 0.40f)
         )
         drawSummaryWave(
             baseline = height * 0.69f,
             amplitude = height * 0.065f,
             wavelength = width * 0.70f,
             phase = phase + 0.35f,
-            color = colors.brand400.copy(alpha = if (colors.isDark) 0.16f else 0.25f)
+            color = colors.brand500.copy(alpha = if (colors.isDark) 0.18f else 0.25f)
         )
         drawSummaryWave(
             baseline = height * 0.82f,
             amplitude = height * 0.05f,
             wavelength = width * 0.54f,
             phase = phase + 0.7f,
-            color = colors.brand600.copy(alpha = if (colors.isDark) 0.14f else 0.17f)
+            color = colors.brand700.copy(alpha = if (colors.isDark) 0.22f else 0.17f)
         )
     }
 }
@@ -999,6 +1014,10 @@ private fun SummaryStat(
     val colors = LocalAppColors.current
     Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         Text(text = value, style = MaterialTheme.typography.titleMedium, color = valueColor)
-        Text(text = label, style = MaterialTheme.typography.labelSmall, color = colors.text3)
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = if (colors.isDark) colors.text2 else colors.text3
+        )
     }
 }
