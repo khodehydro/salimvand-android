@@ -143,6 +143,28 @@ object EntityMapper {
         )
     }
 
+    /**
+     * رویدادهای `product` در Sync Pull فقط snapshot کاتالوگ‌اند؛ موجودی، قیمت،
+     * بارکد و محل در موجودیت جداگانهٔ `inventory_item` منتشر می‌شوند. بنابراین
+     * هنگام به‌روزرسانی تصویر یا نام محصول، بخش موجودیِ cache قبلی باید دست‌نخورده
+     * بماند. در غیر این صورت فیلدهای غایب payload با مقدار پیش‌فرض (از جمله صفر)
+     * جایگزین می‌شوند.
+     */
+    fun mergeCatalogSnapshot(remote: ProductEntity, cached: ProductEntity): ProductEntity = remote.copy(
+        barcode = cached.barcode,
+        brand = cached.brand,
+        shelf = cached.shelf,
+        warehouse = cached.warehouse,
+        buyPrice = cached.buyPrice,
+        sellPrice = cached.sellPrice,
+        stock = cached.stock,
+        minStock = cached.minStock,
+        unit = cached.unit,
+        itemId = cached.itemId,
+        locationId = cached.locationId,
+        pendingImagePath = cached.pendingImagePath
+    )
+
     // ------------------------------------------------------------------ دسته و مکان
 
     /** نمایهٔ مکان‌ها: شناسه یا کد -> نامِ خوانا */

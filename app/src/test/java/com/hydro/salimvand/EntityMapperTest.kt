@@ -1,5 +1,6 @@
 package com.hydro.salimvand
 
+import com.hydro.salimvand.data.local.ProductEntity
 import com.hydro.salimvand.data.remote.EntityMapper
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
@@ -70,6 +71,45 @@ class EntityMapperTest {
         assertEquals("A-01", entity.shelf)
         assertEquals("انبار مرکزی", entity.warehouse)
         assertEquals("الیگ", entity.brand)
+    }
+
+    @Test
+    fun `رویداد کاتالوگ تصویر جدید را می‌گیرد اما موجودی کش‌شده را پاک نمی‌کند`() {
+        val cached = ProductEntity(
+            id = "product-timing-samand",
+            name = "تسمه تایم سمند",
+            barcode = "6260000000123",
+            brand = "ایساکو",
+            shelf = "A-01",
+            warehouse = "انبار مرکزی",
+            buyPrice = 1_850_000L,
+            sellPrice = 2_450_000L,
+            stock = 9,
+            minStock = 2,
+            unit = "عدد",
+            itemId = "item-timing-samand",
+            locationId = "shelf-a1",
+            pendingImagePath = "/data/user/0/app/cache/waiting.webp"
+        )
+        val productChange = buildJsonObject {
+            put("id", "product-timing-samand")
+            put("name", "تسمه تایم سمند — به‌روزرسانی‌شده")
+            put("code", "TIM-100")
+            put("categoryId", "belts")
+            put("status", "active")
+            put("imageUrl", "https://salimvand.ir/uploads/products/timing/large.webp")
+        }
+        val remote = EntityMapper.product(productChange, emptyMap(), emptyMap(), emptyMap(), 1_000L)
+
+        val merged = EntityMapper.mergeCatalogSnapshot(remote, cached)
+
+        assertEquals("تسمه تایم سمند — به‌روزرسانی‌شده", merged.name)
+        assertEquals("https://salimvand.ir/uploads/products/timing/large.webp", merged.imageUrl)
+        assertEquals(9, merged.stock)
+        assertEquals("item-timing-samand", merged.itemId)
+        assertEquals(2_450_000L, merged.sellPrice)
+        assertEquals("6260000000123", merged.barcode)
+        assertEquals("/data/user/0/app/cache/waiting.webp", merged.pendingImagePath)
     }
 
     @Test

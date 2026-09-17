@@ -297,13 +297,7 @@ class SyncRepository(
                     deleted -> catalogDao.softDeleteProduct(change.entityId, now)
                     payload != null && EntityMapper.isDeleted(payload) ->
                         catalogDao.softDeleteProduct(change.entityId, now)
-                    payload != null -> catalogDao.upsertProducts(
-                        listOf(
-                            preservePendingImage(
-                                EntityMapper.product(payload, emptyMap(), emptyMap(), emptyMap(), now)
-                            )
-                        )
-                    )
+                    payload != null -> applyCatalogProductChange(payload, now)
                 }
                 "category" -> when {
                     deleted -> catalogDao.softDeleteCategory(change.entityId, now)
@@ -331,6 +325,19 @@ class SyncRepository(
                 }
             }
         }
+    }
+
+    /**
+     * `product` change از سرور، اطلاعات کاتالوگ مانند نام و تصویر را دارد، اما
+     * فیلدهای inventory را ندارد. upsert مستقیم آن stock، itemId و قیمت cache را
+     * با پیش‌فرض‌ها پاک می‌کرد؛ مثلاً افزودن تصویر باعث نمایش موجودی صفر می‌شد.
+     */
+    private suspend fun applyCatalogProductChange(payload: JsonObject, now: Long) {
+        val remote = EntityMapper.product(payload, emptyMap(), emptyMap(), emptyMap(), now)
+        if (remote.id.isBlank()) return
+        val current = catalogDao.product(remote.id)
+        val merged = if (current == null) remote else EntityMapper.mergeCatalogSnapshot(remote, current)
+        catalogDao.upsertProducts(listOf(merged))
     }
 
     private suspend fun applyProducts(
