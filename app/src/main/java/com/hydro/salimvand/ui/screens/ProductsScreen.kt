@@ -155,15 +155,11 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
         }
     }
 
-    val infiniteTransition = rememberInfiniteTransition(label = "refreshSpin")
-    val refreshAngle by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1000, easing = LinearEasing)
-        ),
-        label = "refreshAngle"
-    )
+    // پیش از این spinner حتی وقتی refresh خاموش بود نیز هر فریم composition کل
+    // صفحهٔ محصولات را invalid می‌کرد. انیمیشن فقط هنگام refresh واقعی ساخته می‌شود.
+    val refreshAngle = if (state.isRefreshing) RefreshSpinnerAngle() else 0f
+    // شش skeleton نباید شش infinite transition مستقل بسازند.
+    val skeletonAlpha = if (!state.dataLoaded) SkeletonPulseAlpha() else 0.5f
 
     Column(
         modifier = Modifier
@@ -224,7 +220,7 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             if (!state.dataLoaded) {
-                items(6) { ProductSkeleton() }
+                items(6) { ProductSkeleton(alpha = skeletonAlpha) }
             } else {
                 // آمار کل انبار از سرور
                 state.inventorySummary?.let { summary ->
@@ -412,13 +408,24 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
     }
 }
 
-/**
- * جایگاهِ بارگذاری (Skeleton) — تا وقتی دادهٔ واقعی از سرور نرسیده،
- * به‌جای کارت‌های نمایشی، قالبِ خالی با انیمیشنِ ملایم نشان داده می‌شود.
- */
+/** چرخش فقط در زمان refresh فعال است؛ نباید صفحهٔ لیست را دائماً recompose کند. */
 @Composable
-private fun ProductSkeleton() {
-    val colors = LocalAppColors.current
+private fun RefreshSpinnerAngle(): Float {
+    val transition = rememberInfiniteTransition(label = "refreshSpin")
+    val angle by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1000, easing = LinearEasing)
+        ),
+        label = "refreshAngle"
+    )
+    return angle
+}
+
+/** یک pulse مشترک برای تمام skeletonهای visible. */
+@Composable
+private fun SkeletonPulseAlpha(): Float {
     val transition = rememberInfiniteTransition(label = "skeleton")
     val alpha by transition.animateFloat(
         initialValue = 0.32f,
@@ -429,6 +436,16 @@ private fun ProductSkeleton() {
         ),
         label = "skeletonAlpha"
     )
+    return alpha
+}
+
+/**
+ * جایگاهِ بارگذاری (Skeleton) — تا وقتی دادهٔ واقعی از سرور نرسیده،
+ * به‌جای کارت‌های نمایشی، قالبِ خالی با انیمیشنِ ملایم نشان داده می‌شود.
+ */
+@Composable
+private fun ProductSkeleton(alpha: Float) {
+    val colors = LocalAppColors.current
     val tone = colors.surface3.copy(alpha = alpha)
 
     AppCard(modifier = Modifier.fillMaxWidth()) {

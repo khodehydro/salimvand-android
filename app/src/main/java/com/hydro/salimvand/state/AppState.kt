@@ -1,5 +1,6 @@
 package com.hydro.salimvand.state
 
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -89,6 +90,7 @@ sealed class AppSheetState {
 /** فاصلهٔ نوسازیِ پیوسته (میلی‌ثانیه) — رفتار رِیل‌تایم هنگامی که برنامه جلوی صفحه است */
 private const val REALTIME_POLL_MS = 15_000L
 
+@Stable
 class AppState(private val scope: CoroutineScope) {
 
     // ---------- پوسته و ناوبری ----------

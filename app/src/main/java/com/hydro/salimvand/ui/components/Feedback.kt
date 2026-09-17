@@ -119,13 +119,9 @@ fun SyncBadge(status: SyncStatus, modifier: Modifier = Modifier) {
         SyncStatus.NONE -> return
     }
 
-    val infiniteTransition = rememberInfiniteTransition(label = "syncRotation")
-    val rotation by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(tween(durationMillis = 1400, easing = LinearEasing)),
-        label = "rotation"
-    )
+    // بج‌های pending/applied/conflict نباید یک انیمیشن بی‌نهایت و recomposition
+    // ۶۰fps داشته باشند؛ چرخش فقط برای عملیات واقعاً در حال ارسال لازم است.
+    val rotation = if (status == SyncStatus.SENDING) SendingSyncRotation() else 0f
 
     Surface(
         shape = RoundedCornerShape(99.dp),
@@ -150,6 +146,19 @@ fun SyncBadge(status: SyncStatus, modifier: Modifier = Modifier) {
             Text(text = label, style = MaterialTheme.typography.labelMedium, maxLines = 1)
         }
     }
+}
+
+/** انیمیشن چرخش فقط وقتی در composition قرار می‌گیرد که ارسال واقعاً فعال باشد. */
+@Composable
+private fun SendingSyncRotation(): Float {
+    val transition = rememberInfiniteTransition(label = "syncRotation")
+    val rotation by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(durationMillis = 1400, easing = LinearEasing)),
+        label = "rotation"
+    )
+    return rotation
 }
 
 /**
