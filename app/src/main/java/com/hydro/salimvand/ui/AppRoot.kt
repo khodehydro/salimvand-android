@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AddCircleOutline
 import androidx.compose.material.icons.outlined.Inbox
 import androidx.compose.material.icons.outlined.Receipt
@@ -24,7 +23,6 @@ import com.hydro.salimvand.state.AppSheetState
 import com.hydro.salimvand.state.AuthState
 import com.hydro.salimvand.state.AppState
 import com.hydro.salimvand.state.AppTab
-import com.hydro.salimvand.ui.components.AppFab
 import com.hydro.salimvand.ui.components.AppHeader
 import com.hydro.salimvand.ui.components.AppSheet
 import com.hydro.salimvand.ui.components.AppToast
@@ -114,26 +112,6 @@ private fun MainShell(state: AppState) {
                 items = navItems,
                 selected = state.tab,
                 onSelect = { state.tab = it }
-            )
-        }
-
-        // دکمهٔ شناور
-        Box(
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(end = 16.dp, bottom = 84.dp)
-        ) {
-            AppFab(
-                visible = state.tab != AppTab.CREATE,
-                icon = Icons.Outlined.Add,
-                contentDescription = if (state.tab == AppTab.PRODUCTS) "محصول جدید" else "افزودن کالا",
-                onClick = {
-                    if (state.tab == AppTab.PRODUCTS) {
-                        state.tab = AppTab.CREATE
-                    } else {
-                        state.openSheet(AppSheetState.ProductPicker)
-                    }
-                }
             )
         }
 
