@@ -319,7 +319,13 @@ class SyncRepository(
                     val entity = EntityMapper.serverInvoice(payload, now)
                     if (entity.id.isNotBlank()) catalogDao.upsertServerInvoices(listOf(entity))
                 }
-                "inventory" -> if (payload != null) applyInventory(listOf(payload), now)
+                // Backend قلم‌های موجودی را با نام رسمی inventory_item منتشر می‌کند.
+                // نسخه‌های قدیمی‌ترِ قرارداد نام inventory را داشتند، بنابراین هر دو
+                // شکل را می‌پذیریم. بدون این حالت، Cursor جلو می‌رفت اما تغییر تعداد
+                // (مثلاً ۹ به ۱۰ از پنل وب) هرگز روی کش Room اعمال نمی‌شد.
+                "inventory", "inventory_item" -> if (payload != null) {
+                    applyInventory(listOf(payload), now)
+                }
                 "location", "shelf" -> if (payload != null) {
                     catalogDao.upsertShelves(listOf(EntityMapper.shelf(payload, now)))
                 }

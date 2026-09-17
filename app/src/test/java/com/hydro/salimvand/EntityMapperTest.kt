@@ -73,6 +73,27 @@ class EntityMapperTest {
     }
 
     @Test
+    fun `payload قلم موجودی Sync Pull شناسه و تعداد محصول را نگاشت می‌کند`() {
+        // شکل دقیق buildInventoryItemSyncPayload در Backend. SyncRepository این payload
+        // را برای entityType=inventory_item به applyInventory می‌فرستد.
+        val payload = buildJsonObject {
+            put("id", "item-timing-samand")
+            put("productId", "product-timing-samand")
+            put("quantity", 10)
+            put("purchasePrice", "1850000")
+            put("salePrice", "2450000")
+            put("minStock", 2)
+            put("locationId", "shelf-a1")
+            put("isActive", true)
+        }
+
+        val (stockByProduct, itemByProduct) = EntityMapper.inventoryIndex(listOf(payload))
+
+        assertEquals(10, stockByProduct["product-timing-samand"])
+        assertEquals("item-timing-samand", itemByProduct["product-timing-samand"])
+    }
+
+    @Test
     fun `تصویر از imageUrl یا آرایه images خوانده و مطلق می‌شود`() {
         val direct = buildJsonObject {
             put("id", "p-1")
