@@ -182,6 +182,11 @@ class AppState(private val scope: CoroutineScope) {
     var paymentStatus by mutableStateOf(SyncStatus.NONE)
         private set
     /**
+     * شناسهٔ عملیات پرداختِ کارت جاری. خود SyncQueue منبع حقیقت است؛ نگه‌داشتن
+     * شناسه اجازه می‌دهد هر تغییر pending → sending → applied همان لحظه به UI برسد.
+     */
+    private var paymentOperationId: String? = null
+    /**
      * قرارداد بک‌اند: فرم صدور فقط بعد از دریافت موفق GET /invoices/options
      * فعال می‌شود. چون ورود خودش آنلاین است، گزینه‌ها همان‌جا کش می‌شوند و
      * بعداً آفلاین هم فرم قفل نمی‌ماند.
@@ -803,6 +808,9 @@ class AppState(private val scope: CoroutineScope) {
             return
         }
         val amount = lastInvoiceTotal
+        // وضعیت پرداخت باید از همان operationId خوانده شود، نه صرفاً از کلیک کاربر.
+        // در غیر این صورت UI بعد از ACK موفق سرور روی «در حال ارسال» می‌ماند.
+        paymentOperationId = null
         paymentStatus = SyncStatus.PENDING
         scope.launch {
             try {
@@ -815,14 +823,16 @@ class AppState(private val scope: CoroutineScope) {
                         return@launch
                     }
                 }
-                repository.enqueue(
+                paymentOperationId = repository.enqueue(
                     type = ApiConfig.OP_INVOICE_PAY,
                     payload = OperationPayloads.invoicePay(
                         invoiceId, amount, paymentMethod.apiValue,
                         checks = checks.ifEmpty { null }
                     ),
                     title = "پرداخت فاکتور ${officialNumber ?: draftNumber.orEmpty()}",
-                    relatedId = lastDraftId.orEmpty()
+                    // relatedId باید شناسهٔ واقعی فاکتور باشد تا failure/retry و
+                    // جزئیات همان فاکتور را باز کنند، نه شناسهٔ محلی پیش‌نویس.
+                    relatedId = invoiceId
                 )
                 showToast("پرداخت ثبت شد و در صف ارسال قرار گرفت.")
                 repository.pushNow()
@@ -895,6 +905,7 @@ class AppState(private val scope: CoroutineScope) {
         officialNumber = null
         invoiceStatus = SyncStatus.NONE
         paymentStatus = SyncStatus.NONE
+        paymentOperationId = null
         lastInvoiceServerId = null
         lastInvoiceTotal = 0L
         lastDraftId = null
@@ -1474,7 +1485,33 @@ class AppState(private val scope: CoroutineScope) {
         }
     }
 
+    /**
+     * کارت پرداخت از SyncQueue تغذیه می‌شود. ACK موفق، رکورد queue را applied
+     * می‌کند؛ بدون این اتصال paymentStatus همان PENDING اولیه می‌ماند و دکمه
+     * اشتباهاً «در حال ارسال…» نمایش می‌دهد.
+     *
+     * fallback با شناسهٔ قطعی فاکتور برای بازسازی AppState پس از چرخش/راه‌اندازی
+     * دوباره است. شناسهٔ محلیِ پیش‌نویس هم برای خواندن operationهای نسخه‌های قبلی
+     * پذیرفته می‌شود تا وضعیت پرداختِ در حال اجرا از دست نرود.
+     */
+    private fun applyPaymentOperationStatus(list: List<com.hydro.salimvand.data.local.SyncQueueEntity>) {
+        val operation = paymentOperationId?.let { id ->
+            list.firstOrNull { it.operationId == id }
+        } ?: run {
+            val relatedIds = setOfNotNull(lastInvoiceServerId, lastDraftId)
+            list.asSequence()
+                .filter {
+                    it.type == ApiConfig.OP_INVOICE_PAY && it.relatedId in relatedIds
+                }
+                .maxByOrNull { it.createdAt }
+        } ?: return
+
+        paymentOperationId = operation.operationId
+        paymentStatus = statusFrom(operation.status)
+    }
+
     private fun applyOperationStatuses(list: List<com.hydro.salimvand.data.local.SyncQueueEntity>) {
+        applyPaymentOperationStatus(list)
         val active = list.filter {
             it.relatedId.isNotBlank() && it.status != ApiConfig.STATUS_APPLIED
         }
