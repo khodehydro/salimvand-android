@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -60,7 +61,7 @@ import com.hydro.salimvand.util.num
 
 /** تب ۳: ایجاد محصول */
 @Composable
-fun CreateProductScreen(state: AppState) {
+fun CreateProductScreen(state: AppState, listState: LazyListState) {
     val colors = LocalAppColors.current
 
     var name by rememberSaveable { mutableStateOf("") }
@@ -91,6 +92,7 @@ fun CreateProductScreen(state: AppState) {
     val recentLocal = state.products.filter { it.isLocalDraft || it.syncStatus != com.hydro.salimvand.data.SyncStatus.NONE }
 
     LazyColumn(
+        state = listState,
         modifier = Modifier
             .fillMaxSize()
             .background(colors.background),

@@ -1,12 +1,22 @@
 package com.hydro.salimvand.ui
 
-import androidx.compose.animation.Crossfade
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.using
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AddCircleOutline
 import androidx.compose.material.icons.outlined.Inbox
@@ -18,7 +28,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import com.hydro.salimvand.state.AppSheetState
 import com.hydro.salimvand.state.AuthState
 import com.hydro.salimvand.state.AppState
@@ -41,7 +50,6 @@ import com.hydro.salimvand.ui.sheets.StockSheetContent
 import com.hydro.salimvand.ui.sheets.SyncQueueContent
 import com.hydro.salimvand.ui.sheets.TransactionsContent
 import com.hydro.salimvand.ui.theme.LocalAppColors
-import com.hydro.salimvand.ui.theme.Motion
 
 /**
  * ریشهٔ رابط کاربری: سه تب اصلی + شیت‌ها + پیام‌های لحظه‌ای.
@@ -59,6 +67,11 @@ fun AppRoot(state: AppState) {
 @Composable
 private fun MainShell(state: AppState) {
     val colors = LocalAppColors.current
+    // state اسکرول بیرون از AnimatedContent نگه داشته می‌شود تا با خروج موقت
+    // یک تب از composition، کاربر به ابتدای صفحه پرتاب نشود.
+    val productsListState = rememberLazyListState()
+    val invoiceListState = rememberLazyListState()
+    val createProductListState = rememberLazyListState()
 
     val navItems = remember {
         listOf(
@@ -95,15 +108,49 @@ private fun MainShell(state: AppState) {
                     .weight(1f)
                     .fillMaxWidth()
             ) {
-                Crossfade(
+                // Crossfade با spring، دو LazyColumn سنگین را برای مدت طولانی هم‌زمان
+                // نگه می‌داشت و پرش فریم می‌ساخت. transition کوتاهِ جهت‌دار، خروج قبلی
+                // را زود تمام می‌کند و فقط با جابه‌جایی کمِ صفحهٔ جدید حس حرکت می‌دهد.
+                AnimatedContent(
                     targetState = state.tab,
-                    animationSpec = Motion.Fade,
+                    transitionSpec = {
+                        val isForward = targetState.ordinal > initialState.ordinal
+                        val direction = if (isForward) 1 else -1
+                        (
+                            slideInHorizontally(
+                                animationSpec = tween(
+                                    durationMillis = TAB_ENTER_DURATION_MS,
+                                    easing = FastOutSlowInEasing
+                                ),
+                                initialOffsetX = { width -> direction * width / 12 }
+                            ) + fadeIn(
+                                animationSpec = tween(
+                                    durationMillis = TAB_ENTER_FADE_DURATION_MS,
+                                    delayMillis = TAB_ENTER_FADE_DELAY_MS,
+                                    easing = FastOutSlowInEasing
+                                )
+                            )
+                        ).togetherWith(
+                            slideOutHorizontally(
+                                animationSpec = tween(
+                                    durationMillis = TAB_EXIT_DURATION_MS,
+                                    easing = FastOutLinearInEasing
+                                ),
+                                targetOffsetX = { width -> -direction * width / 16 }
+                            ) + fadeOut(
+                                animationSpec = tween(
+                                    durationMillis = TAB_EXIT_FADE_DURATION_MS,
+                                    easing = FastOutLinearInEasing
+                                )
+                            )
+                        ).using(SizeTransform(clip = false))
+                    },
                     label = "tabContent"
                 ) { tab ->
                     when (tab) {
-                        AppTab.PRODUCTS -> ProductsScreen(state)
-                        AppTab.INVOICE -> InvoiceScreen(state)
-                        AppTab.CREATE -> CreateProductScreen(state)
+                        AppTab.PRODUCTS -> ProductsScreen(state, productsListState)
+                        AppTab.INVOICE -> InvoiceScreen(state, invoiceListState)
+                        AppTab.CREATE -> CreateProductScreen(state, createProductListState)
                     }
                 }
             }
@@ -157,3 +204,9 @@ private fun MainShell(state: AppState) {
         }
     }
 }
+
+private const val TAB_ENTER_DURATION_MS = 220
+private const val TAB_ENTER_FADE_DURATION_MS = 160
+private const val TAB_ENTER_FADE_DELAY_MS = 35
+private const val TAB_EXIT_DURATION_MS = 140
+private const val TAB_EXIT_FADE_DURATION_MS = 90

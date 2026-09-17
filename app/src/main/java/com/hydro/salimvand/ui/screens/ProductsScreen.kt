@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -93,7 +94,7 @@ import com.hydro.salimvand.util.num
 
 /** تب ۱: محصولات و موجودی */
 @Composable
-fun ProductsScreen(state: AppState) {
+fun ProductsScreen(state: AppState, listState: LazyListState) {
     var query by rememberSaveable { mutableStateOf("") }
     var categoryId by rememberSaveable { mutableStateOf("all") }
     var stockFilter by rememberSaveable { mutableStateOf(StockFilter.ALL) }
@@ -210,6 +211,7 @@ fun ProductsScreen(state: AppState) {
 
         // ============ فهرست: تا رسیدن دادهٔ واقعی، اسکلتون نمایش داده می‌شود ============
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth(),

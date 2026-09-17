@@ -2,15 +2,42 @@ package com.hydro.salimvand.ui.theme
 
 import androidx.compose.material3.Typography
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import com.hydro.salimvand.R
 
 /**
- * مقیاس تایپوگرافی متناظر با پنل وب (اندازه‌های CSS با همان نسبت‌ها).
+ * فونت سراسری رابط فارسی. چهار وزن محلیِ Vazirmatn باعث می‌شوند متن‌های Compose،
+ * فیلدهای ورودی و تمام کامپوننت‌های Material با یک خانواده نمایش داده شوند؛ بدون
+ * وابستگی به فونت نصب‌شده روی گوشی.
+ */
+private val Vazirmatn = FontFamily(
+    Font(R.font.vazirmatn_regular, FontWeight.Normal),
+    Font(R.font.vazirmatn_medium, FontWeight.Medium),
+    Font(R.font.vazirmatn_semibold, FontWeight.SemiBold),
+    Font(R.font.vazirmatn_bold, FontWeight.Bold)
+)
+
+private fun TextStyle.withVazirmatn(): TextStyle = copy(fontFamily = Vazirmatn)
+private val DefaultTypography = Typography()
+
+/**
+ * مقیاس تایپوگرافی متناظر با پنل وب. تمام ۱۵ style متریال صریحاً Vazirmatn
+ * دارند تا هیچ Text/BasicTextField وابسته به Typography با فونت پیش‌فرض سیستم
+ * نمایش داده نشود.
  */
 val AppTypography = Typography(
+    // Styleهای کمتر استفاده‌شده نیز باید Vazirmatn باشند.
+    displayLarge = DefaultTypography.displayLarge.withVazirmatn(),
+    displayMedium = DefaultTypography.displayMedium.withVazirmatn(),
+    headlineLarge = DefaultTypography.headlineLarge.withVazirmatn(),
+    headlineMedium = DefaultTypography.headlineMedium.withVazirmatn(),
+
     // اعداد بزرگِ خلاصه (summary-value)
     displaySmall = TextStyle(
+        fontFamily = Vazirmatn,
         fontSize = 25.sp,
         lineHeight = 33.sp,
         fontWeight = FontWeight.Bold,
@@ -18,6 +45,7 @@ val AppTypography = Typography(
     ),
     // تیتر صفحه (screen-heading h1)
     headlineSmall = TextStyle(
+        fontFamily = Vazirmatn,
         fontSize = 22.sp,
         lineHeight = 32.sp,
         fontWeight = FontWeight.Bold,
@@ -25,51 +53,60 @@ val AppTypography = Typography(
     ),
     // تیتر شیت (sheet-header h2)
     titleLarge = TextStyle(
+        fontFamily = Vazirmatn,
         fontSize = 16.sp,
         lineHeight = 26.sp,
         fontWeight = FontWeight.Bold
     ),
     // تیتر بخش و کارت (section-row h2 / card-header h3)
     titleMedium = TextStyle(
+        fontFamily = Vazirmatn,
         fontSize = 14.sp,
         lineHeight = 24.sp,
         fontWeight = FontWeight.Bold
     ),
     // نام محصول و عناوین ردیف
     titleSmall = TextStyle(
+        fontFamily = Vazirmatn,
         fontSize = 13.sp,
         lineHeight = 22.sp,
         fontWeight = FontWeight.Bold
     ),
     bodyLarge = TextStyle(
+        fontFamily = Vazirmatn,
         fontSize = 12.sp,
         lineHeight = 21.sp,
         fontWeight = FontWeight.Normal
     ),
     bodyMedium = TextStyle(
+        fontFamily = Vazirmatn,
         fontSize = 11.5.sp,
         lineHeight = 20.sp,
         fontWeight = FontWeight.Normal
     ),
     bodySmall = TextStyle(
+        fontFamily = Vazirmatn,
         fontSize = 10.5.sp,
         lineHeight = 19.sp,
         fontWeight = FontWeight.Normal
     ),
     // متن دکمه‌ها
     labelLarge = TextStyle(
+        fontFamily = Vazirmatn,
         fontSize = 11.sp,
         lineHeight = 18.sp,
         fontWeight = FontWeight.Bold
     ),
     // چیپ‌ها و برچسب‌ها
     labelMedium = TextStyle(
+        fontFamily = Vazirmatn,
         fontSize = 10.sp,
         lineHeight = 17.sp,
         fontWeight = FontWeight.Bold
     ),
     // متن‌های ریز و راهنما
     labelSmall = TextStyle(
+        fontFamily = Vazirmatn,
         fontSize = 9.5.sp,
         lineHeight = 16.sp,
         fontWeight = FontWeight.Normal
