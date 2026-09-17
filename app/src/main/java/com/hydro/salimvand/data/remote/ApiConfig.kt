@@ -60,6 +60,16 @@ object ApiConfig {
     fun invoiceDetail(invoiceId: String): String = "/invoices/$invoiceId"
 
     /**
+     * صدور لینک عمومی کوتاه برای مشتری: POST /invoices/{id}/link.
+     * این فراخوانی لینک قبلی را باطل می‌کند، پس فقط هنگام نیاز کاربر صدا زده می‌شود.
+     */
+    fun invoiceLink(invoiceId: String): String = "/invoices/$invoiceId/link"
+
+    /** URL قابل ارسال به مشتری از short code برگشتیِ سرور ساخته می‌شود. */
+    fun publicInvoiceUrl(publicShortCode: String): String =
+        WEB_BASE.trimEnd('/') + "/i/" + publicShortCode
+
+    /**
      * آپلود تصویر محصول: فقط «بعد» از applied شدن product.create،
      * به‌صورت multipart روی POST /media/products/{productId}/upload.
      * MediaController سمت سرور FileInterceptor("file") دارد؛ نام part قرارداد است.

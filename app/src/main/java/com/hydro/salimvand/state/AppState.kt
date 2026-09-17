@@ -3,12 +3,14 @@ package com.hydro.salimvand.state
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.hydro.salimvand.data.Brand
 import com.hydro.salimvand.data.CartLine
 import com.hydro.salimvand.data.CategoryIcon
 import com.hydro.salimvand.data.InvoiceDraftView
+import com.hydro.salimvand.data.InvoicePublicLink
 import com.hydro.salimvand.data.InventorySummary
 import com.hydro.salimvand.data.ProductStatus
 import com.hydro.salimvand.data.SecureStore
@@ -144,6 +146,13 @@ class AppState(private val scope: CoroutineScope) {
         private set
     var invoiceDetailLoading by mutableStateOf(false)
         private set
+
+    /**
+     * لینک‌های عمومی فقط در RAM نگه داشته می‌شوند. endpoint سرور هر بار لینک قبلی
+     * را باطل می‌کند، پس یک بار ساختن برای هر فاکتور در طول نشست کافی است.
+     */
+    private val invoicePublicLinks = mutableStateMapOf<String, InvoicePublicLink>()
+    private val invoicePublicLinkLoadingIds = mutableStateListOf<String>()
 
     // ---------- تاریخچه و بارکد ----------
 
@@ -988,6 +997,48 @@ class AppState(private val scope: CoroutineScope) {
         }
     }
 
+    /** لینک ساخته‌شده برای این نشست؛ برای جلوگیری از invalidate شدن لینک قبلی دوباره POST نمی‌شود. */
+    fun publicInvoiceLink(invoiceId: String): InvoicePublicLink? = invoicePublicLinks[invoiceId]
+
+    fun isInvoicePublicLinkLoading(invoiceId: String): Boolean =
+        invoiceId in invoicePublicLinkLoadingIds
+
+    /**
+     * دریافت/ساخت لینک کوتاه عمومی. در صورت وجود کشِ حافظه همان لینک برگردانده
+     * می‌شود؛ بنابراین یک لمس تکراری هیچ لینک مشتری را باطل نمی‌کند.
+     */
+    fun loadInvoicePublicLink(
+        invoiceId: String,
+        onReady: (InvoicePublicLink) -> Unit = {}
+    ) {
+        val id = invoiceId.trim()
+        if (id.isBlank()) return
+        invoicePublicLinks[id]?.let {
+            onReady(it)
+            return
+        }
+        val repository = repositoryOrNull
+        if (repository == null) {
+            showToast("برای ساخت لینک عمومی، اتصال به سرور لازم است.")
+            return
+        }
+        if (id in invoicePublicLinkLoadingIds) return
+
+        invoicePublicLinkLoadingIds.add(id)
+        scope.launch {
+            try {
+                val link = repository.createInvoicePublicLink(id)
+                invoicePublicLinks[id] = link
+                showToast("لینک عمومی فاکتور آماده شد.")
+                onReady(link)
+            } catch (e: Exception) {
+                showToast("ساخت لینک فاکتور ناموفق بود: ${errorMessage(e)}")
+            } finally {
+                invoicePublicLinkLoadingIds.remove(id)
+            }
+        }
+    }
+
     fun loadSummary() {
         val repository = repositoryOrNull ?: return
         scope.launch {
@@ -1250,6 +1301,8 @@ class AppState(private val scope: CoroutineScope) {
             brands.clear()
             serverInvoices.clear()
             invoiceDrafts.clear()
+            invoicePublicLinks.clear()
+            invoicePublicLinkLoadingIds.clear()
             inventorySummary = null
             selectedInvoice = null
             categoriesFromServer = false

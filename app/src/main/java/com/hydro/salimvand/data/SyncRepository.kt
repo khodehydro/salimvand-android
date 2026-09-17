@@ -1260,6 +1260,13 @@ class SyncRepository(
         }
     }
 
+    /**
+     * صدور لینک عمومی فاکتور یک درخواست فوری و آنلاین است، نه یک Sync operation.
+     * لینک/توکن در Room یا payload صف ذخیره نمی‌شود؛ UI فقط در حافظه نگهش می‌دارد.
+     */
+    suspend fun createInvoicePublicLink(invoiceId: String): InvoicePublicLink =
+        api.createInvoicePublicLink(invoiceId)
+
     // ------------------------------------------------------------------ ادغام ویرایش در عملیات در صف
 
     /**

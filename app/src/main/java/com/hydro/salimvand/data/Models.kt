@@ -131,6 +131,16 @@ data class ServerInvoice(
     val displayCount: Int get() = if (itemCount > 0) itemCount else items.size
 }
 
+/**
+ * لینک کوتاه و عمومی یک فاکتور. این مقدار فقط در حافظه نگه داشته می‌شود؛ توکن‌ها
+ * و hash آن‌ها هرگز در Room ذخیره نمی‌شوند. سرور لینک را ۳۰ روزه صادر می‌کند.
+ */
+data class InvoicePublicLink(
+    val invoiceId: String,
+    val url: String,
+    val expiresAt: String? = null
+)
+
 /** یک رکورد تاریخچهٔ تغییرات موجودی */
 data class StockTransaction(
     val id: String = "",

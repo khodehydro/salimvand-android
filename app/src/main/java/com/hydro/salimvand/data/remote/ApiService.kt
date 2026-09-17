@@ -1,6 +1,7 @@
 package com.hydro.salimvand.data.remote
 
 import android.util.Log
+import com.hydro.salimvand.data.InvoicePublicLink
 import com.hydro.salimvand.data.SecureStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -275,6 +276,26 @@ class ApiService(private val store: SecureStore) {
 
     /** جزئیات یک فاکتور صادرشده: GET /invoices/{id} */
     suspend fun invoiceDetail(invoiceId: String): JsonObject = get(ApiConfig.invoiceDetail(invoiceId))
+
+    /**
+     * لینک کوتاهِ قابل ارسال به مشتری را از سرور می‌گیرد.
+     * پاسخ‌های فاکتور عمداً token/link را برنمی‌گردانند؛ این endpoint تنها راه
+     * رسمی گرفتن short code است و فراخوانی مجددش لینک قبلی را باطل می‌کند.
+     */
+    suspend fun createInvoicePublicLink(invoiceId: String): InvoicePublicLink =
+        call(ApiConfig.url(ApiConfig.invoiceLink(invoiceId)), "POST", "{}").use { response ->
+            val raw = responseBodyOrThrow(response)
+            val node = dataNode(json.parseToJsonElement(raw.ifBlank { "{}" })) as? JsonObject
+            val shortCode = node?.let { JsonPick.text(it, "publicShortCode") }?.trim()
+            if (shortCode.isNullOrBlank()) {
+                throw ApiException(200, "پاسخ سرور شامل لینک عمومی فاکتور نبود")
+            }
+            InvoicePublicLink(
+                invoiceId = invoiceId,
+                url = ApiConfig.publicInvoiceUrl(shortCode),
+                expiresAt = node.let { JsonPick.text(it, "linkExpiresAt") }
+            )
+        }
 
     /**
      * گزینه‌های فرم فاکتور: data آرایهٔ اقلام قابل فروش است و مشخصات فروشگاه

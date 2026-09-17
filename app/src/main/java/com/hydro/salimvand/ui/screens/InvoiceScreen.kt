@@ -25,9 +25,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.CreditCard
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Receipt
 import androidx.compose.material.icons.outlined.Refresh
@@ -40,6 +42,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.hydro.salimvand.data.CartLine
@@ -65,6 +68,7 @@ import com.hydro.salimvand.ui.components.SectionHeader
 import com.hydro.salimvand.ui.components.SquareIconButton
 import com.hydro.salimvand.ui.components.SyncBadge
 import com.hydro.salimvand.ui.components.bouncyClick
+import com.hydro.salimvand.ui.components.copyTextToClipboard
 import com.hydro.salimvand.ui.theme.Dimens
 import com.hydro.salimvand.ui.theme.LocalAppColors
 import com.hydro.salimvand.ui.theme.Motion
@@ -717,6 +721,7 @@ private fun IssuedInvoicesSection(state: AppState) {
         } else {
             state.serverInvoices.forEach { invoice ->
                 IssuedInvoiceRow(
+                    state = state,
                     invoice = invoice,
                     onClick = { state.openInvoiceDetail(invoice.id) }
                 )
@@ -727,8 +732,11 @@ private fun IssuedInvoicesSection(state: AppState) {
 }
 
 @Composable
-private fun IssuedInvoiceRow(invoice: ServerInvoice, onClick: () -> Unit) {
+private fun IssuedInvoiceRow(state: AppState, invoice: ServerInvoice, onClick: () -> Unit) {
     val colors = LocalAppColors.current
+    val context = LocalContext.current
+    val publicLink = state.publicInvoiceLink(invoice.id)
+    val linkLoading = state.isInvoicePublicLinkLoading(invoice.id)
     AppCard(modifier = Modifier.fillMaxWidth().bouncyClick(onClick = onClick)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconTile(
@@ -775,6 +783,57 @@ private fun IssuedInvoiceRow(invoice: ServerInvoice, onClick: () -> Unit) {
                         invoice.paidAmount > 0L -> colors.warnSoft
                         else -> colors.dangerSoft
                     }
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+        if (publicLink == null) {
+            AppButton(
+                text = if (linkLoading) "در حال ساخت لینک مشتری…" else "ساخت و کپی لینک مشتری",
+                onClick = {
+                    state.loadInvoicePublicLink(invoice.id) { link ->
+                        copyTextToClipboard(context, "لینک فاکتور ${invoice.number}", link.url)
+                        state.showToast("لینک فاکتور کپی شد.")
+                    }
+                },
+                icon = Icons.Outlined.Link,
+                enabled = !linkLoading,
+                variant = com.hydro.salimvand.ui.components.AppButtonVariant.Ghost,
+                modifier = Modifier.fillMaxWidth()
+            )
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Link,
+                    contentDescription = null,
+                    tint = colors.link,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = publicLink.url,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.link,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                SquareIconButton(
+                    icon = Icons.Outlined.ContentCopy,
+                    onClick = {
+                        copyTextToClipboard(context, "لینک فاکتور ${invoice.number}", publicLink.url)
+                        state.showToast("لینک فاکتور کپی شد.")
+                    },
+                    contentDescription = "کپی لینک فاکتور",
+                    size = 34.dp,
+                    iconSize = 16.dp,
+                    tint = colors.link,
+                    background = colors.softBg
                 )
             }
         }

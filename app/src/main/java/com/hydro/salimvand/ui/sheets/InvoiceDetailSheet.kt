@@ -8,7 +8,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.CreditCard
+import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Receipt
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -19,6 +21,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -30,6 +33,7 @@ import com.hydro.salimvand.ui.components.AppSegmented
 import com.hydro.salimvand.ui.components.AppTextField
 import com.hydro.salimvand.ui.components.EmptyState
 import com.hydro.salimvand.ui.components.InfoPill
+import com.hydro.salimvand.ui.components.copyTextToClipboard
 import com.hydro.salimvand.ui.components.SheetHeader
 import com.hydro.salimvand.ui.theme.LocalAppColors
 import com.hydro.salimvand.util.dateTimeFa
@@ -44,6 +48,7 @@ import com.hydro.salimvand.util.num
 @Composable
 fun InvoiceDetailContent(state: AppState, invoiceId: String) {
     val colors = LocalAppColors.current
+    val context = LocalContext.current
     val invoice = state.selectedInvoice?.takeIf { it.id == invoiceId }
         ?: state.serverInvoices.firstOrNull { it.id == invoiceId }
 
@@ -175,6 +180,17 @@ fun InvoiceDetailContent(state: AppState, invoiceId: String) {
             }
         }
 
+        Spacer(modifier = Modifier.height(10.dp))
+        InvoicePublicLinkCard(
+            url = state.publicInvoiceLink(invoice.id)?.url,
+            loading = state.isInvoicePublicLinkLoading(invoice.id),
+            onCreate = { state.loadInvoicePublicLink(invoice.id) },
+            onCopy = { url ->
+                copyTextToClipboard(context, "لینک فاکتور ${invoice.number}", url)
+                state.showToast("لینک فاکتور کپی شد.")
+            }
+        )
+
         if (invoice.remaining > 0L) {
             Spacer(modifier = Modifier.height(10.dp))
             AppCard(modifier = Modifier.fillMaxWidth(), containerColor = colors.surface2) {
@@ -242,6 +258,62 @@ fun InvoiceDetailContent(state: AppState, invoiceId: String) {
                     color = colors.ok
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun InvoicePublicLinkCard(
+    url: String?,
+    loading: Boolean,
+    onCreate: () -> Unit,
+    onCopy: (String) -> Unit
+) {
+    val colors = LocalAppColors.current
+    AppCard(
+        modifier = Modifier.fillMaxWidth(),
+        containerColor = colors.softBg,
+        borderColor = colors.border2
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = "لینک عمومی مشتری",
+                style = MaterialTheme.typography.titleSmall,
+                color = colors.text,
+                modifier = Modifier.weight(1f)
+            )
+            InfoPill(text = "اعتبار ۳۰ روز", tint = colors.link, background = colors.surface)
+        }
+        Spacer(modifier = Modifier.height(6.dp))
+        if (url == null) {
+            Text(
+                text = "برای ارسال فاکتور به مشتری، یک لینک کوتاه و امن بسازید.",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.text2
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            AppButton(
+                text = if (loading) "در حال ساخت لینک…" else "ساخت لینک برای مشتری",
+                onClick = onCreate,
+                icon = Icons.Outlined.Link,
+                enabled = !loading,
+                modifier = Modifier.fillMaxWidth()
+            )
+        } else {
+            Text(
+                text = url,
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.link,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            AppButton(
+                text = "کپی لینک برای ارسال",
+                onClick = { onCopy(url) },
+                icon = Icons.Outlined.ContentCopy,
+                modifier = Modifier.fillMaxWidth()
+            )
         }
     }
 }
