@@ -2,4 +2,8 @@
 <resources>
     <color name="black">#FF000000</color>
     <color name="white">#FFFFFFFF</color>
+
+    <!-- زمینه و رنگِ نشانِ Splash Screen: هم‌خانواده با رنگ‌های اصلی رابط. -->
+    <color name="splash_background">#071C2B</color>
+    <color name="splash_icon_background">#0D3855</color>
 </resources>

@@ -6,4 +6,21 @@
     </style>
 
     <style name="Theme.Salimvand" parent="Base.Theme.Salimvand" />
+
+    <!--
+      Theme شروع از AndroidX SplashScreen استفاده می‌کند: در Android 12+ با Splash
+      سیستمی یکپارچه است و در Android 10/11 همان تجربه را بدون یک صفحهٔ موقت و کند
+      شبیه‌سازی می‌کند. پس از اولین frame Compose، بی‌درنگ به Theme اصلی بازمی‌گردد.
+    -->
+    <style name="Theme.Salimvand.Starting" parent="Theme.SplashScreen.IconBackground">
+        <item name="windowSplashScreenBackground">@color/splash_background</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/splash_logo</item>
+        <item name="windowSplashScreenIconBackgroundColor">@color/splash_icon_background</item>
+        <item name="windowSplashScreenAnimationDuration">250</item>
+        <item name="postSplashScreenTheme">@style/Theme.Salimvand</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:statusBarColor">@color/splash_background</item>
+        <item name="android:navigationBarColor">@color/splash_background</item>
+    </style>
 </resources>

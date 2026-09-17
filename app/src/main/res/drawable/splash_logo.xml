@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- نشانِ ساده و خوانا در ناحیهٔ امن Splash Screen اندروید 12 -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#38BDF8"
+        android:strokeWidth="8"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M70,36 C61,28 43,29 39,41 C35,54 70,51 69,66 C68,79 46,80 35,70" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M72,30m-4,0a4,4 0,1 1,8 0a4,4 0,1 1,-8 0" />
+</vector>

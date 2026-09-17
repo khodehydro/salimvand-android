@@ -4,6 +4,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -17,6 +18,9 @@ import com.hydro.salimvand.ui.theme.SalimvandTheme
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
+        // باید پیش از ساخت Activity نصب شود تا بین splash و اولین frame Compose
+        // هیچ flash سفید یا صفحهٔ خالی دیده نشود.
+        installSplashScreen()
         super.onCreate(savedInstanceState)
         // آماده‌سازی پایگاه داده، ذخیره‌سازی امن و زمان‌بندی همگام‌سازی
         ServiceLocator.init(this)
