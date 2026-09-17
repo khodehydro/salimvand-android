@@ -37,6 +37,24 @@ fun Long.rialToTomanText(): Long = this / 10L
 /** نمایش مبلغ ریالی به تومان با جداکنندهٔ هزارگان */
 fun Long.moneyRial(): String = rialToTomanText().money()
 
+/**
+ * قالب ورودی مبلغ: فقط رقم را می‌پذیرد، از راست سه‌رقم سه‌رقم جدا می‌کند و
+ * نتیجه را با ارقام فارسی برمی‌گرداند. مقدار در لایهٔ state همچنان با
+ * [normalizeDigits] به رقم لاتینِ قابل‌ارسال به API تبدیل می‌شود.
+ */
+fun String.moneyInputFa(): String {
+    val rawDigits = normalizeDigits().filter(Char::isDigit)
+    if (rawDigits.isEmpty()) return ""
+    val digits = rawDigits.trimStart('0').ifEmpty { "0" }
+    val grouped = buildString(digits.length + digits.length / 3) {
+        digits.forEachIndexed { index, char ->
+            if (index > 0 && (digits.length - index) % 3 == 0) append(SEPARATOR)
+            append(char)
+        }
+    }
+    return grouped.fa()
+}
+
 /** نمایش مبلغ با واحد پول */
 fun Long.price(): String = "${money()} تومان"
 

@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import com.hydro.salimvand.data.remote.PayCheck
 import com.hydro.salimvand.ui.theme.LocalAppColors
 import com.hydro.salimvand.util.fa
+import com.hydro.salimvand.util.moneyInputFa
 import com.hydro.salimvand.util.moneyRial
 import com.hydro.salimvand.util.normalizeDigits
 
@@ -106,7 +107,7 @@ private fun CheckCard(
     onRemove: () -> Unit
 ) {
     val colors = LocalAppColors.current
-    var amountText by remember { mutableStateOf(tomanText(check.amountRial)) }
+    var amountText by remember(check.amountRial) { mutableStateOf(tomanText(check.amountRial)) }
     var dueDateText by remember { mutableStateOf(check.dueDate) }
 
     AppCard(
@@ -131,8 +132,8 @@ private fun CheckCard(
             AppTextField(
                 value = amountText,
                 onValueChange = { raw ->
-                    val toman = raw.normalizeDigits().filter(Char::isDigit)
-                    amountText = toman
+                    amountText = raw.moneyInputFa()
+                    val toman = amountText.normalizeDigits().filter(Char::isDigit)
                     onUpdate(check.copy(amountRial = (toman.toLongOrNull() ?: 0L) * 10L))
                 },
                 label = "مبلغ چک (تومان)",
@@ -174,7 +175,7 @@ private fun CheckCard(
 
 /** ریال به متن تومان ساده برای ورودی (خالی اگر صفر) */
 private fun tomanText(rial: Long): String =
-    if (rial <= 0L) "" else (rial / 10L).toString()
+    if (rial <= 0L) "" else (rial / 10L).toString().moneyInputFa()
 
 /** قالب‌بندی خودکار ورودی تاریخ: 8 رقم ← YYYY-MM-DD */
 private fun formatDueDateInput(raw: String): String {

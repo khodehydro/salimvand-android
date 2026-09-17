@@ -12,8 +12,11 @@ import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.CreditCard
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Receipt
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -40,6 +43,7 @@ import com.hydro.salimvand.util.dateTimeFa
 import com.hydro.salimvand.util.fa
 import com.hydro.salimvand.util.money
 import com.hydro.salimvand.util.moneyRial
+import com.hydro.salimvand.util.moneyInputFa
 import com.hydro.salimvand.util.normalizeDigits
 import com.hydro.salimvand.util.rialToTomanText
 import com.hydro.salimvand.util.num
@@ -54,7 +58,7 @@ fun InvoiceDetailContent(state: AppState, invoiceId: String) {
 
     // مانده به ریال است؛ ورودی کاربر تومان (تبدیل فقط در UI)
     var amount by remember(invoiceId, invoice?.remaining) {
-        mutableStateOf((invoice?.remaining ?: 0L).rialToTomanText().toString())
+        mutableStateOf((invoice?.remaining ?: 0L).rialToTomanText().toString().moneyInputFa())
     }
     var method by remember(invoiceId) { mutableStateOf(PaymentMethod.CASH) }
     val checksState = com.hydro.salimvand.ui.components.rememberCheckList(invoiceId)
@@ -185,6 +189,7 @@ fun InvoiceDetailContent(state: AppState, invoiceId: String) {
             url = state.publicInvoiceLink(invoice.id)?.url,
             loading = state.isInvoicePublicLinkLoading(invoice.id),
             onCreate = { state.loadInvoicePublicLink(invoice.id) },
+            onRegenerate = { state.regenerateInvoicePublicLink(invoice.id) },
             onCopy = { url ->
                 copyTextToClipboard(context, "لینک فاکتور ${invoice.number}", url)
                 state.showToast("لینک فاکتور کپی شد.")
@@ -205,7 +210,7 @@ fun InvoiceDetailContent(state: AppState, invoiceId: String) {
                 Spacer(modifier = Modifier.height(8.dp))
                 AppTextField(
                     value = amount,
-                    onValueChange = { amount = it },
+                    onValueChange = { amount = it.moneyInputFa() },
                     label = "مبلغ (تومان)",
                     keyboardType = KeyboardType.Number
                 )
@@ -267,9 +272,31 @@ private fun InvoicePublicLinkCard(
     url: String?,
     loading: Boolean,
     onCreate: () -> Unit,
+    onRegenerate: () -> Unit,
     onCopy: (String) -> Unit
 ) {
     val colors = LocalAppColors.current
+    var regenerateConfirmationVisible by remember(url) { mutableStateOf(false) }
+    if (regenerateConfirmationVisible) {
+        AlertDialog(
+            onDismissRequest = { regenerateConfirmationVisible = false },
+            title = { Text("لینک جدید ساخته شود؟") },
+            text = {
+                Text("لینک فعلی فوراً باطل می‌شود و مشتری دیگر نمی‌تواند از آن استفاده کند.")
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        regenerateConfirmationVisible = false
+                        onRegenerate()
+                    }
+                ) { Text("بله، لینک جدید") }
+            },
+            dismissButton = {
+                TextButton(onClick = { regenerateConfirmationVisible = false }) { Text("انصراف") }
+            }
+        )
+    }
     AppCard(
         modifier = Modifier.fillMaxWidth(),
         containerColor = colors.softBg,
@@ -308,11 +335,31 @@ private fun InvoicePublicLinkCard(
                 overflow = TextOverflow.Ellipsis
             )
             Spacer(modifier = Modifier.height(10.dp))
-            AppButton(
-                text = "کپی لینک برای ارسال",
-                onClick = { onCopy(url) },
-                icon = Icons.Outlined.ContentCopy,
-                modifier = Modifier.fillMaxWidth()
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                AppButton(
+                    text = "کپی لینک",
+                    onClick = { onCopy(url) },
+                    icon = Icons.Outlined.ContentCopy,
+                    enabled = !loading,
+                    modifier = Modifier.weight(1f)
+                )
+                AppButton(
+                    text = if (loading) "در حال ساخت…" else "لینک جدید",
+                    onClick = { regenerateConfirmationVisible = true },
+                    icon = Icons.Outlined.Refresh,
+                    enabled = !loading,
+                    variant = com.hydro.salimvand.ui.components.AppButtonVariant.Outline,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = "ساخت لینک جدید، لینک فعلی را باطل می‌کند.",
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.text3
             )
         }
     }

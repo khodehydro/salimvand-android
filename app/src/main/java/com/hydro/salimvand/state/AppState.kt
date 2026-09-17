@@ -1010,12 +1010,29 @@ class AppState(private val scope: CoroutineScope) {
     fun loadInvoicePublicLink(
         invoiceId: String,
         onReady: (InvoicePublicLink) -> Unit = {}
+    ) = requestInvoicePublicLink(invoiceId, replaceExisting = false, onReady = onReady)
+
+    /**
+     * ساخت لینک تازه. طبق قرارداد Backend، POST مجدد لینک قبلی را revoke می‌کند؛
+     * UI فقط پس از تأیید آگاهانهٔ کاربر این متد را صدا می‌زند.
+     */
+    fun regenerateInvoicePublicLink(
+        invoiceId: String,
+        onReady: (InvoicePublicLink) -> Unit = {}
+    ) = requestInvoicePublicLink(invoiceId, replaceExisting = true, onReady = onReady)
+
+    private fun requestInvoicePublicLink(
+        invoiceId: String,
+        replaceExisting: Boolean,
+        onReady: (InvoicePublicLink) -> Unit
     ) {
         val id = invoiceId.trim()
         if (id.isBlank()) return
-        invoicePublicLinks[id]?.let {
-            onReady(it)
-            return
+        if (!replaceExisting) {
+            invoicePublicLinks[id]?.let {
+                onReady(it)
+                return
+            }
         }
         val repository = repositoryOrNull
         if (repository == null) {
@@ -1029,10 +1046,14 @@ class AppState(private val scope: CoroutineScope) {
             try {
                 val link = repository.createInvoicePublicLink(id)
                 invoicePublicLinks[id] = link
-                showToast("لینک عمومی فاکتور آماده شد.")
+                showToast(
+                    if (replaceExisting) "لینک جدید آماده شد؛ لینک قبلی باطل شد."
+                    else "لینک عمومی فاکتور آماده شد."
+                )
                 onReady(link)
             } catch (e: Exception) {
-                showToast("ساخت لینک فاکتور ناموفق بود: ${errorMessage(e)}")
+                val action = if (replaceExisting) "ساخت لینک جدید" else "ساخت لینک"
+                showToast("$action فاکتور ناموفق بود: ${errorMessage(e)}")
             } finally {
                 invoicePublicLinkLoadingIds.remove(id)
             }
