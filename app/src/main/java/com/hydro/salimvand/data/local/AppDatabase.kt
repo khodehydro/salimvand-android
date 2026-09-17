@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [
@@ -18,7 +20,7 @@ import androidx.room.RoomDatabase
         DraftInvoiceEntity::class,
         ServerInvoiceEntity::class
     ],
-    version = 6,
+    version = 7,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -29,9 +31,21 @@ abstract class AppDatabase : RoomDatabase() {
     companion object {
         private const val DB_NAME = "salimvand.db"
 
+        /**
+         * فقط یک ستون cache اضافه می‌شود؛ نباید با ارتقای برنامه صف آفلاین و
+         * پیش‌نویس‌های کاربر حذف شوند. مقدار خالی تا نخستین sync کاملاً معتبر است.
+         */
+        private val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE products ADD COLUMN priceUpdatedAtJalali TEXT NOT NULL DEFAULT ''"
+                )
+            }
+        }
+
         fun build(context: Context): AppDatabase =
             Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, DB_NAME)
-                // تغییر نسخه باعث بازسازی کش محلی می‌شود؛ دادهٔ معتبر دوباره از سرور گرفته خواهد شد
+                .addMigrations(MIGRATION_6_7)
                 .fallbackToDestructiveMigration()
                 .build()
     }

@@ -33,6 +33,7 @@ import com.hydro.salimvand.data.DemoData
 import com.hydro.salimvand.data.OperationLog
 import com.hydro.salimvand.data.PaymentMethod
 import com.hydro.salimvand.data.Product
+import com.hydro.salimvand.data.PriceHistoryEntry
 import com.hydro.salimvand.data.ProductDraft
 import com.hydro.salimvand.data.Shelf
 import com.hydro.salimvand.data.StockMode
@@ -75,6 +76,8 @@ sealed class AppSheetState {
     data class EditProduct(val productId: String) : AppSheetState()
     /** تاریخچهٔ تغییرات یک قلم موجودی */
     data class Transactions(val productId: String) : AppSheetState()
+    /** روند قیمت فروش یک قلم موجودی (برای مدیریت تورم) */
+    data class PriceHistory(val productId: String) : AppSheetState()
     /** جست‌وجو با بارکد */
     object Barcode : AppSheetState()
     /** جزئیات فاکتور صادرشده + پرداخت مانده */
@@ -161,6 +164,13 @@ class AppState(private val scope: CoroutineScope) {
     var productTransactions by mutableStateOf<List<StockTransaction>>(emptyList())
         private set
     var transactionsTitle by mutableStateOf("")
+        private set
+
+    var priceHistoryLoading by mutableStateOf(false)
+        private set
+    var productPriceHistory by mutableStateOf<List<PriceHistoryEntry>>(emptyList())
+        private set
+    var priceHistoryTitle by mutableStateOf("")
         private set
 
     var barcodeLoading by mutableStateOf(false)
@@ -524,8 +534,8 @@ class AppState(private val scope: CoroutineScope) {
                     )
                 )
                 showToast(
-                    "محصول کاتالوگ در صف ارسال قرار گرفت. اطلاعات موجودی پس از " +
-                        "تکمیل Command رسمی سرور قابل ثبت خواهند بود."
+                    "محصول کاتالوگ در صف ارسال قرار گرفت. برای ثبت قیمت و مشخصات موجودی، " +
+                        "ابتدا باید قلم موجودی آن در سرور ایجاد شود."
                 )
                 repository.pushNow()
             } catch (e: Exception) {
@@ -537,45 +547,87 @@ class AppState(private val scope: CoroutineScope) {
     }
 
     /**
-     * ویرایش محصول: فقط فیلدهای تغییر یافته به‌صورت Command ارسال می‌شود.
-     * اگر محصول هنوز در صف ایجاد است، ویرایش روی همان عملیات ادغام می‌گردد.
+     * ویرایش کاتالوگ و قیمت فروش. هر دامنه با Command رسمی خودش در صف آفلاین
+     * می‌رود: product.update برای کاتالوگ و inventory.update_metadata برای قیمت.
+     * این جداسازی باعث می‌شود سرور تغییر قیمت را دقیقاً یک بار stamp و audit کند.
      */
-    fun updateProductOnServer(productId: String, fields: Map<String, String>) {
-        if (fields.isEmpty()) {
-            showToast("تغییری برای ثبت وجود ندارد.")
-            return
-        }
-        val repository = repositoryOrNull ?: return
+    fun updateProductOnServer(
+        productId: String,
+        fields: Map<String, String>,
+        salePriceRial: Long? = null
+    ): Boolean {
+        val product = productById(productId) ?: return false
         val catalogFields = OperationPayloads.supportedCatalogProductFields(fields)
-        val ignoredInventoryFields = OperationPayloads.unsupportedInventoryProductFields(fields)
-        if (catalogFields.isEmpty()) {
-            showToast("قیمت، بارکد، برند و حداقل موجودی در API فعلی فقط از مسیر موجودی قابل تغییرند؛ این تغییر ثبت نشد.")
-            return
+        val hasPriceChange = salePriceRial != null && salePriceRial != product.sellPrice
+
+        if (salePriceRial != null && salePriceRial < 0L) {
+            showToast("قیمت فروش نمی‌تواند منفی باشد.")
+            return false
         }
+        if (hasPriceChange && product.itemId.isBlank()) {
+            showToast("این کالا هنوز شناسهٔ موجودی سرور ندارد؛ پس از همگام‌سازی قیمت را تغییر دهید.")
+            return false
+        }
+        if (hasPriceChange) {
+            inventoryRoleError(storeOrNull?.userRole)?.let {
+                showToast(it)
+                return false
+            }
+        }
+        if (catalogFields.isEmpty() && !hasPriceChange) {
+            showToast("تغییری برای ثبت وجود ندارد.")
+            return false
+        }
+
+        val repository = repositoryOrNull
+        if (repository == null) {
+            // حالت نمونه صرفاً بازخورد UI دارد؛ بدون سرور تاریخ معتبر تولید نمی‌شود.
+            if (hasPriceChange) updateProduct(productId) { it.copy(sellPrice = salePriceRial!!) }
+            showToast("برای ثبت قیمت و تاریخچه، اتصال به سرور لازم است.")
+            return false
+        }
+
         scope.launch {
             try {
-                val merged = repository.mergePendingProductCreate(productId, catalogFields)
-                if (ignoredInventoryFields.isNotEmpty()) {
-                    showToast("فقط مشخصات کاتالوگ ثبت می‌شود؛ تغییرات موجودی تا تکمیل API سرور ارسال نشد.")
+                var catalogMergedIntoDraft = false
+                var queuedCatalog = false
+                if (catalogFields.isNotEmpty()) {
+                    catalogMergedIntoDraft = repository.mergePendingProductCreate(productId, catalogFields)
+                    if (!catalogMergedIntoDraft) {
+                        repository.enqueue(
+                            type = ApiConfig.OP_PRODUCT_UPDATE,
+                            payload = OperationPayloads.productUpdate(productId, catalogFields),
+                            title = "ویرایش محصول ${product.name}".trim(),
+                            relatedId = productId
+                        )
+                    }
+                    queuedCatalog = true
                 }
-                if (merged) {
-                    showToast("ویرایش روی پیش‌نویسِ در صف ادغام شد.")
-                    repository.pushNow()
-                    return@launch
+                if (hasPriceChange) {
+                    repository.enqueue(
+                        type = ApiConfig.OP_INVENTORY_UPDATE_METADATA,
+                        payload = OperationPayloads.inventoryUpdateMetadata(product.itemId, salePriceRial!!),
+                        title = "ویرایش قیمت فروش ${product.name}".trim(),
+                        relatedId = productId
+                    )
                 }
-                val productName = productById(productId)?.name.orEmpty()
-                repository.enqueue(
-                    type = ApiConfig.OP_PRODUCT_UPDATE,
-                    payload = OperationPayloads.productUpdate(productId, catalogFields),
-                    title = "ویرایش محصول $productName".trim(),
-                    relatedId = productId
-                )
-                showToast("ویرایش در صف ارسال قرار گرفت.")
+
+                val feedback = when {
+                    hasPriceChange && queuedCatalog ->
+                        "ویرایش محصول و قیمت فروش در صف همگام‌سازی قرار گرفت."
+                    hasPriceChange ->
+                        "قیمت فروش در صف همگام‌سازی قرار گرفت؛ تاریخ مؤثر پس از تأیید سرور ثبت می‌شود."
+                    catalogMergedIntoDraft -> "ویرایش روی پیش‌نویسِ در صف ادغام شد."
+                    else -> "ویرایش در صف ارسال قرار گرفت."
+                }
+                showToast(feedback)
+                // ارسال سریع اختیاری است؛ خود صف و operationId برای قطع اینترنت و retry پایدارند.
                 repository.pushNow()
             } catch (e: Exception) {
                 showToast("ثبت ویرایش ناموفق بود: ${errorMessage(e)}")
             }
         }
+        return true
     }
 
     // ---------- فاکتور ----------
@@ -1119,6 +1171,27 @@ class AppState(private val scope: CoroutineScope) {
                 showToast("دریافت تاریخچه ناموفق: ${errorMessage(e)}")
             } finally {
                 transactionsLoading = false
+            }
+        }
+    }
+
+    /** دریافت روند قیمت فروش با تاریخ شمسی تولیدشده در سرور. */
+    fun loadPriceHistory(productId: String) {
+        val product = productById(productId) ?: return
+        priceHistoryTitle = product.name
+        productPriceHistory = emptyList()
+        if (product.itemId.isBlank()) {
+            showToast("این کالا هنوز شناسهٔ موجودی سرور ندارد.")
+            return
+        }
+        scope.launch {
+            priceHistoryLoading = true
+            try {
+                productPriceHistory = repositoryOrNull?.fetchPriceHistory(product.itemId).orEmpty()
+            } catch (e: Exception) {
+                showToast("دریافت تاریخچهٔ قیمت ناموفق: ${errorMessage(e)}")
+            } finally {
+                priceHistoryLoading = false
             }
         }
     }
@@ -1677,6 +1750,12 @@ class AppState(private val scope: CoroutineScope) {
         return "نقش کاربری شما اجازهٔ صدور فاکتور ندارد (نقش: $role)."
     }
 
+    /** محدودیت client-side برای بازخورد سریع؛ سرور همچنان مرجع نهایی مجوز است. */
+    private fun inventoryRoleError(role: String?): String? {
+        if (ApiConfig.isInventoryRoleAllowed(role)) return null
+        return "نقش کاربری شما اجازهٔ تغییر قیمت و مشخصات موجودی را ندارد (نقش: $role)."
+    }
+
     private fun loginErrorMessage(e: Exception): String = when (e) {
         is ApiException -> when (e.statusCode) {
             401, 403 -> "نام کاربری یا رمز عبور اشتباه است."
@@ -1831,7 +1910,8 @@ private fun ProductEntity.toProduct(): Product = Product(
     isLocalDraft = isLocalDraft,
     imageUrl = imageUrl,
     pendingImagePath = pendingImagePath,
-    description = description
+    description = description,
+    priceUpdatedAtJalali = priceUpdatedAtJalali
 )
 
 private fun ServerInvoiceEntity.toServerInvoice(): ServerInvoice {

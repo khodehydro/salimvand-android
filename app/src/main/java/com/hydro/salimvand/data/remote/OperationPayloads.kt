@@ -36,6 +36,16 @@ object OperationPayloads {
         }
 
     /**
+     * ویرایش متادیتای یک قلم موجودی. قیمت فروش بر حسب ریال و به‌صورت رشتهٔ
+     * دقیق ارسال می‌شود تا در صف آفلاین هیچ‌وقت دقت مبلغ از دست نرود.
+     */
+    fun inventoryUpdateMetadata(itemId: String, salePriceRial: Long): JsonObject =
+        buildJsonObject {
+            put("itemId", itemId)
+            put("salePrice", salePriceRial.toString())
+        }
+
+    /**
      * تصویر جزو create نیست و بعد از applied شدن محصول آپلود می‌شود.
      *
      * قرارداد فعلی Sync برای `product.create` فقط اطلاعات Catalog را persist
@@ -70,8 +80,9 @@ object OperationPayloads {
      * ویرایش محصول، فقط با فیلدهای قابل‌ذخیره در Catalog.
      *
      * قیمت، بارکد، برند، حداقل موجودی و قفسه متعلق به InventoryItem هستند؛ ارسال
-     * آن‌ها با product.update در Backend فعلی اثری ندارد. این محدودیت تا انتشار
-     * Command اتمی inventory setup سمت سرور صریح نگه داشته شده است.
+     * آن‌ها با product.update در Backend فعلی اثری ندارد. برای قلم موجودیِ موجود
+     * باید از inventory.update_metadata استفاده شود؛ محصول تازه هنوز ابتدا نیاز
+     * به ایجاد قلم موجودی و شناسهٔ itemId در سرور دارد.
      */
     fun productUpdate(productId: String, fields: Map<String, String>): JsonObject =
         buildJsonObject {

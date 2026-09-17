@@ -61,7 +61,9 @@ import com.hydro.salimvand.ui.theme.LocalAppColors
 import com.hydro.salimvand.util.dateTimeFa
 import com.hydro.salimvand.util.fa
 import com.hydro.salimvand.util.money
+import com.hydro.salimvand.util.moneyInputFa
 import com.hydro.salimvand.util.moneyRial
+import com.hydro.salimvand.util.normalizeDigits
 import com.hydro.salimvand.util.num
 
 /** جزئیات محصول: نمایش کامل + ویرایش + تاریخچه + عملیات موجودی */
@@ -166,6 +168,22 @@ fun ProductDetailContent(state: AppState, productId: String) {
                     )
                 }
             }
+            if (product.priceUpdatedAtJalali.isNotBlank()) {
+                Spacer(modifier = Modifier.height(8.dp))
+                InfoPill(
+                    text = "قیمت فعلی از ${product.priceUpdatedAtJalali}",
+                    tint = colors.brand700,
+                    background = colors.infoSoft
+                )
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            AppButton(
+                text = "تاریخچهٔ قیمت فروش",
+                onClick = { state.openSheet(AppSheetState.PriceHistory(productId)) },
+                icon = Icons.Outlined.History,
+                variant = AppButtonVariant.Outline,
+                modifier = Modifier.fillMaxWidth()
+            )
             Spacer(modifier = Modifier.height(10.dp))
             StockProgress(fraction = fraction, level = level)
             Spacer(modifier = Modifier.height(4.dp))
@@ -196,7 +214,7 @@ fun ProductDetailContent(state: AppState, productId: String) {
                 modifier = Modifier.weight(1f)
             )
             AppButton(
-                text = "تاریخچه",
+                text = "تاریخچهٔ موجودی",
                 onClick = { state.openSheet(AppSheetState.Transactions(productId)) },
                 icon = Icons.Outlined.History,
                 variant = AppButtonVariant.Outline,
@@ -254,7 +272,7 @@ private fun DetailRow(label: String, value: String, last: Boolean = false) {
     }
 }
 
-/** ویرایش محصول — فقط فیلدهای تغییریافته ارسال می‌شود (product.update) */
+/** ویرایش محصول — کاتالوگ و قیمت فروش با Commandهای رسمی جداگانه ثبت می‌شوند. */
 @Composable
 fun EditProductContent(state: AppState, productId: String) {
     val product = state.productById(productId) ?: return
@@ -264,9 +282,17 @@ fun EditProductContent(state: AppState, productId: String) {
     var partNumber by remember(productId) { mutableStateOf(product.partNumber) }
     var description by remember(productId) { mutableStateOf(product.description) }
     var status by remember(productId) { mutableStateOf(product.status) }
+    // ورودی مبلغ برای اپراتور تومان است؛ state دامین و API همچنان ریال دقیق نگه می‌دارند.
+    var sellPriceText by remember(productId) {
+        mutableStateOf((product.sellPrice / 10L).toString().moneyInputFa())
+    }
     var submitted by remember(productId) { mutableStateOf(false) }
 
     val nameError = submitted && name.trim().length < 3
+    val sellPriceRial = sellPriceText.normalizeDigits().filter(Char::isDigit)
+        .toLongOrNull()
+        ?.let { it * 10L }
+    val sellPriceError = submitted && sellPriceRial == null
 
     Column {
         SheetHeader(
@@ -303,17 +329,34 @@ fun EditProductContent(state: AppState, productId: String) {
         Spacer(modifier = Modifier.height(8.dp))
         AppCard(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(10.dp)) {
             Text(
-                text = "مشخصات موجودی",
+                text = "قیمت فروش",
                 style = MaterialTheme.typography.labelMedium,
                 color = colors.text2
             )
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(6.dp))
+            AppTextField(
+                value = sellPriceText,
+                onValueChange = { sellPriceText = it.moneyInputFa() },
+                label = "قیمت فروش (تومان)",
+                placeholder = "مثال: ۲۵۰٬۰۰۰",
+                keyboardType = KeyboardType.Number,
+                isError = sellPriceError,
+                errorText = "قیمت فروش را با رقم وارد کنید."
+            )
+            Spacer(modifier = Modifier.height(5.dp))
             Text(
-                text = "برند، بارکد، قیمت و حداقل موجودی فعلاً فقط نمایش داده می‌شوند. " +
-                    "ثبت ویرایش آن‌ها منتظر Command رسمی موجودی در سرور است.",
+                text = "با تغییر واقعی قیمت، سرور زمان مؤثر را خودکار ثبت می‌کند و در تاریخچه قابل مشاهده است.",
                 style = MaterialTheme.typography.labelSmall,
                 color = colors.text3
             )
+            if (product.priceUpdatedAtJalali.isNotBlank()) {
+                Spacer(modifier = Modifier.height(5.dp))
+                InfoPill(
+                    text = "قیمت فعلی از ${product.priceUpdatedAtJalali}",
+                    tint = colors.brand700,
+                    background = colors.infoSoft
+                )
+            }
         }
         Spacer(modifier = Modifier.height(8.dp))
         AppTextField(
@@ -353,7 +396,7 @@ fun EditProductContent(state: AppState, productId: String) {
                 text = "ثبت ویرایش",
                 onClick = {
                     submitted = true
-                    if (name.trim().length < 3) return@AppButton
+                    if (name.trim().length < 3 || sellPriceRial == null) return@AppButton
                     val fields = mutableMapOf<String, String>()
                     if (name.trim() != product.name) fields["name"] = name.trim()
                     if (partNumber.trim() != product.partNumber) fields["partNumber"] = partNumber.trim()
@@ -361,18 +404,135 @@ fun EditProductContent(state: AppState, productId: String) {
                     val oldStatus = if (product.status == ProductStatus.ACTIVE) "active" else "hidden"
                     if (newStatus != oldStatus) fields["status"] = newStatus
                     if (description.trim() != product.description) fields["description"] = description.trim()
-                    if (fields.isEmpty()) {
+                    val priceChanged = sellPriceRial != product.sellPrice
+                    if (fields.isEmpty() && !priceChanged) {
                         state.showToast("تغییری برای ثبت وجود ندارد.")
                         return@AppButton
                     }
-                    state.updateProductOnServer(productId, fields)
-                    state.closeSheet()
+                    if (state.updateProductOnServer(productId, fields, sellPriceRial)) {
+                        state.closeSheet()
+                    }
                 },
                 icon = Icons.Outlined.Edit,
                 modifier = Modifier.weight(1f)
             )
         }
     }
+}
+
+/** تاریخچهٔ تغییرهای قیمت فروش؛ برای کنترل افزایش قیمت‌ها در طول زمان. */
+@Composable
+fun PriceHistoryContent(state: AppState, productId: String) {
+    val colors = LocalAppColors.current
+    LaunchedEffect(productId) { state.loadPriceHistory(productId) }
+
+    Column {
+        SheetHeader(
+            title = "تاریخچهٔ قیمت فروش",
+            subtitle = state.priceHistoryTitle.ifBlank { "روند قیمت این کالا" },
+            onClose = { state.closeSheet() },
+            icon = Icons.Outlined.History
+        )
+        Spacer(modifier = Modifier.height(12.dp))
+
+        when {
+            state.priceHistoryLoading -> {
+                repeat(3) {
+                    AppCard(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 8.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(0.65f)
+                                .height(14.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(colors.surface3)
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(0.42f)
+                                .height(10.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(colors.surface3)
+                        )
+                    }
+                }
+            }
+            state.productPriceHistory.isEmpty() -> {
+                EmptyState(
+                    icon = Icons.Outlined.History,
+                    message = "تغییر قیمتی ثبت نشده است.",
+                    hint = "هر تغییر واقعی قیمت فروش، پس از تأیید سرور در این بخش ثبت می‌شود."
+                )
+            }
+            else -> {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    state.productPriceHistory.forEach { entry ->
+                        AppCard(
+                            modifier = Modifier.fillMaxWidth(),
+                            contentPadding = PaddingValues(10.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "قیمت فروش جدید",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = colors.text3
+                                    )
+                                    Text(
+                                        text = "${entry.newSalePrice.moneyRial()} تومان",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = colors.text
+                                    )
+                                }
+                                InfoPill(
+                                    text = priceHistorySourceLabel(entry.source),
+                                    tint = colors.brand700,
+                                    background = colors.infoSoft
+                                )
+                            }
+                            if (entry.oldSalePrice != null) {
+                                Spacer(modifier = Modifier.height(5.dp))
+                                Text(
+                                    text = "قیمت پیشین: ${entry.oldSalePrice.moneyRial()} تومان",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.text2
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(5.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = entry.changedAtJalali,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = colors.text3,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                if (entry.userName.isNotBlank()) {
+                                    Text(
+                                        text = entry.userName,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = colors.text3,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun priceHistorySourceLabel(source: String): String = when (source.trim().lowercase()) {
+    "android" -> "اپلیکیشن"
+    "panel" -> "پنل"
+    "import" -> "ورود اطلاعات"
+    else -> "ثبت‌شده"
 }
 
 /** تاریخچهٔ تغییرات یک قلم موجودی (از سرور) */

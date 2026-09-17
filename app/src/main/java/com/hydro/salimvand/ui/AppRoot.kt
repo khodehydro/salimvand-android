@@ -36,6 +36,7 @@ import com.hydro.salimvand.ui.sheets.CustomerPickerContent
 import com.hydro.salimvand.ui.sheets.EditProductContent
 import com.hydro.salimvand.ui.sheets.InvoiceDetailContent
 import com.hydro.salimvand.ui.sheets.ProductDetailContent
+import com.hydro.salimvand.ui.sheets.PriceHistoryContent
 import com.hydro.salimvand.ui.sheets.ProductPickerContent
 import com.hydro.salimvand.ui.sheets.StockSheetContent
 import com.hydro.salimvand.ui.sheets.SyncQueueContent
@@ -153,6 +154,7 @@ private fun MainShell(state: AppState) {
                 is AppSheetState.ProductDetail -> ProductDetailContent(state, sheet.productId)
                 is AppSheetState.EditProduct -> EditProductContent(state, sheet.productId)
                 is AppSheetState.Transactions -> TransactionsContent(state, sheet.productId)
+                is AppSheetState.PriceHistory -> PriceHistoryContent(state, sheet.productId)
                 is AppSheetState.InvoiceDetail -> InvoiceDetailContent(state, sheet.invoiceId)
                 null -> Unit
             }

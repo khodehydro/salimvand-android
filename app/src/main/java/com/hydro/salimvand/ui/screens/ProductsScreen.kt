@@ -707,6 +707,14 @@ private fun ProductCard(
                         color = colors.text3
                     )
                 }
+                if (product.priceUpdatedAtJalali.isNotBlank()) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    InfoPill(
+                        text = "قیمت از ${product.priceUpdatedAtJalali}",
+                        tint = colors.brand700,
+                        background = colors.infoSoft
+                    )
+                }
                 Spacer(modifier = Modifier.height(7.dp))
                 StockProgress(fraction = fraction, level = level)
             }

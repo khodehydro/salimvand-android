@@ -75,6 +75,8 @@ data class ProductEntity(
     /** قیمت‌ها به ریال (قرارداد بک‌اند 5d71ef4: تبدیل به تومان فقط در UI) */
     val buyPrice: Long = 0L,
     val sellPrice: Long = 0L,
+    /** تاریخ شمسی مؤثر شدن قیمت فروش فعلی؛ از sync payload قلم موجودی می‌آید. */
+    val priceUpdatedAtJalali: String = "",
     val stock: Int = 0,
     val minStock: Int = 0,
     val unit: String = "عدد",

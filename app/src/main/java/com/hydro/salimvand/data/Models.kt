@@ -86,7 +86,9 @@ data class Product(
     val imageUrl: String = "",
     /** مسیر فایل محلی تصویرِ در انتظار آپلود (پس از applied شدن آپلود می‌شود) */
     val pendingImagePath: String = "",
-    val description: String = ""
+    val description: String = "",
+    /** تاریخ شمسی‌ای که قیمت فروش فعلی از آن مؤثر است؛ از InventoryItem سرور می‌آید. */
+    val priceUpdatedAtJalali: String = ""
 )
 
 /** واحدهای شمارش کالا */
@@ -100,6 +102,16 @@ data class InventorySummary(
     val saleValue: Long = 0L,
     val lowStockCount: Int = 0,
     val outOfStockCount: Int = 0
+)
+
+/** یک رویداد از تاریخچهٔ قیمت فروش یک قلم موجودی (همهٔ مبالغ ریال‌اند). */
+data class PriceHistoryEntry(
+    val id: String,
+    val oldSalePrice: Long?,
+    val newSalePrice: Long,
+    val changedAtJalali: String,
+    val source: String = "",
+    val userName: String = ""
 )
 
 /** یک قلم از فاکتور صادرشده (قیمت واحد به ریال؛ نمایش در UI به تومان) */

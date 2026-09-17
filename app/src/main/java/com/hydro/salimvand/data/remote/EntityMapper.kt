@@ -3,6 +3,7 @@ package com.hydro.salimvand.data.remote
 import com.hydro.salimvand.data.CategoryIcon
 import com.hydro.salimvand.data.InventorySummary
 import com.hydro.salimvand.data.Product
+import com.hydro.salimvand.data.PriceHistoryEntry
 import com.hydro.salimvand.data.StockTransaction
 import com.hydro.salimvand.data.local.BrandEntity
 import com.hydro.salimvand.data.local.CategoryEntity
@@ -99,6 +100,8 @@ object EntityMapper {
         // فقط در UI به تومان تبدیل می‌گردند (قرارداد بک‌اند 5d71ef4)
         val sellPrice = pickAmount(scopes, *SELL_PRICE_KEYS) ?: 0L
         val buyPrice = pickAmount(scopes, *BUY_PRICE_KEYS) ?: 0L
+        // Backend تاریخ را از خود InventoryItem می‌فرستد، نه از product snapshot.
+        val priceUpdatedAtJalali = pickText(scopes, "priceUpdatedAtJalali", "salePriceUpdatedAtJalali").orEmpty()
         val minStock = pickCount(scopes, *MIN_STOCK_KEYS) ?: 0
 
         // قفسه: یا نام/کد مستقیم، یا شناسه‌ای که به نام ترجمه می‌شود
@@ -128,6 +131,7 @@ object EntityMapper {
             warehouse = pickText(scopes, "warehouse", "warehouseName", "parentLocation", "parentLocationName", "locationParent").orEmpty(),
             buyPrice = buyPrice,
             sellPrice = sellPrice,
+            priceUpdatedAtJalali = priceUpdatedAtJalali,
             stock = stock,
             minStock = minStock,
             unit = pickText(scopes, "unit", "unitName", "uom").orEmpty().ifBlank { "عدد" },
@@ -157,6 +161,7 @@ object EntityMapper {
         warehouse = cached.warehouse,
         buyPrice = cached.buyPrice,
         sellPrice = cached.sellPrice,
+        priceUpdatedAtJalali = cached.priceUpdatedAtJalali,
         stock = cached.stock,
         minStock = cached.minStock,
         unit = cached.unit,
@@ -376,6 +381,17 @@ object EntityMapper {
         actor = JsonPick.text(raw, "actor", "actorName", "user", "userName", "createdBy").orEmpty(),
         createdAt = parseTime(JsonPick.text(raw, "createdAt", "created_at", "date", "at"))
             ?: System.currentTimeMillis()
+    )
+
+    /** تاریخچهٔ قیمت فروش؛ مبلغ‌ها دقیق و ریالی‌اند و تاریخ شمسی از سرور می‌آید. */
+    fun priceHistory(raw: JsonElement): PriceHistoryEntry = PriceHistoryEntry(
+        id = JsonPick.text(raw, "id", "_id").orEmpty(),
+        oldSalePrice = JsonPick.number(raw, "oldSalePrice", "oldPrice"),
+        newSalePrice = JsonPick.number(raw, "newSalePrice", "salePrice", "newPrice") ?: 0L,
+        changedAtJalali = JsonPick.text(raw, "changedAtJalali", "priceUpdatedAtJalali").orEmpty()
+            .ifBlank { "تاریخ نامشخص" },
+        source = JsonPick.text(raw, "source").orEmpty(),
+        userName = JsonPick.text(raw, "userName", "actor", "actorName").orEmpty()
     )
 
     /** تبدیل زمان ISO سرور به میلی‌ثانیه */

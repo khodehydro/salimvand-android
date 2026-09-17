@@ -48,6 +48,9 @@ object ApiConfig {
     /** تاریخچهٔ تغییرات یک قلم: GET /inventory/items/{id}/transactions */
     fun itemTransactions(inventoryItemId: String): String = "/inventory/items/$inventoryItemId/transactions"
 
+    /** تاریخچهٔ قیمت فروش: GET /inventory/items/{id}/price-history */
+    fun itemPriceHistory(inventoryItemId: String): String = "/inventory/items/$inventoryItemId/price-history"
+
     /** مشخصات یک محصول: GET /products/{id} */
     fun productDetail(productId: String): String = "/products/$productId"
 
@@ -83,6 +86,7 @@ object ApiConfig {
     const val OP_INVENTORY_RECEIVE = "inventory.receive"
     const val OP_INVENTORY_ADJUST = "inventory.adjust"
     const val OP_INVENTORY_TRANSFER = "inventory.transfer"
+    const val OP_INVENTORY_UPDATE_METADATA = "inventory.update_metadata"
     const val OP_PRODUCT_CREATE = "product.create"
     const val OP_PRODUCT_UPDATE = "product.update"
     const val OP_INVOICE_CREATE = "invoice.create"
@@ -92,6 +96,9 @@ object ApiConfig {
     /** نقش‌های مجاز صدور/پرداخت فاکتور طبق اعلام ایجنت سرور */
     val INVOICE_ALLOWED_ROLES = setOf("seller", "manager", "super_admin")
 
+    /** نقش‌های مجاز برای تغییر قیمت و سایر metadata قلم موجودی. */
+    val INVENTORY_ALLOWED_ROLES = setOf("warehouse", "manager", "super_admin")
+
     /**
      * آیا این نقش اجازهٔ صدور فاکتور دارد؟
      * نقش خالی یعنی هنوز از GET /auth/me خوانده نشده — در این حالت ارسال را
@@ -99,6 +106,10 @@ object ApiConfig {
      */
     fun isInvoiceRoleAllowed(role: String?): Boolean =
         role.isNullOrBlank() || role.trim().lowercase() in INVOICE_ALLOWED_ROLES
+
+    /** نقش خالی فقط قبل از بارگیری پروفایل است؛ تصمیم نهایی همچنان با سرور می‌ماند. */
+    fun isInventoryRoleAllowed(role: String?): Boolean =
+        role.isNullOrBlank() || role.trim().lowercase() in INVENTORY_ALLOWED_ROLES
 
     // ---- وضعیت‌های محلی (طبق بخش ۱۶ نقشهٔ راه) ----
     const val STATUS_DRAFT = "draft"

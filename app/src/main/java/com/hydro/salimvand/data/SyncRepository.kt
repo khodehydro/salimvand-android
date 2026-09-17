@@ -19,6 +19,7 @@ import com.hydro.salimvand.data.remote.ApiService
 import com.hydro.salimvand.data.CartLine
 import com.hydro.salimvand.data.InventorySummary
 import com.hydro.salimvand.data.StockTransaction
+import com.hydro.salimvand.data.PriceHistoryEntry
 import com.hydro.salimvand.data.remote.CategoryDto
 import com.hydro.salimvand.data.remote.ChangeDto
 import com.hydro.salimvand.data.remote.CustomerDto
@@ -151,7 +152,11 @@ class SyncRepository(
     // ------------------------------------------------------------------ بوت‌استرپ و Pull
 
     suspend fun bootstrapIfNeeded(force: Boolean = false) {
-        if (!force && syncDao.state(KEY_BOOTSTRAP) != null) return
+        // نسخهٔ اول برنامه این تاریخ را در cache نداشت. یک bootstrap کم‌هزینه پس
+        // از ارتقا لازم است تا badgeهای کالاهای قدیمی هم تاریخ شمسی سرور بگیرند.
+        val alreadyBootstrapped = syncDao.state(KEY_BOOTSTRAP) != null
+        val hasPriceDates = syncDao.state(KEY_PRICE_DATE_BOOTSTRAP) != null
+        if (!force && alreadyBootstrapped && hasPriceDates) return
         val data = api.bootstrap()
         db.withTransaction {
             applyProducts(data.products, data.inventory, data.locations)
@@ -161,6 +166,7 @@ class SyncRepository(
             applyCustomers(data.customers)
             syncDao.upsertState(SyncStateEntity(KEY_CURSOR, data.cursor))
             syncDao.upsertState(SyncStateEntity(KEY_BOOTSTRAP, System.currentTimeMillis().toString()))
+            syncDao.upsertState(SyncStateEntity(KEY_PRICE_DATE_BOOTSTRAP, "1"))
         }
         // دادهٔ واقعی موجودی و قیمت‌ها از /inventory/items می‌آید
         syncInventory()
@@ -217,10 +223,17 @@ class SyncRepository(
         }
     }
 
-    /** دادهٔ سرور authoritative است، جز فایل image که هنوز فقط روی دستگاه وجود دارد. */
+    /**
+     * دادهٔ سرور authoritative است، جز فایل تصویرِ دستگاه و تاریخ شمسی price badge.
+     * GET /inventory/items تاریخ ISO خام دارد اما date Jalali را ندارد؛ پس مقدار
+     * cache فقط با sync payloadی که آن کلید را دارد بازنویسی می‌شود.
+     */
     private suspend fun preservePendingImage(remote: ProductEntity): ProductEntity {
         val current = catalogDao.product(remote.id) ?: return remote
-        return remote.copy(pendingImagePath = current.pendingImagePath)
+        return remote.copy(
+            pendingImagePath = current.pendingImagePath,
+            priceUpdatedAtJalali = remote.priceUpdatedAtJalali.ifBlank { current.priceUpdatedAtJalali }
+        )
     }
 
     /** نامِ خوانای مکان‌ها بر اساس شناسه یا کد (برای نمایش قفسه روی کارت محصول) */
@@ -247,6 +260,9 @@ class SyncRepository(
         recoverStuckOperations()
         pushPending()
         runCatching { uploadPendingImages() }
+        // قیمتِ تأییدشده و تاریخ مؤثر آن در sync change می‌آید؛ Pull بلافاصله بعد
+        // از ارسال باعث می‌شود badge منتظر polling دوره‌ای نماند.
+        runCatching { pull(maxPages = 3) }
         syncInventory()
         runCatching { syncInvoices() }
     }
@@ -353,6 +369,9 @@ class SyncRepository(
             .filter { it.id.isNotBlank() }
             .map { preservePendingImage(it) }
         if (entities.isNotEmpty()) catalogDao.upsertProducts(entities)
+        // Bootstrap inventory payload includes the server-formatted price date.
+        // Apply it after product snapshots exist so no badge is lost on first launch.
+        applyInventory(inventory, now)
         if (entities.isNotEmpty() && !sampleLogged) {
             sampleLogged = true
             Log.d(TAG, "کلیدهای محصول نمونه از سرور: ${(products.first() as? JsonObject)?.keys}")
@@ -366,15 +385,36 @@ class SyncRepository(
         }
     }
 
+    /**
+     * اعمال snapshot/change قلم موجودی بدون پاک‌کردن مشخصات کاتالوگ. تغییر قیمت
+     * باید هم مبلغ و هم تاریخ شمسیِ مؤثر را با هم بروز کند؛ product payload این
+     * دو فیلد را ندارد و نباید جایگزین این منبع حقیقت شود.
+     */
     private suspend fun applyInventory(inventory: List<JsonElement>, now: Long = System.currentTimeMillis()) {
-        val (stockMap, itemMap) = EntityMapper.inventoryIndex(inventory)
-        stockMap.forEach { (productId, quantity) ->
+        inventory.forEach { raw ->
+            val productId = JsonPick.text(raw, "productId", "product_id").orEmpty()
+            if (productId.isBlank()) return@forEach
             val current = catalogDao.product(productId) ?: return@forEach
+            val mapped = EntityMapper.product(raw, emptyMap(), emptyMap(), emptyMap(), now)
+            val rawObject = raw as? JsonObject
+            val hasPriceTimestamp = rawObject?.containsKey("priceUpdatedAtJalali") == true
             catalogDao.upsertProducts(
                 listOf(
                     current.copy(
-                        stock = quantity,
-                        itemId = itemMap[productId] ?: current.itemId,
+                        stock = JsonPick.count(raw, "quantity", "qty", "stock") ?: current.stock,
+                        itemId = mapped.itemId.ifBlank { current.itemId },
+                        buyPrice = JsonPick.number(raw, "purchasePrice", "buyPrice") ?: current.buyPrice,
+                        sellPrice = JsonPick.number(raw, "salePrice", "sellPrice") ?: current.sellPrice,
+                        minStock = JsonPick.count(raw, "minStock", "minimumStock") ?: current.minStock,
+                        locationId = JsonPick.text(raw, "locationId", "location_id").orEmpty()
+                            .ifBlank { current.locationId },
+                        // /inventory/items فعلاً تاریخِ فرمت‌شدهٔ شمسی ندارد؛ تنها
+                        // sync payload می‌تواند این cache را تغییر/پاک کند.
+                        priceUpdatedAtJalali = if (hasPriceTimestamp) {
+                            mapped.priceUpdatedAtJalali
+                        } else {
+                            current.priceUpdatedAtJalali
+                        },
                         updatedAt = now
                     )
                 )
@@ -1160,6 +1200,10 @@ class SyncRepository(
     suspend fun fetchTransactions(itemId: String): List<StockTransaction> =
         api.itemTransactions(itemId).map { EntityMapper.transaction(it) }
 
+    /** تاریخچهٔ قیمت فروش یک قلم موجودی (آنلاین، با تاریخ شمسی سرور). */
+    suspend fun fetchPriceHistory(itemId: String): List<PriceHistoryEntry> =
+        api.itemPriceHistory(itemId).map { EntityMapper.priceHistory(it) }
+
     /**
      * جست‌وجوی بارکد: اول کش محلی، بعد سرور.
      * نتیجهٔ سرور برای دفعات بعد کش می‌شود.
@@ -1369,6 +1413,8 @@ class SyncRepository(
         private const val KEY_COUNTER = "operation_counter"
         private const val KEY_INVOICE_OPTIONS = "invoice_options"
         private const val KEY_BOOTSTRAP = "last_bootstrap_at"
+        /** نسخهٔ bootstrap لازم برای پرکردن badge قیمت در cacheهای قدیمی. */
+        private const val KEY_PRICE_DATE_BOOTSTRAP = "price_date_bootstrap_v1"
 
         /** Backoff پیشنهادی نقشهٔ راه: ۱، ۲، ۵، ۱۵، ۳۰ و ۶۰ دقیقه */
         private val BACKOFF_MS = longArrayOf(60_000L, 120_000L, 300_000L, 900_000L, 1_800_000L, 3_600_000L)
@@ -1382,6 +1428,7 @@ class SyncRepository(
             ApiConfig.OP_INVENTORY_RECEIVE -> "افزایش موجودی"
             ApiConfig.OP_INVENTORY_ADJUST -> "اصلاح موجودی"
             ApiConfig.OP_INVENTORY_TRANSFER -> "انتقال موجودی"
+            ApiConfig.OP_INVENTORY_UPDATE_METADATA -> "ویرایش قیمت فروش"
             ApiConfig.OP_PRODUCT_CREATE -> "ایجاد محصول"
             ApiConfig.OP_PRODUCT_UPDATE -> "ویرایش محصول"
             ApiConfig.OP_INVOICE_CREATE -> "صدور فاکتور"

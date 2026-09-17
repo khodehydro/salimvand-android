@@ -242,7 +242,7 @@ fun CreateProductScreen(state: AppState, listState: LazyListState) {
                 Text(
                     text = "در API فعلی، ساخت محصول فقط مشخصات کاتالوگ را ثبت می‌کند. " +
                         "پس از تأیید محصول، موجودی را با «دریافت/اصلاح»، و محل را با «انتقال» ثبت کنید. " +
-                        "برند، بارکد، قیمت و حداقل موجودی تا انتشار Command رسمی سمت سرور قابل ثبت نیستند.",
+                        "پس از ایجاد قلم موجودی برای محصول در سرور، قیمت و مشخصات موجودی از جزئیات کالا قابل ویرایش هستند.",
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.text2
                 )

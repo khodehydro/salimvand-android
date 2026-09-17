@@ -265,6 +265,9 @@ class ApiService(private val store: SecureStore) {
     /** تاریخچهٔ تغییرات یک قلم: GET /inventory/items/{id}/transactions */
     suspend fun itemTransactions(itemId: String): List<JsonElement> = rows(ApiConfig.itemTransactions(itemId))
 
+    /** تاریخچهٔ قیمت فروش یک قلم: GET /inventory/items/{id}/price-history */
+    suspend fun itemPriceHistory(itemId: String): List<JsonElement> = rows(ApiConfig.itemPriceHistory(itemId))
+
     /** اقلام کم‌موجود و ناموجود: GET /inventory/low-stock */
     suspend fun lowStock(): List<JsonElement> = rows(ApiConfig.INVENTORY_LOW_STOCK)
 
