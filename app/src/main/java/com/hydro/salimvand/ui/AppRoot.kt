@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AddCircleOutline
@@ -83,7 +84,14 @@ private fun MainShell(state: AppState) {
             .fillMaxSize()
             .background(colors.background)
     ) {
-        Column(modifier = Modifier.fillMaxSize()) {
+        // در APIهای edge-to-edge، adjustResize به‌تنهایی تضمین نمی‌کند که محتوای
+        // Compose از IME فاصله بگیرد. این inset مرکزی همهٔ فرم‌های تب‌ها و ناوبری
+        // پایین را در فضای قابل مشاهده نگه می‌دارد.
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .imePadding()
+        ) {
             AppHeader(
                 title = "سلیم‌وند",
                 subtitle = headerSubtitle,

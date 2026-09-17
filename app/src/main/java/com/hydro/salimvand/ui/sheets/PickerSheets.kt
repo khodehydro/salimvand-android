@@ -47,6 +47,7 @@ import com.hydro.salimvand.ui.components.AppTextField
 import com.hydro.salimvand.ui.components.EmptyState
 import com.hydro.salimvand.ui.components.IconTile
 import com.hydro.salimvand.ui.components.InfoPill
+import com.hydro.salimvand.ui.components.ProductImageThumbnail
 import com.hydro.salimvand.ui.components.SheetHeader
 import com.hydro.salimvand.ui.components.SquareIconButton
 import com.hydro.salimvand.ui.icons.categoryIcon
@@ -63,6 +64,12 @@ import com.hydro.salimvand.util.num
 fun ProductPickerContent(state: AppState) {
     val colors = LocalAppColors.current
     var query by remember { mutableStateOf("") }
+    // پاسخ options تصویر ندارد. index را فقط هنگام تغییر کش موجودی بازسازی می‌کنیم؛
+    // جست‌وجوی زندهٔ محصول نباید برای هر سطر یک جست‌وجوی دوباره در کل موجودی انجام دهد.
+    val inventoryProducts = state.products.toList()
+    val cachedProductsByItemId = remember(inventoryProducts) {
+        inventoryProducts.filter { it.itemId.isNotBlank() }.associateBy { it.itemId }
+    }
 
     // منبع انتخاب در فاکتور: اقلام قابل فروش از options (در حالت نمونه: محصولات نمایشی)
     val source = if (state.invoiceOptionsLoaded) state.invoiceSaleItems else state.products
@@ -111,8 +118,13 @@ fun ProductPickerContent(state: AppState) {
         } else {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 results.forEach { product ->
+                    // پاسخ /invoices/options تصویر را برنمی‌گرداند. تصویر همان
+                    // آیتم موجودیِ cache‌شده با itemId مشترک است؛ از آن برای thumb
+                    // استفاده می‌کنیم، درحالی‌که قیمت/stock همچنان از options می‌آید.
+                    val cachedProduct = cachedProductsByItemId[product.itemId]
                     PickerProductRow(
                         product = product,
+                        thumbnailProduct = cachedProduct ?: product,
                         categoryName = state.categoryById(product.categoryId)?.name.orEmpty(),
                         icon = state.categoryById(product.categoryId)?.icon ?: CategoryIcon.ALL,
                         onAdd = {
@@ -134,6 +146,7 @@ fun ProductPickerContent(state: AppState) {
 @Composable
 private fun PickerProductRow(
     product: Product,
+    thumbnailProduct: Product,
     categoryName: String,
     icon: CategoryIcon,
     onAdd: () -> Unit
@@ -145,10 +158,10 @@ private fun PickerProductRow(
         contentPadding = PaddingValues(10.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconTile(
-                icon = categoryIcon(icon),
-                size = 42.dp,
-                iconSize = 19.dp
+            ProductImageThumbnail(
+                product = thumbnailProduct,
+                size = 46.dp,
+                fallbackIcon = categoryIcon(icon)
             )
             Spacer(modifier = Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {

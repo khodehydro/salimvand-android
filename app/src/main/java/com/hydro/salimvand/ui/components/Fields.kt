@@ -3,6 +3,7 @@ package com.hydro.salimvand.ui.components
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,14 +11,18 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.matchParentSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Remove
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -27,6 +32,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -36,10 +42,17 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
+import kotlinx.coroutines.launch
+import com.hydro.salimvand.R
+import com.hydro.salimvand.data.Product
 import com.hydro.salimvand.ui.theme.Dimens
 import com.hydro.salimvand.ui.theme.LocalAppColors
 import com.hydro.salimvand.ui.theme.Motion
@@ -66,6 +79,10 @@ fun AppTextField(
 ) {
     val colors = LocalAppColors.current
     var focused by remember { mutableStateOf(false) }
+    // یک قرارداد مرکزی برای تمام فرم‌های برنامه: با focus گرفتن هر فیلد، نزدیک‌ترین
+    // والد scrollable آن فیلد را بالای کیبورد می‌آورد (صفحه یا AppSheet).
+    val bringIntoViewRequester = remember { BringIntoViewRequester() }
+    val coroutineScope = rememberCoroutineScope()
     val borderColor by animateColorAsState(
         targetValue = when {
             isError -> colors.danger
@@ -76,7 +93,11 @@ fun AppTextField(
         label = "fieldBorder"
     )
 
-    Column(modifier = modifier.fillMaxWidth()) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .bringIntoViewRequester(bringIntoViewRequester)
+    ) {
         if (label != null) {
             Text(
                 text = label,
@@ -121,7 +142,14 @@ fun AppTextField(
                         onValueChange = onValueChange,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .onFocusChanged { focused = it.isFocused },
+                            .onFocusChanged {
+                                focused = it.isFocused
+                                if (it.isFocused) {
+                                    coroutineScope.launch {
+                                        bringIntoViewRequester.bringIntoView()
+                                    }
+                                }
+                            },
                         textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.text),
                         keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
                         enabled = enabled,
@@ -199,6 +227,52 @@ fun ValueWithLabel(
     Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         Text(text = value, style = MaterialTheme.typography.titleMedium, color = valueColor)
         Text(text = label, style = MaterialTheme.typography.labelSmall, color = colors.text3)
+    }
+}
+
+/**
+ * thumbnail یکپارچهٔ کالا برای جریان‌های فروش.
+ *
+ * در صورت نبود تصویر (یا خطای Coil) placeholder ثابت نمایش داده می‌شود تا اندازهٔ
+ * سطر و محل متن/قیمت هنگام بارگذاری جابه‌جا نشود. pendingImagePath هم برای محصولی
+ * که هنوز تصویرش در صف آپلود است قابل نمایش است.
+ */
+@Composable
+fun ProductImageThumbnail(
+    product: Product,
+    modifier: Modifier = Modifier,
+    size: Dp = 46.dp,
+    fallbackIcon: ImageVector = Icons.Outlined.Image
+) {
+    val colors = LocalAppColors.current
+    val imageModel = product.imageUrl.ifBlank { product.pendingImagePath }
+    val shape = RoundedCornerShape(Dimens.RadiusThumb)
+
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(shape)
+            .border(1.dp, colors.border, shape)
+            .background(colors.surface2),
+        contentAlignment = Alignment.Center
+    ) {
+        if (imageModel.isBlank()) {
+            Icon(
+                imageVector = fallbackIcon,
+                contentDescription = null,
+                tint = colors.brand500,
+                modifier = Modifier.size(size * 0.48f)
+            )
+        } else {
+            AsyncImage(
+                model = imageModel,
+                contentDescription = "تصویر ${product.name}",
+                modifier = Modifier.matchParentSize(),
+                contentScale = ContentScale.Crop,
+                placeholder = painterResource(R.drawable.product_placeholder),
+                error = painterResource(R.drawable.product_placeholder)
+            )
+        }
     }
 }
 

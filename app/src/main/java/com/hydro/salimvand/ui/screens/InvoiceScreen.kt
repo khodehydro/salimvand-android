@@ -58,6 +58,7 @@ import com.hydro.salimvand.ui.components.AppTextField
 import com.hydro.salimvand.ui.components.EmptyState
 import com.hydro.salimvand.ui.components.IconTile
 import com.hydro.salimvand.ui.components.InfoPill
+import com.hydro.salimvand.ui.components.ProductImageThumbnail
 import com.hydro.salimvand.ui.components.QuantityStepper
 import com.hydro.salimvand.ui.components.ScreenHeading
 import com.hydro.salimvand.ui.components.SectionHeader
@@ -176,9 +177,17 @@ fun InvoiceScreen(state: AppState, listState: LazyListState) {
             }
         } else {
             items(state.cart, key = { it.productId }) { line ->
+                val saleItem = state.productById(line.productId)
+                // گزینه‌های فاکتور تنها metadata فروش را دارند؛ تصویر را از رکورد
+                // cache‌شدهٔ همان inventory item می‌گیریم تا سبد هم thumbnail واقعی
+                // کالا را هم‌زمان با bottom sheet نشان بدهد.
+                val thumbnailProduct = saleItem?.let { item ->
+                    state.products.firstOrNull { it.itemId == item.itemId }
+                } ?: saleItem
                 CartLineRow(
                     line = line,
-                    product = state.productById(line.productId),
+                    product = saleItem,
+                    thumbnailProduct = thumbnailProduct,
                     locked = invoiceLocked,
                     onQuantityChange = { state.setCartQuantity(line.productId, it) },
                     onRemove = { state.removeFromCart(line.productId) }
@@ -486,6 +495,7 @@ private fun DraftBanner(draftNumber: String?, officialNumber: String?, status: S
 private fun CartLineRow(
     line: CartLine,
     product: Product?,
+    thumbnailProduct: Product?,
     locked: Boolean,
     onQuantityChange: (Int) -> Unit,
     onRemove: () -> Unit
@@ -493,11 +503,19 @@ private fun CartLineRow(
     val colors = LocalAppColors.current
     AppCard(modifier = Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconTile(
-                icon = Icons.Outlined.Receipt,
-                size = 40.dp,
-                iconSize = 18.dp
-            )
+            if (thumbnailProduct != null) {
+                ProductImageThumbnail(
+                    product = thumbnailProduct,
+                    size = 46.dp,
+                    fallbackIcon = Icons.Outlined.Receipt
+                )
+            } else {
+                IconTile(
+                    icon = Icons.Outlined.Receipt,
+                    size = 46.dp,
+                    iconSize = 20.dp
+                )
+            }
             Spacer(modifier = Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(

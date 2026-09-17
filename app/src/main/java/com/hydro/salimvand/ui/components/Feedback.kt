@@ -23,6 +23,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -192,7 +194,14 @@ fun AppSheet(
 
         AnimatedVisibility(
             visible = visible,
-            modifier = Modifier.align(Alignment.BottomCenter),
+            // AppSheet یک overlay سفارشی است، پس Material به‌صورت خودکار insetهای
+            // سیستم را برایش اعمال نمی‌کند. با هر دو inset، کف شیت همیشه بالای
+            // navigation bar و هنگام تایپ بالای IME می‌ایستد. Compose insetها را
+            // مصرف می‌کند، بنابراین در زمان نمایش کیبورد padding دوبل نمی‌شود.
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .imePadding(),
             enter = slideInVertically(Motion.Sheet) { it } + fadeIn(Motion.Fade),
             exit = slideOutVertically(Motion.Sheet) { it } + fadeOut(Motion.Fade)
         ) {
