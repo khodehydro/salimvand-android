@@ -1,15 +1,6 @@
 package com.hydro.salimvand.ui
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
-import androidx.compose.animation.core.FastOutLinearInEasing
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -49,6 +40,7 @@ import com.hydro.salimvand.ui.sheets.StockSheetContent
 import com.hydro.salimvand.ui.sheets.SyncQueueContent
 import com.hydro.salimvand.ui.sheets.TransactionsContent
 import com.hydro.salimvand.ui.theme.LocalAppColors
+import com.hydro.salimvand.ui.theme.Motion
 
 /**
  * ریشهٔ رابط کاربری: سه تب اصلی + شیت‌ها + پیام‌های لحظه‌ای.
@@ -107,43 +99,11 @@ private fun MainShell(state: AppState) {
                     .weight(1f)
                     .fillMaxWidth()
             ) {
-                // Crossfade با spring، دو LazyColumn سنگین را برای مدت طولانی هم‌زمان
-                // نگه می‌داشت و پرش فریم می‌ساخت. transition کوتاهِ جهت‌دار، خروج قبلی
-                // را زود تمام می‌کند و فقط با جابه‌جایی کمِ صفحهٔ جدید حس حرکت می‌دهد.
-                AnimatedContent(
+                // محتوای تب‌ها همان crossfade قبلی را دارد؛ مسئلهٔ بصری ناوبری پایین
+                // با indicator مشترک در BottomNav حل می‌شود، نه با تغییر transition صفحه.
+                Crossfade(
                     targetState = state.tab,
-                    transitionSpec = {
-                        val isForward = targetState.ordinal > initialState.ordinal
-                        val direction = if (isForward) 1 else -1
-                        (
-                            slideInHorizontally(
-                                animationSpec = tween(
-                                    durationMillis = TAB_ENTER_DURATION_MS,
-                                    easing = FastOutSlowInEasing
-                                ),
-                                initialOffsetX = { width -> direction * width / 12 }
-                            ) + fadeIn(
-                                animationSpec = tween(
-                                    durationMillis = TAB_ENTER_FADE_DURATION_MS,
-                                    delayMillis = TAB_ENTER_FADE_DELAY_MS,
-                                    easing = FastOutSlowInEasing
-                                )
-                            )
-                        ).togetherWith(
-                            slideOutHorizontally(
-                                animationSpec = tween(
-                                    durationMillis = TAB_EXIT_DURATION_MS,
-                                    easing = FastOutLinearInEasing
-                                ),
-                                targetOffsetX = { width -> -direction * width / 16 }
-                            ) + fadeOut(
-                                animationSpec = tween(
-                                    durationMillis = TAB_EXIT_FADE_DURATION_MS,
-                                    easing = FastOutLinearInEasing
-                                )
-                            )
-                        ).using(SizeTransform(clip = false))
-                    },
+                    animationSpec = Motion.Fade,
                     label = "tabContent"
                 ) { tab ->
                     when (tab) {
@@ -203,9 +163,3 @@ private fun MainShell(state: AppState) {
         }
     }
 }
-
-private const val TAB_ENTER_DURATION_MS = 220
-private const val TAB_ENTER_FADE_DURATION_MS = 160
-private const val TAB_ENTER_FADE_DELAY_MS = 35
-private const val TAB_EXIT_DURATION_MS = 140
-private const val TAB_EXIT_FADE_DURATION_MS = 90

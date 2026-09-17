@@ -2,7 +2,9 @@ package com.hydro.salimvand.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -11,6 +13,7 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -152,6 +155,8 @@ fun <T : Enum<T>> BottomNav(
     modifier: Modifier = Modifier
 ) {
     val colors = LocalAppColors.current
+    val selectedIndex = items.indexOfFirst { it.first == selected }.coerceAtLeast(0)
+
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -159,56 +164,78 @@ fun <T : Enum<T>> BottomNav(
             .navigationBarsPadding()
     ) {
         AppDivider()
-        Row(
+        // به‌جای آن‌که background هر تب جداگانه fade شود (و برای چند فریم دو
+        // تب هم‌زمان هایلایت شوند)، تنها یک indicator مشترک بین تب‌ها حرکت می‌کند.
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(Dimens.NavHeight)
-                .padding(horizontal = 8.dp, vertical = 7.dp),
-            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                .padding(horizontal = 8.dp, vertical = 7.dp)
         ) {
-            items.forEach { (item, label, icon) ->
-                val isSelected = item == selected
-                val background by animateColorAsState(
-                    targetValue = if (isSelected) colors.navActiveBg else Color.Transparent,
-                    animationSpec = Motion.Color,
-                    label = "navBackground"
-                )
-                val foreground by animateColorAsState(
-                    targetValue = if (isSelected) colors.navActiveFg else colors.text3,
-                    animationSpec = Motion.Color,
-                    label = "navForeground"
-                )
-                val iconScale by animateFloatAsState(
-                    targetValue = if (isSelected) 1.08f else 1f,
-                    animationSpec = Motion.bouncy(),
-                    label = "navIconScale"
-                )
-                Column(
+            val gap = 2.dp
+            val itemWidth = if (items.isEmpty()) 0.dp else {
+                (maxWidth - gap * (items.size - 1)) / items.size
+            }
+            val indicatorOffset by animateDpAsState(
+                targetValue = itemWidth * selectedIndex,
+                animationSpec = tween(durationMillis = 210, easing = Motion.Ease),
+                label = "navIndicatorOffset"
+            )
+
+            if (items.isNotEmpty()) {
+                Box(
                     modifier = Modifier
-                        .weight(1f)
+                        .align(Alignment.CenterStart)
+                        .offset(x = indicatorOffset)
+                        .width(itemWidth)
+                        .fillMaxHeight()
                         .clip(RoundedCornerShape(Dimens.RadiusNavItem))
-                        .background(background)
-                        .bouncyClick(scale = 0.95f, onClick = { onSelect(item) })
-                        .padding(vertical = 3.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
-                ) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = label,
-                        tint = foreground,
+                        .background(colors.navActiveBg)
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxSize(),
+                horizontalArrangement = Arrangement.spacedBy(gap)
+            ) {
+                items.forEach { (item, label, icon) ->
+                    val isSelected = item == selected
+                    val foreground by animateColorAsState(
+                        targetValue = if (isSelected) colors.navActiveFg else colors.text3,
+                        animationSpec = Motion.Color,
+                        label = "navForeground"
+                    )
+                    val iconScale by animateFloatAsState(
+                        targetValue = if (isSelected) 1.08f else 1f,
+                        animationSpec = Motion.bouncy(),
+                        label = "navIconScale"
+                    )
+                    Column(
                         modifier = Modifier
-                            .size(20.dp)
-                            .scale(iconScale)
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = label,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = foreground,
-                        maxLines = 1,
-                        textAlign = TextAlign.Center
-                    )
+                            .weight(1f)
+                            .clip(RoundedCornerShape(Dimens.RadiusNavItem))
+                            .bouncyClick(scale = 0.95f, onClick = { onSelect(item) })
+                            .padding(vertical = 3.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = label,
+                            tint = foreground,
+                            modifier = Modifier
+                                .size(20.dp)
+                                .scale(iconScale)
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = foreground,
+                            maxLines = 1,
+                            textAlign = TextAlign.Center
+                        )
+                    }
                 }
             }
         }
