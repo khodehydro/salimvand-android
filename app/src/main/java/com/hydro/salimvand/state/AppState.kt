@@ -221,6 +221,24 @@ class AppState(private val scope: CoroutineScope) {
     var lastInvoiceServerId by mutableStateOf<String?>(null)
         private set
 
+    /**
+     * جمع و ماندهٔ فاکتور جاری از snapshot سرور گرفته می‌شود. هر invoice.pay یک
+     * تراکنش مستقل است؛ بنابراین پرداخت‌های نقدی، کارت و انتقال می‌توانند پشت سر
+     * هم ثبت شوند و هر مبلغِ ثبت‌نشده به‌عنوان بدهی فاکتور باقی می‌ماند.
+     */
+    val currentInvoiceTotal: Long
+        get() = lastInvoiceServerId
+            ?.let { id -> serverInvoices.firstOrNull { it.id == id }?.total }
+            ?.takeIf { it > 0L }
+            ?: lastInvoiceTotal
+    val currentInvoicePaidAmount: Long
+        get() = lastInvoiceServerId
+            ?.let { id -> serverInvoices.firstOrNull { it.id == id }?.paidAmount }
+            ?.coerceAtLeast(0L)
+            ?: 0L
+    val currentInvoiceRemaining: Long
+        get() = (currentInvoiceTotal - currentInvoicePaidAmount).coerceAtLeast(0L)
+
     private var lastDraftId: String? = null
 
     /** برای ذخیرهٔ خطوط سبد در پیش‌نویس محلی */
@@ -778,14 +796,42 @@ class AppState(private val scope: CoroutineScope) {
     }
 
     /**
-     * پرداخت فاکتور: فقط بعد از این‌که invoice.create در سرور با موفقیت ثبت شد
-     * ارسال می‌شود (بخش ۱۱ نقشهٔ راه).
+     * ثبت یک بخش از پرداخت فاکتورِ جاری. برای پرداخت ترکیبی، این متد برای هر
+     * روش جداگانه صدا زده می‌شود؛ باقی‌مانده به‌صورت بدهی همان فاکتور می‌ماند.
+     * @param amountToman مبلغ این پرداخت به تومان
      */
-    fun submitPayment(checks: List<com.hydro.salimvand.data.remote.PayCheck> = emptyList()) {
+    fun submitPayment(
+        amountToman: Long,
+        method: PaymentMethod,
+        checks: List<com.hydro.salimvand.data.remote.PayCheck> = emptyList()
+    ) {
         if (paymentStatus == SyncStatus.PENDING || paymentStatus == SyncStatus.SENDING) {
             showToast("پرداخت در حال ارسال است؛ کمی صبر کنید.")
             return
         }
+        if (amountToman <= 0L) {
+            showToast("مبلغ پرداخت معتبر نیست.")
+            return
+        }
+        val amountRial = EntityMapper.tomanToRial(amountToman)
+        val remaining = currentInvoiceRemaining
+        if (remaining <= 0L) {
+            showToast("این فاکتور پیش‌تر به‌طور کامل تسویه شده است.")
+            return
+        }
+        if (amountRial > remaining) {
+            showToast("مبلغ پرداخت نمی‌تواند از ماندهٔ فاکتور بیشتر باشد.")
+            return
+        }
+        // قرارداد: credit به checks معتبر نیاز دارد (حداقل یک چک، تاریخ همه، جمع دقیق)
+        if (method == PaymentMethod.CREDIT) {
+            val checkError = OperationPayloads.validateChecks(checks, amountRial)
+            if (checkError != null) {
+                showToast(checkError)
+                return
+            }
+        }
+
         val repository = repositoryOrNull
         if (repository == null) {
             // حالت نمونه (بدون اتصال به سرور)
@@ -794,15 +840,10 @@ class AppState(private val scope: CoroutineScope) {
                 showToast("ابتدا باید فاکتور در سرور ثبت شود.")
                 return
             }
-            val amount = lastInvoiceTotal
             paymentStatus = SyncStatus.PENDING
             enqueue("invoice.pay", "پرداخت فاکتور $demoNumber") {
                 paymentStatus = SyncStatus.APPLIED
-                showToast("پرداخت ${amount.moneyRial()} تومان با روش «${paymentMethod.label}» ثبت شد.")
-                scope.launch {
-                    delay(3400)
-                    paymentStatus = SyncStatus.NONE
-                }
+                showToast("پرداخت ${amountRial.moneyRial()} تومان با روش «${method.label}» ثبت شد.")
             }
             return
         }
@@ -816,34 +857,24 @@ class AppState(private val scope: CoroutineScope) {
             showToast("پرداخت فقط بعد از ثبت قطعی فاکتور در سرور ممکن است.")
             return
         }
-        val amount = lastInvoiceTotal
         // وضعیت پرداخت باید از همان operationId خوانده شود، نه صرفاً از کلیک کاربر.
         // در غیر این صورت UI بعد از ACK موفق سرور روی «در حال ارسال» می‌ماند.
         paymentOperationId = null
         paymentStatus = SyncStatus.PENDING
         scope.launch {
             try {
-                // قرارداد: credit به checks معتبر نیاز دارد (حداقل یک چک، تاریخ همه، جمع دقیق)
-                if (paymentMethod == PaymentMethod.CREDIT) {
-                    val checkError = OperationPayloads.validateChecks(checks, amount)
-                    if (checkError != null) {
-                        paymentStatus = SyncStatus.FAILED
-                        showToast(checkError)
-                        return@launch
-                    }
-                }
                 paymentOperationId = repository.enqueue(
                     type = ApiConfig.OP_INVOICE_PAY,
                     payload = OperationPayloads.invoicePay(
-                        invoiceId, amount, paymentMethod.apiValue,
+                        invoiceId, amountRial, method.apiValue,
                         checks = checks.ifEmpty { null }
                     ),
-                    title = "پرداخت فاکتور ${officialNumber ?: draftNumber.orEmpty()}",
+                    title = "پرداخت ${amountRial.moneyRial()} تومان برای ${officialNumber ?: draftNumber.orEmpty()}",
                     // relatedId باید شناسهٔ واقعی فاکتور باشد تا failure/retry و
                     // جزئیات همان فاکتور را باز کنند، نه شناسهٔ محلی پیش‌نویس.
                     relatedId = invoiceId
                 )
-                showToast("پرداخت ثبت شد و در صف ارسال قرار گرفت.")
+                showToast("این پرداخت ثبت شد؛ ماندهٔ فاکتور پس از تأیید سرور به‌روز می‌شود.")
                 repository.pushNow()
             } catch (e: Exception) {
                 paymentStatus = SyncStatus.FAILED
@@ -869,18 +900,20 @@ class AppState(private val scope: CoroutineScope) {
             showToast("مبلغ پرداخت معتبر نیست.")
             return
         }
+        val invoice = serverInvoices.firstOrNull { it.id == invoiceId }
+        val amountRial = EntityMapper.tomanToRial(amount)
+        if (invoice != null && amountRial > invoice.remaining) {
+            showToast("مبلغ پرداخت نمی‌تواند از ماندهٔ فاکتور بیشتر باشد.")
+            return
+        }
         // قرارداد: credit به checks معتبر نیاز دارد (حداقل یک چک، تاریخ همه، جمع دقیق)
         if (method == PaymentMethod.CREDIT) {
-            val checkError = OperationPayloads.validateChecks(
-                checks, EntityMapper.tomanToRial(amount)
-            )
+            val checkError = OperationPayloads.validateChecks(checks, amountRial)
             if (checkError != null) {
                 showToast(checkError)
                 return
             }
         }
-        val invoice = serverInvoices.firstOrNull { it.id == invoiceId }
-        val amountRial = EntityMapper.tomanToRial(amount)
         scope.launch {
             try {
                 repository.enqueue(

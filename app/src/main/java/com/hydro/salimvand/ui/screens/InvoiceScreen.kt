@@ -37,7 +37,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -75,16 +78,16 @@ import com.hydro.salimvand.ui.theme.Motion
 import com.hydro.salimvand.util.dateFa
 import com.hydro.salimvand.util.fa
 import com.hydro.salimvand.util.money
+import com.hydro.salimvand.util.moneyInputFa
 import com.hydro.salimvand.util.moneyRial
+import com.hydro.salimvand.util.normalizeDigits
 import com.hydro.salimvand.util.num
+import com.hydro.salimvand.util.rialToTomanText
 
 /** تب ۲: صدور فاکتور */
 @Composable
 fun InvoiceScreen(state: AppState, listState: LazyListState) {
     val colors = LocalAppColors.current
-    val paymentItems = remember {
-        PaymentMethod.values().map { it to it.label }
-    }
     // وقتی فاکتور در حال ارسال است، سبد قفل می‌شود تا ثبت تکراری نشود
     val invoiceLocked = state.invoiceStatus == SyncStatus.PENDING ||
         state.invoiceStatus == SyncStatus.SENDING
@@ -295,16 +298,15 @@ fun InvoiceScreen(state: AppState, listState: LazyListState) {
         item {
             AppCard(modifier = Modifier.fillMaxWidth()) {
                 Text(
-                    text = "روش پرداخت",
+                    text = "پرداخت و بدهی",
                     style = MaterialTheme.typography.labelMedium,
                     color = colors.text2
                 )
-                Spacer(modifier = Modifier.height(8.dp))
-                AppSegmented(
-                    items = paymentItems,
-                    selected = state.paymentMethod,
-                    onSelect = { state.paymentMethod = it },
-                    modifier = Modifier.fillMaxWidth()
+                Spacer(modifier = Modifier.height(5.dp))
+                Text(
+                    text = "پس از صدور فاکتور می‌توانید هر مبلغ را جداگانه با نقدی، کارت، انتقال یا چک ثبت کنید؛ مانده به‌عنوان بدهی فاکتور باقی می‌ماند.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.text3
                 )
                 Spacer(modifier = Modifier.height(12.dp))
                 AppTextField(
@@ -367,20 +369,34 @@ fun InvoiceScreen(state: AppState, listState: LazyListState) {
 @Composable
 private fun PaymentCard(state: AppState) {
     val colors = LocalAppColors.current
-    val paid = state.paymentStatus == SyncStatus.APPLIED
-    val checksState = com.hydro.salimvand.ui.components.rememberCheckList()
+    val invoiceKey = state.lastInvoiceServerId ?: state.officialNumber.orEmpty()
+    val total = state.currentInvoiceTotal
+    val paidAmount = state.currentInvoicePaidAmount
+    val remaining = state.currentInvoiceRemaining
+    val settled = remaining <= 0L
+    val paymentItems = remember { PaymentMethod.values().map { it to it.label } }
+    var amountText by remember(invoiceKey, remaining) {
+        mutableStateOf(remaining.rialToTomanText().toString().moneyInputFa())
+    }
+    val amountToman = amountText.normalizeDigits().filter(Char::isDigit).toLongOrNull() ?: 0L
+    val amountRial = amountToman * 10L
+    // با تغییر ماندهٔ قطعیِ سرور، فرم چک برای پرداخت بعدی تازه می‌شود؛ شکست شبکه
+    // یا تغییر صرفِ وضعیت صف، اطلاعاتی را که کاربر وارد کرده پاک نمی‌کند.
+    val checksState = com.hydro.salimvand.ui.components.rememberCheckList(invoiceKey, remaining)
+    val sending = state.paymentStatus == SyncStatus.PENDING ||
+        state.paymentStatus == SyncStatus.SENDING
 
     AppCard(
         modifier = Modifier.fillMaxWidth(),
-        containerColor = if (paid) colors.okSoft else colors.surface2,
-        borderColor = if (paid) colors.ok.copy(alpha = 0.35f) else colors.border
+        containerColor = if (settled) colors.okSoft else colors.surface2,
+        borderColor = if (settled) colors.ok.copy(alpha = 0.35f) else colors.border
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconTile(
                 icon = Icons.Outlined.CreditCard,
                 size = 38.dp,
                 iconSize = 18.dp,
-                tint = if (paid) colors.ok else colors.brand600,
+                tint = if (settled) colors.ok else colors.brand600,
                 background = colors.surface
             )
             Spacer(modifier = Modifier.width(9.dp))
@@ -391,7 +407,7 @@ private fun PaymentCard(state: AppState) {
                     color = colors.text
                 )
                 Text(
-                    text = "شمارهٔ ${state.officialNumber.orEmpty().fa()} • روش: ${state.paymentMethod.label}",
+                    text = "شمارهٔ ${state.officialNumber.orEmpty().fa()}",
                     style = MaterialTheme.typography.labelSmall,
                     color = colors.text3
                 )
@@ -402,61 +418,87 @@ private fun PaymentCard(state: AppState) {
         }
 
         Spacer(modifier = Modifier.height(12.dp))
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
+        PaymentSummaryRow(label = "جمع فاکتور", value = "${total.moneyRial()} تومان")
+        Spacer(modifier = Modifier.height(6.dp))
+        PaymentSummaryRow(label = "پرداخت‌شده", value = "${paidAmount.moneyRial()} تومان")
+        Spacer(modifier = Modifier.height(8.dp))
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(
-                text = "مبلغ قابل پرداخت",
-                style = MaterialTheme.typography.bodyMedium,
+                text = "ماندهٔ فاکتور",
+                style = MaterialTheme.typography.titleSmall,
                 color = colors.text2,
                 modifier = Modifier.weight(1f)
             )
             Text(
-                text = "${state.lastInvoiceTotal.moneyRial()} تومان",
+                text = "${remaining.moneyRial()} تومان",
                 style = MaterialTheme.typography.titleMedium,
-                color = colors.text
+                color = if (settled) colors.ok else colors.danger
             )
         }
 
-        Spacer(modifier = Modifier.height(12.dp))
-
-        // قرارداد: پرداخت اعتباری به checks نیاز دارد (آرایه‌ای از چک‌ها با جمع دقیق)
-        if (!paid && state.paymentMethod == PaymentMethod.CREDIT) {
-            com.hydro.salimvand.ui.components.CheckEditor(
-                checks = checksState.value,
-                onChecksChange = { checksState.value = it },
-                totalRial = state.lastInvoiceTotal
-            )
+        if (settled) {
             Spacer(modifier = Modifier.height(12.dp))
-        }
-
-        if (paid) {
             InfoPill(
-                text = "پرداخت با موفقیت ثبت شد",
+                text = "فاکتور به‌طور کامل تسویه شد",
                 icon = Icons.Outlined.CheckCircle,
                 tint = colors.ok,
                 background = colors.surface
             )
         } else {
-            val sending = state.paymentStatus == SyncStatus.PENDING ||
-                state.paymentStatus == SyncStatus.SENDING
-            AppButton(
-                text = if (sending) "در حال ارسال…" else "ثبت پرداخت",
-                onClick = { state.submitPayment(checksState.value) },
-                icon = Icons.Outlined.CreditCard,
-                enabled = !sending,
+            Spacer(modifier = Modifier.height(12.dp))
+            AppTextField(
+                value = amountText,
+                onValueChange = { amountText = it.moneyInputFa() },
+                label = "مبلغ این پرداخت (تومان)",
+                keyboardType = androidx.compose.ui.text.input.KeyboardType.Number
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            AppSegmented(
+                items = paymentItems,
+                selected = state.paymentMethod,
+                onSelect = { state.paymentMethod = it },
                 modifier = Modifier.fillMaxWidth()
             )
+            // قرارداد: پرداخت اعتباری به checks نیاز دارد (آرایه‌ای از چک‌ها با جمع دقیق)
+            if (state.paymentMethod == PaymentMethod.CREDIT) {
+                Spacer(modifier = Modifier.height(10.dp))
+                com.hydro.salimvand.ui.components.CheckEditor(
+                    checks = checksState.value,
+                    onChecksChange = { checksState.value = it },
+                    totalRial = amountRial
+                )
+            }
+            Spacer(modifier = Modifier.height(12.dp))
+            AppButton(
+                text = if (sending) "در حال ارسال…" else "ثبت این پرداخت",
+                onClick = {
+                    state.submitPayment(amountToman, state.paymentMethod, checksState.value)
+                },
+                icon = Icons.Outlined.CreditCard,
+                enabled = !sending && amountToman > 0L,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(modifier = Modifier.height(7.dp))
+            Text(
+                text = "برای پرداخت ترکیبی، هر بخش را با روش خودش ثبت کنید. اگر مبلغی کمتر از مانده ثبت شود، باقی‌مانده بدهی فاکتور می‌ماند.",
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.text3
+            )
         }
+    }
+}
 
-        Spacer(modifier = Modifier.height(6.dp))
+@Composable
+private fun PaymentSummaryRow(label: String, value: String) {
+    val colors = LocalAppColors.current
+    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(
-            text = "پرداخت یک عملیات مستقل (invoice.pay) است و فقط بعد از موفقیت invoice.create ارسال می‌شود.",
-            style = MaterialTheme.typography.labelSmall,
-            color = colors.text3
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = colors.text2,
+            modifier = Modifier.weight(1f)
         )
+        Text(text = value, style = MaterialTheme.typography.titleSmall, color = colors.text)
     }
 }
 
