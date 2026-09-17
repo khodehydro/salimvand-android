@@ -33,6 +33,8 @@ import com.hydro.salimvand.data.remote.asIntOrNull
 import com.hydro.salimvand.data.remote.asLongOrNull
 import com.hydro.salimvand.sync.SyncScheduler
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -62,6 +64,9 @@ class SyncRepository(
     private val syncDao get() = db.syncDao()
     private val catalogDao get() = db.catalogDao()
     private val json get() = api.json
+
+    /** UI، Worker و polling ممکن است هم‌زمان push را درخواست کنند؛ صف فقط یک مصرف‌کننده دارد. */
+    private val pushMutex = Mutex()
 
     // ------------------------------------------------------------------ مشاهده (برای UI)
 
@@ -179,16 +184,25 @@ class SyncRepository(
         if (!store.isLoggedIn()) return false
         return try {
             val rows = api.inventoryItems(query)
-            // جست‌وجوی فیلتردارِ بدون نتیجه معتبر است؛ ولی سینک کاملِ خالی یعنی مشکل
-            if (rows.isEmpty()) return query.isNotEmpty()
             val locationNames = buildLocationNames()
             val now = System.currentTimeMillis()
-            val entities = rows.map { EntityMapper.product(it, emptyMap(), emptyMap(), locationNames, now) }
-            db.withTransaction { catalogDao.upsertProducts(entities) }
-            if (!sampleLogged) {
+            val mapped = rows
+                .map { EntityMapper.product(it, emptyMap(), emptyMap(), locationNames, now) }
+                .filter { it.id.isNotBlank() }
+            db.withTransaction {
+                // رفرش سرور نباید فایل تصویرِ آمادهٔ آپلود را که فقط در دستگاه است پاک کند.
+                val entities = mapped.map { preservePendingImage(it) }
+                if (entities.isNotEmpty()) catalogDao.upsertProducts(entities)
+                // فقط پاسخ بدون فیلتر snapshot کامل است. پاسخ کاملِ خالی کاملاً معتبر است
+                // (فروشگاه تازه‌راه‌اندازی‌شده) و باید cache سروری قدیمی را حذف نرم کند.
+                if (query.isEmpty()) {
+                    catalogDao.softDeleteServerProductsMissing(entities.map { it.id }.distinct(), now)
+                }
+            }
+            if (!sampleLogged && mapped.isNotEmpty()) {
                 sampleLogged = true
                 Log.d(TAG, "نمونه ردیف خام از /inventory/items: ${rows.first()}")
-                val sample = entities.first()
+                val sample = mapped.first()
                 Log.d(
                     TAG,
                     "نگاشت نمونه: نام=${sample.name} | فروش=${sample.sellPrice} ریال | " +
@@ -201,6 +215,12 @@ class SyncRepository(
             Log.w(TAG, "دریافت ردیف‌های موجودی ناموفق بود", e)
             false
         }
+    }
+
+    /** دادهٔ سرور authoritative است، جز فایل image که هنوز فقط روی دستگاه وجود دارد. */
+    private suspend fun preservePendingImage(remote: ProductEntity): ProductEntity {
+        val current = catalogDao.product(remote.id) ?: return remote
+        return remote.copy(pendingImagePath = current.pendingImagePath)
     }
 
     /** نامِ خوانای مکان‌ها بر اساس شناسه یا کد (برای نمایش قفسه روی کارت محصول) */
@@ -278,7 +298,11 @@ class SyncRepository(
                     payload != null && EntityMapper.isDeleted(payload) ->
                         catalogDao.softDeleteProduct(change.entityId, now)
                     payload != null -> catalogDao.upsertProducts(
-                        listOf(EntityMapper.product(payload, emptyMap(), emptyMap(), emptyMap(), now))
+                        listOf(
+                            preservePendingImage(
+                                EntityMapper.product(payload, emptyMap(), emptyMap(), emptyMap(), now)
+                            )
+                        )
                     )
                 }
                 "category" -> when {
@@ -311,8 +335,11 @@ class SyncRepository(
         val now = System.currentTimeMillis()
         val (stockMap, itemMap) = EntityMapper.inventoryIndex(inventory)
         val locationNames = EntityMapper.locationIndex(locations)
-        val entities = products.map { EntityMapper.product(it, stockMap, itemMap, locationNames, now) }
-        catalogDao.upsertProducts(entities)
+        val entities = products
+            .map { EntityMapper.product(it, stockMap, itemMap, locationNames, now) }
+            .filter { it.id.isNotBlank() }
+            .map { preservePendingImage(it) }
+        if (entities.isNotEmpty()) catalogDao.upsertProducts(entities)
         if (entities.isNotEmpty() && !sampleLogged) {
             sampleLogged = true
             Log.d(TAG, "کلیدهای محصول نمونه از سرور: ${(products.first() as? JsonObject)?.keys}")
@@ -378,25 +405,85 @@ class SyncRepository(
         payload: JsonObject,
         title: String = "",
         relatedId: String = ""
-    ): String {
-        val counter = nextCounter()
-        // قرارداد: deviceId ثابت نصب + شناسهٔ یکتای هر عملیات؛ در Retry همین مقدار دوباره ارسال می‌شود
-        val operationId = "${store.deviceId}-op-${counter.toString().padStart(6, '0')}"
-        val now = System.currentTimeMillis()
-        syncDao.insert(
-            SyncQueueEntity(
-                id = UUID.randomUUID().toString(),
-                operationId = operationId,
-                deviceId = store.deviceId,
-                type = type,
-                payloadJson = payload.toString(),
-                title = title,
-                relatedId = relatedId,
-                status = ApiConfig.STATUS_PENDING,
-                createdAt = now,
-                updatedAt = now
+    ): String = enqueueInternal(type, payload, title, relatedId)
+
+    /**
+     * product.create و Draft محلی را اتمیک ثبت می‌کند. زمان‌بندی Worker فقط پس
+     * از commit انجام می‌شود؛ بنابراین حتی Worker خیلی سریع هم محصولی را که
+     * هنوز در Room ذخیره نشده applied نمی‌کند.
+     */
+    suspend fun enqueueProductCreate(
+        payload: JsonObject,
+        title: String,
+        localProduct: ProductEntity
+    ): String = enqueueInternal(
+        type = ApiConfig.OP_PRODUCT_CREATE,
+        payload = payload,
+        title = title,
+        relatedId = localProduct.id
+    ) { operationId ->
+        catalogDao.upsertProducts(
+            listOf(
+                localProduct.copy(
+                    pendingOperationId = operationId,
+                    isLocalDraft = true,
+                    updatedAt = System.currentTimeMillis()
+                )
             )
         )
+    }
+
+    /** Draft فاکتور و invoice.create را اتمیک به PENDING متصل می‌کند. */
+    suspend fun enqueueInvoiceCreate(
+        payload: JsonObject,
+        title: String,
+        draft: DraftInvoiceEntity
+    ): String = enqueueInternal(
+        type = ApiConfig.OP_INVOICE_CREATE,
+        payload = payload,
+        title = title,
+        relatedId = draft.id
+    ) { operationId ->
+        catalogDao.upsertDraft(
+            draft.copy(
+                operationId = operationId,
+                status = ApiConfig.STATUS_PENDING,
+                updatedAt = System.currentTimeMillis()
+            )
+        )
+    }
+
+    private suspend fun enqueueInternal(
+        type: String,
+        payload: JsonObject,
+        title: String,
+        relatedId: String,
+        afterQueueInsert: suspend (operationId: String) -> Unit = {}
+    ): String {
+        // خواندن شمارنده + افزایش + insert + دادهٔ وابسته باید یک تراکنش باشند؛
+        // در غیر این صورت دو coroutine هم‌زمان می‌توانند operationId تکراری بسازند
+        // یا Worker قبل از ذخیرهٔ Draft اجرا شود.
+        val operationId = db.withTransaction {
+            val counter = nextCounter()
+            val id = "${store.deviceId}-op-${counter.toString().padStart(6, '0')}"
+            val now = System.currentTimeMillis()
+            syncDao.insert(
+                SyncQueueEntity(
+                    id = UUID.randomUUID().toString(),
+                    operationId = id,
+                    deviceId = store.deviceId,
+                    type = type,
+                    payloadJson = payload.toString(),
+                    title = title,
+                    relatedId = relatedId,
+                    status = ApiConfig.STATUS_PENDING,
+                    createdAt = now,
+                    updatedAt = now
+                )
+            )
+            afterQueueInsert(id)
+            id
+        }
         SyncScheduler.enqueueImmediate(context)
         return operationId
     }
@@ -408,8 +495,15 @@ class SyncRepository(
         return next
     }
 
-    /** ارسال صف به‌صورت FIFO — ترتیب برای یک کالا یا یک فاکتور حفظ می‌شود */
-    suspend fun pushPending(limit: Int = 25) {
+    /**
+     * ارسال صف به‌صورت FIFO. Worker، polling و دکمهٔ ارسال فوری تنها از یک
+     * مصرف‌کننده می‌گذرند تا یک عملیات pending دوبار هم‌زمان POST نشود.
+     */
+    suspend fun pushPending(limit: Int = 25) = pushMutex.withLock {
+        pushPendingLocked(limit)
+    }
+
+    private suspend fun pushPendingLocked(limit: Int) {
         val now = System.currentTimeMillis()
         val items = syncDao.dueOperations(now, limit)
         for (item in items) {
@@ -547,25 +641,78 @@ class SyncRepository(
                     if (!productId.isNullOrBlank() && item.relatedId.isNotBlank() && productId != item.relatedId) {
                         val draft = catalogDao.product(item.relatedId)
                         if (draft != null) {
+                            // Catalog create فعلی فقط metadata کاتالوگ را ذخیره می‌کند.
+                            // داده‌های Inventory واردشده در فرم Draft نباید پس از applied
+                            // شدن به شکل موفقِ کاذب نمایش داده شوند؛ snapshot موجودی سرور
+                            // چند خط پایین جای این مقادیر خنثی را می‌گیرد.
                             val swapped = draft.copy(
                                 id = productId,
+                                barcode = "",
+                                brand = "",
+                                shelf = "",
+                                warehouse = "",
+                                buyPrice = 0L,
+                                sellPrice = 0L,
+                                stock = 0,
+                                minStock = 0,
+                                itemId = "",
+                                locationId = "",
                                 isLocalDraft = false,
                                 pendingOperationId = null,
                                 updatedAt = System.currentTimeMillis()
                             )
                             catalogDao.upsertProducts(listOf(swapped))
                             catalogDao.softDeleteProduct(item.relatedId, System.currentTimeMillis())
+                            // اگر کاربر هنگام ارسال create ویرایش کرده باشد، update با
+                            // local-id قبلی ساخته شده است. اکنون همان payload (و نه یک
+                            // Command جدید) به productId واقعی متصل می‌شود.
+                            rewriteDependentProductUpdates(item.relatedId, productId)
                             // تصویرِ در انتظار: چون آنلاین هستیم، همان‌جا آپلود می‌شود؛
                             // اگر شکست خورد، مسیر می‌ماند و در چرخه‌های بعدی Retry می‌شود
                             if (swapped.pendingImagePath.isNotBlank()) {
                                 runCatching { uploadSingleImage(swapped) }
                             }
+                            // پاسخ product.create لزوماً InventoryItem را ندارد؛ محصول
+                            // واقعی تازه‌ساخته‌شده را از endpoint authoritative می‌گیریم.
+                            runCatching { fetchInventoryItems(emptyMap()) }
                         }
                     }
                 }
             }
         } catch (e: Exception) {
             Log.w(TAG, "به‌روزرسانی نتیجه روی کش انجام نشد", e)
+        }
+    }
+
+    /**
+     * product.updateهایی که هنگام ایجاد آفلاین محصول ساخته شدند، ممکن است هنوز
+     * local-id را داشته باشند. بعد از applied شدن create، همان operationId حفظ
+     * می‌شود ولی شناسهٔ هدف با شناسهٔ قطعی سرور جایگزین می‌گردد.
+     */
+    private suspend fun rewriteDependentProductUpdates(localProductId: String, serverProductId: String) {
+        val updates = syncDao.relatedOpenOperations(localProductId, ApiConfig.OP_PRODUCT_UPDATE)
+        if (updates.isEmpty()) return
+        val now = System.currentTimeMillis()
+        updates.forEach { update ->
+            val payload = runCatching { json.parseToJsonElement(update.payloadJson).jsonObject }.getOrNull()
+                ?: return@forEach
+            val rewritten = buildJsonObject {
+                payload.forEach { (key, value) ->
+                    if (key == "productId") put(key, serverProductId) else put(key, value)
+                }
+                if (payload["productId"] == null) put("productId", serverProductId)
+            }
+            syncDao.update(
+                update.copy(
+                    relatedId = serverProductId,
+                    payloadJson = rewritten.toString(),
+                    status = ApiConfig.STATUS_PENDING,
+                    attempts = 0,
+                    nextRetryAt = 0,
+                    lastError = null,
+                    updatedAt = now
+                )
+            )
         }
     }
 
@@ -606,7 +753,7 @@ class SyncRepository(
             catalogDao.upsertProducts(listOf(entity.copy(pendingImagePath = "", updatedAt = System.currentTimeMillis())))
             return
         }
-        val imageUrl = api.uploadProductImage(entity.id, file)
+        val imageUrl = api.uploadProductImage(entity.id, file, alt = entity.name)
         catalogDao.upsertProducts(
             listOf(
                 entity.copy(
@@ -621,6 +768,9 @@ class SyncRepository(
     }
 
     private suspend fun markWaitingAuth(item: SyncQueueEntity, message: String) {
+        // ApiService یک refresh و retry را قبلاً انجام داده است؛ 401 اینجا یعنی
+        // نشست واقعاً نامعتبر است. صف حفظ می‌شود، اما UI باید ورود دوباره بخواهد.
+        store.accessToken = null
         syncDao.update(
             item.copy(
                 status = ApiConfig.STATUS_WAITING_AUTH,
@@ -696,8 +846,9 @@ class SyncRepository(
         try {
             val statuses = api.operationStatuses(stuck.map { it.operationId }).associateBy { it.operationId }
             stuck.forEach { op ->
-                val status = statuses[op.operationId]?.status
-                val result = statuses[op.operationId]?.result?.toString()
+                val remote = statuses[op.operationId]
+                val status = remote?.status?.lowercase()
+                val result = remote?.result?.toString()
                 syncDao.update(
                     op.copy(
                         status = when (status) {
@@ -711,6 +862,9 @@ class SyncRepository(
                         updatedAt = now
                     )
                 )
+                // Crash ممکن است دقیقاً بعد از پاسخ سرور رخ دهد. Status=applied
+                // کافی نیست؛ نتیجه باید روی Draft/شناسهٔ محصول محلی هم اعمال شود.
+                if (status == "applied") onApplied(op, null, remote?.result)
             }
         } catch (e: Exception) {
             // اگر وضعیت را نتوانستیم بپرسیم، با همان operationId دوباره امتحان می‌کنیم
@@ -872,6 +1026,11 @@ class SyncRepository(
                         status = "open"
                     )
                 )
+                // Backend برای 409 همین operationId یک conflict پایدار می‌سازد.
+                // placeholder محلی دیگر نباید یک تضاد تکراری در UI نشان دهد.
+                if (!c.operationId.isNullOrBlank()) {
+                    syncDao.deleteLocalConflictForOperation(c.operationId)
+                }
             }
         } catch (e: Exception) {
             Log.w(TAG, "دریافت تضادها ناموفق بود", e)
@@ -889,12 +1048,14 @@ class SyncRepository(
         )
         val op = syncDao.byOperationId(entity.operationId) ?: return
         when (decision) {
+            // Backend فعلی پس از resolve، operation اصلی را failed نگه می‌دارد.
+            // بازگرداندن محلی به pending فقط duplicateِ failed می‌گرفت و هرگز retry
+            // واقعی نبود. تا وقتی سرور rebase/new-operation برنگرداند، این تصمیم
+            // صرفاً ثبت می‌شود و اپراتور باید از «پیش‌نویس جدید» استفاده کند.
             ApiConfig.DECISION_RETRY -> syncDao.update(
                 op.copy(
-                    status = ApiConfig.STATUS_PENDING,
-                    attempts = 0,
-                    nextRetryAt = 0,
-                    lastError = null,
+                    status = ApiConfig.STATUS_FAILED,
+                    lastError = "سرور برای اجرای دوباره شناسهٔ عملیات جدید برنگرداند؛ پیش‌نویس جدید بسازید.",
                     updatedAt = System.currentTimeMillis()
                 )
             )

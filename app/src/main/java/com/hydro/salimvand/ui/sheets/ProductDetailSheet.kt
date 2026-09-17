@@ -63,7 +63,6 @@ import com.hydro.salimvand.util.fa
 import com.hydro.salimvand.util.money
 import com.hydro.salimvand.util.moneyRial
 import com.hydro.salimvand.util.num
-import com.hydro.salimvand.util.rialToTomanText
 
 /** جزئیات محصول: نمایش کامل + ویرایش + تاریخچه + عملیات موجودی */
 @Composable
@@ -262,13 +261,7 @@ fun EditProductContent(state: AppState, productId: String) {
     val colors = LocalAppColors.current
 
     var name by remember(productId) { mutableStateOf(product.name) }
-    var brand by remember(productId) { mutableStateOf(product.brand) }
     var partNumber by remember(productId) { mutableStateOf(product.partNumber) }
-    var barcode by remember(productId) { mutableStateOf(product.barcode) }
-    // قیمت‌های دامین ریال‌اند؛ فرم ویرایش تومان نشان می‌دهد
-    var buyPrice by remember(productId) { mutableStateOf(product.buyPrice.rialToTomanText().toString()) }
-    var sellPrice by remember(productId) { mutableStateOf(product.sellPrice.rialToTomanText().toString()) }
-    var minStock by remember(productId) { mutableStateOf(product.minStock.toString()) }
     var description by remember(productId) { mutableStateOf(product.description) }
     var status by remember(productId) { mutableStateOf(product.status) }
     var submitted by remember(productId) { mutableStateOf(false) }
@@ -302,53 +295,26 @@ fun EditProductContent(state: AppState, productId: String) {
             errorText = "نام محصول باید حداقل ۳ حرف باشد."
         )
         Spacer(modifier = Modifier.height(8.dp))
-        Row(modifier = Modifier.fillMaxWidth()) {
-            AppTextField(
-                value = brand,
-                onValueChange = { brand = it },
-                label = "برند",
-                modifier = Modifier.weight(1f)
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            AppTextField(
-                value = partNumber,
-                onValueChange = { partNumber = it },
-                label = "شماره قطعه",
-                modifier = Modifier.weight(1f)
-            )
-        }
-        Spacer(modifier = Modifier.height(8.dp))
         AppTextField(
-            value = barcode,
-            onValueChange = { barcode = it },
-            label = "بارکد",
-            keyboardType = KeyboardType.Number
+            value = partNumber,
+            onValueChange = { partNumber = it },
+            label = "شماره قطعه"
         )
         Spacer(modifier = Modifier.height(8.dp))
-        Row(modifier = Modifier.fillMaxWidth()) {
-            AppTextField(
-                value = buyPrice,
-                onValueChange = { buyPrice = it },
-                label = "قیمت خرید (تومان)",
-                keyboardType = KeyboardType.Number,
-                modifier = Modifier.weight(1f)
+        AppCard(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(10.dp)) {
+            Text(
+                text = "مشخصات موجودی",
+                style = MaterialTheme.typography.labelMedium,
+                color = colors.text2
             )
-            Spacer(modifier = Modifier.width(8.dp))
-            AppTextField(
-                value = sellPrice,
-                onValueChange = { sellPrice = it },
-                label = "قیمت فروش (تومان)",
-                keyboardType = KeyboardType.Number,
-                modifier = Modifier.weight(1f)
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "برند، بارکد، قیمت و حداقل موجودی فعلاً فقط نمایش داده می‌شوند. " +
+                    "ثبت ویرایش آن‌ها منتظر Command رسمی موجودی در سرور است.",
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.text3
             )
         }
-        Spacer(modifier = Modifier.height(8.dp))
-        AppTextField(
-            value = minStock,
-            onValueChange = { minStock = it },
-            label = "حداقل موجودی",
-            keyboardType = KeyboardType.Number
-        )
         Spacer(modifier = Modifier.height(8.dp))
         AppTextField(
             value = description,
@@ -390,15 +356,7 @@ fun EditProductContent(state: AppState, productId: String) {
                     if (name.trim().length < 3) return@AppButton
                     val fields = mutableMapOf<String, String>()
                     if (name.trim() != product.name) fields["name"] = name.trim()
-                    if (brand.trim() != product.brand) fields["brand"] = brand.trim()
                     if (partNumber.trim() != product.partNumber) fields["partNumber"] = partNumber.trim()
-                    if (barcode.trim() != product.barcode) fields["barcode"] = barcode.trim()
-                    val buy = buyPrice.filter(Char::isDigit)
-                    if (buy != product.buyPrice.rialToTomanText().toString()) fields["buyPrice"] = buy
-                    val sell = sellPrice.filter(Char::isDigit)
-                    if (sell != product.sellPrice.rialToTomanText().toString()) fields["sellPrice"] = sell
-                    val min = minStock.filter(Char::isDigit)
-                    if (min != product.minStock.toString()) fields["minStock"] = min
                     val newStatus = if (status == ProductStatus.ACTIVE) "active" else "hidden"
                     val oldStatus = if (product.status == ProductStatus.ACTIVE) "active" else "hidden"
                     if (newStatus != oldStatus) fields["status"] = newStatus

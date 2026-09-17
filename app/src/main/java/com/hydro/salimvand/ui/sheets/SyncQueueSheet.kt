@@ -317,17 +317,17 @@ private fun ConflictCard(state: AppState, conflict: SyncConflict) {
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 AppButton(
-                    text = ConflictDecision.RETRY.label,
-                    onClick = { state.resolveConflict(conflict.id, ConflictDecision.RETRY) },
-                    variant = AppButtonVariant.Soft,
-                    modifier = Modifier.weight(1f)
-                )
-                AppButton(
                     text = ConflictDecision.ACCEPT_SERVER.label,
                     onClick = { state.resolveConflict(conflict.id, ConflictDecision.ACCEPT_SERVER) },
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.fillMaxWidth()
                 )
             }
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = "تکرار مستقیم تا زمانی که سرور برای تضاد یک عملیات تازه صادر نکند در دسترس نیست.",
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.text3
+            )
             Spacer(modifier = Modifier.height(6.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),

@@ -40,6 +40,13 @@ interface SyncDao {
     @Query("SELECT * FROM sync_queue WHERE operationId = :operationId LIMIT 1")
     suspend fun byOperationId(operationId: String): SyncQueueEntity?
 
+    /** ویرایش‌هایی که در زمان ایجاد آفلاین محصول با شناسهٔ محلی ساخته شده‌اند. */
+    @Query(
+        "SELECT * FROM sync_queue WHERE relatedId = :relatedId AND type = :type " +
+            "AND status IN ('pending', 'sending', 'failed', 'waiting_auth') ORDER BY createdAt ASC"
+    )
+    suspend fun relatedOpenOperations(relatedId: String, type: String): List<SyncQueueEntity>
+
     /** عملیاتی که هنگام بستن برنامه در وضعیت sending مانده‌اند (بازیابی پس از Crash) */
     @Query("SELECT * FROM sync_queue WHERE status = 'sending' ORDER BY updatedAt ASC")
     suspend fun stuckOperations(): List<SyncQueueEntity>
@@ -74,6 +81,10 @@ interface SyncDao {
 
     @Upsert
     suspend fun upsertConflict(entity: SyncConflictEntity)
+
+    /** 409 Sync سرور یک conflict واقعی می‌سازد؛ placeholder محلیِ هم‌عملیات حذف می‌شود. */
+    @Query("DELETE FROM sync_conflicts WHERE operationId = :operationId AND id LIKE 'local-%'")
+    suspend fun deleteLocalConflictForOperation(operationId: String)
 }
 
 /** دسترسی به داده‌های کش‌شده (محصولات، دسته‌ها، قفسه‌ها، مشتریان، پیش‌نویس‌ها) */
@@ -103,6 +114,16 @@ interface CatalogDao {
 
     @Query("UPDATE products SET deletedAt = :deletedAt WHERE id = :id")
     suspend fun softDeleteProduct(id: String, deletedAt: Long)
+
+    /**
+     * /inventory/items بدون فیلتر snapshot کامل اقلام فعال است. هر محصول
+     * سروریِ غایب حذف نرم می‌شود، اما پیش‌نویس‌های محلی هرگز با refresh پاک نمی‌شوند.
+     */
+    @Query(
+        "UPDATE products SET deletedAt = :deletedAt " +
+            "WHERE isLocalDraft = 0 AND deletedAt IS NULL AND id NOT IN (:remoteProductIds)"
+    )
+    suspend fun softDeleteServerProductsMissing(remoteProductIds: List<String>, deletedAt: Long)
 
     // ---- دسته‌بندی ----
 

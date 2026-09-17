@@ -3,7 +3,6 @@ package com.hydro.salimvand
 import com.hydro.salimvand.data.remote.OperationPayloads
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -64,15 +63,15 @@ class OperationPayloadsTest {
     }
 
     @Test
-    fun `ویرایش محصول قیمت تومان را به ریال تبدیل می‌کند`() {
-        val payload = OperationPayloads.productUpdate(
-            "p-1",
-            mapOf("name" to "نام جدید", "sellPrice" to "۲۴۵٬۰۰۰", "status" to "active")
-        )
+    fun `ویرایش محصول فقط فیلدهای قابل ذخیره در کاتالوگ را می‌فرستد`() {
+        val fields = mapOf("name" to "نام جدید", "sellPrice" to "۲۴۵٬۰۰۰", "status" to "active")
+        val payload = OperationPayloads.productUpdate("p-1", fields)
         assertEquals("p-1", payload.getValue("productId").jsonPrimitive.content)
         assertEquals("نام جدید", payload.getValue("name").jsonPrimitive.content)
-        assertEquals("2450000", payload.getValue("sellPrice").jsonPrimitive.content)
         assertEquals("active", payload.getValue("status").jsonPrimitive.content)
+        // sellPrice متعلق به InventoryItem است و Backend آن را در product.update اعمال نمی‌کند.
+        assertNull(payload["sellPrice"])
+        assertEquals(setOf("sellPrice"), OperationPayloads.unsupportedInventoryProductFields(fields))
     }
 
     @Test
@@ -141,26 +140,39 @@ class OperationPayloadsTest {
     }
 
     @Test
-    fun `ایجاد محصول فیلدهای خالی را حذف می‌کند`() {
+    fun `ایجاد محصول فقط قرارداد کاتالوگ را می‌فرستد`() {
         val payload = OperationPayloads.productCreate(
-            name = "لنت ترمز",
-            categoryId = null,
+            name = "  لنت ترمز  ",
+            categoryId = "category-1",
             partNumber = null,
-            barcode = "123",
-            buyPriceRial = 1_850_000L,
-            sellPriceRial = 2_450_000L,
-            initialStock = 10,
-            locationId = null,
-            minStock = 3,
             description = null,
             status = "active"
         )
         assertEquals("لنت ترمز", payload.getValue("name").jsonPrimitive.content)
-        assertNull(payload["categoryId"])
+        assertEquals("category-1", payload.getValue("categoryId").jsonPrimitive.content)
+        assertNull(payload["partNumber"])
+        assertNull(payload["barcode"])
+        assertNull(payload["buyPrice"])
+        assertNull(payload["sellPrice"])
+        assertNull(payload["initialStock"])
         assertNull(payload["locationId"])
-        assertEquals("1850000", payload.getValue("buyPrice").jsonPrimitive.content)
-        assertEquals("2450000", payload.getValue("sellPrice").jsonPrimitive.content)
+        assertNull(payload["minStock"])
         assertEquals("active", payload.getValue("status").jsonPrimitive.content)
-        assertEquals(10, payload.getValue("initialStock").jsonPrimitive.content.toInt())
+    }
+
+    @Test
+    fun `آپلود تصویر از نام multipart مورد انتظار Backend استفاده می‌کند`() {
+        assertEquals("file", com.hydro.salimvand.data.remote.ApiConfig.PRODUCT_IMAGE_MULTIPART_FIELD)
+    }
+
+    @Test
+    fun `تاریخ چک با ارقام فارسی به ISO ASCII نرمال می‌شود`() {
+        val check = com.hydro.salimvand.data.remote.PayCheck(
+            amountRial = 1_000_000L,
+            dueDate = "۲۰۳۰-۱۰-۰۱"
+        )
+        assertEquals("2030-10-01", check.toJson().getValue("dueDate").jsonPrimitive.content)
+        assertNull(OperationPayloads.validateChecks(listOf(check), 1_000_000L))
+        assertEquals(true, Regex("^\\d{4}-\\d{2}-\\d{2}$").matches(OperationPayloads.todayTehran()))
     }
 }

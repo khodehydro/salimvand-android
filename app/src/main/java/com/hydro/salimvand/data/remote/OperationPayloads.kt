@@ -1,20 +1,16 @@
 package com.hydro.salimvand.data.remote
 
-import kotlinx.serialization.json.Json
+import com.hydro.salimvand.util.normalizeDigits
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import com.hydro.salimvand.util.normalizeDigits
 
 /**
- * سازنده‌های Payload برای هر نوع عملیات (قرارداد بک‌اند 5d71ef4).
+ * سازنده‌های Payload برای Commandهای Sync.
  *
- * قرارداد پول: مبالغ دامین «ریال»‌اند و همان‌طور (رشتهٔ ریالی) ارسال می‌شوند.
- * استثنا: ورودی‌های متنی کاربر (تومان) که در productUpdate/ادغام، همان‌جا به ریال می‌روند.
- *
- * هر Command یک Payload مشخص دارد؛ OperationId جداگانه و ثابت تولید می‌شود
- * و اینجا فقط بدنهٔ عملیات ساخته می‌شود.
+ * مبالغ دامین همیشه ریال‌اند و به‌صورت رشتهٔ دقیق فرستاده می‌شوند. OperationId
+ * بیرون از این کلاس ساخته می‌شود و در retry هرگز تغییر نمی‌کند.
  */
 object OperationPayloads {
 
@@ -22,15 +18,15 @@ object OperationPayloads {
         buildJsonObject {
             put("itemId", itemId)
             put("quantity", quantity)
-            if (!reason.isNullOrBlank()) put("reason", reason)
+            if (!reason.isNullOrBlank()) put("reason", reason.trim())
         }
 
-    /** مقدار می‌تواند منفی باشد (اصلاح کاهشی) */
+    /** مقدار adjust یک delta است و می‌تواند منفی باشد. */
     fun inventoryAdjust(itemId: String, quantity: Int, reason: String?): JsonObject =
         buildJsonObject {
             put("itemId", itemId)
             put("quantity", quantity)
-            if (!reason.isNullOrBlank()) put("reason", reason)
+            if (!reason.isNullOrBlank()) put("reason", reason.trim())
         }
 
     fun inventoryTransfer(itemId: String, locationId: String): JsonObject =
@@ -40,60 +36,53 @@ object OperationPayloads {
         }
 
     /**
-     * قیمت‌ها ورودی «ریال» می‌گیرند (از دامین) و همان‌طور رشته‌ای ارسال می‌شوند.
-     * تصویر جزو create نیست و جداگانه آپلود می‌شود (قرارداد 5d71ef4 §۷).
+     * تصویر جزو create نیست و بعد از applied شدن محصول آپلود می‌شود.
+     *
+     * قرارداد فعلی Sync برای `product.create` فقط اطلاعات Catalog را persist
+     * می‌کند. فیلدهای InventoryItem مانند بارکد، برند، قیمت، حداقل موجودی، قفسه
+     * و موجودی اولیه در این Command توسط Backend اعمال نمی‌شوند؛ عمداً اینجا
+     * فرستاده نمی‌شوند تا برنامه ثبت دادهٔ نادیده‌گرفته‌شده را موفق اعلام نکند.
      */
     fun productCreate(
         name: String,
         categoryId: String?,
         partNumber: String?,
-        barcode: String?,
-        buyPriceRial: Long?,
-        sellPriceRial: Long?,
-        initialStock: Int?,
-        locationId: String?,
-        minStock: Int?,
         description: String?,
         status: String? = null
     ): JsonObject = buildJsonObject {
-        put("name", name)
+        put("name", name.trim())
         if (!categoryId.isNullOrBlank()) put("categoryId", categoryId)
-        if (!partNumber.isNullOrBlank()) put("partNumber", partNumber)
-        if (!barcode.isNullOrBlank()) put("barcode", barcode)
-        if (buyPriceRial != null) put("buyPrice", buyPriceRial.toString())
-        if (sellPriceRial != null) put("sellPrice", sellPriceRial.toString())
-        if (initialStock != null) put("initialStock", initialStock)
-        if (!locationId.isNullOrBlank()) put("locationId", locationId)
-        if (minStock != null) put("minStock", minStock)
-        if (!description.isNullOrBlank()) put("description", description)
+        if (!partNumber.isNullOrBlank()) put("partNumber", partNumber.trim())
+        if (!description.isNullOrBlank()) put("description", description.trim())
         if (!status.isNullOrBlank()) put("status", status)
     }
 
-    private val PRICE_KEYS = setOf("buyPrice", "purchasePrice", "sellPrice", "salePrice", "price")
+    /** فیلدهایی که CatalogAdminService در `product.update` واقعاً persist می‌کند. */
+    private val PRODUCT_UPDATE_KEYS = setOf("name", "description", "partNumber", "categoryId", "status")
+
+    fun supportedCatalogProductFields(fields: Map<String, String>): Map<String, String> =
+        fields.filterKeys { it in PRODUCT_UPDATE_KEYS }
+
+    fun unsupportedInventoryProductFields(fields: Map<String, String>): Set<String> =
+        fields.keys - PRODUCT_UPDATE_KEYS
 
     /**
-     * ویرایش محصول: فقط فیلدهای تغییریافته.
-     * قیمت‌ها در رابط تومان‌اند (حتی با ارقام فارسی) و به ریالِ رشته‌ای تبدیل می‌شوند.
+     * ویرایش محصول، فقط با فیلدهای قابل‌ذخیره در Catalog.
+     *
+     * قیمت، بارکد، برند، حداقل موجودی و قفسه متعلق به InventoryItem هستند؛ ارسال
+     * آن‌ها با product.update در Backend فعلی اثری ندارد. این محدودیت تا انتشار
+     * Command اتمی inventory setup سمت سرور صریح نگه داشته شده است.
      */
     fun productUpdate(productId: String, fields: Map<String, String>): JsonObject =
         buildJsonObject {
             put("productId", productId)
-            fields.forEach { (key, value) ->
-                if (key in PRICE_KEYS) {
-                    val toman = value.normalizeDigits().filter(Char::isDigit).toLongOrNull()
-                    if (toman != null) put(key, EntityMapper.tomanToRial(toman).toString())
-                    else put(key, value)
-                } else {
-                    put(key, value)
-                }
-            }
+            supportedCatalogProductFields(fields)
+                .forEach { (key, value) -> put(key, value.trim()) }
         }
 
     /**
-     * items: سه‌تایی (شناسهٔ آیتم موجودی، تعداد، قیمت واحد به «ریال» از سبد).
-     * قرارداد رسمی: {items, customerName, customerMobile, notes}.
-     * customerId فقط وقتی فرستاده می‌شود که مشتری واقعاً از سرور انتخاب شده باشد
-     * (اگر سرور فیلد اضافه را نپذیرد، باید حذف شود — انحراف فرضی).
+     * items: سه‌تاییِ inventoryItemId، تعداد و قیمت واحد به ریال.
+     * customerId اختیاری است و سرور فعلی نام/موبایل inline را نیز پشتیبانی می‌کند.
      */
     fun invoiceCreate(
         items: List<Triple<String, Int, Long>>,
@@ -114,16 +103,15 @@ object OperationPayloads {
         return buildJsonObject {
             put("items", itemsArray)
             if (!customerId.isNullOrBlank()) put("customerId", customerId)
-            if (!customerName.isNullOrBlank()) put("customerName", customerName)
-            if (!customerMobile.isNullOrBlank()) put("customerMobile", customerMobile)
-            if (!notes.isNullOrBlank()) put("notes", notes)
+            if (!customerName.isNullOrBlank()) put("customerName", customerName.trim())
+            if (!customerMobile.isNullOrBlank()) put("customerMobile", customerMobile.normalizeDigits().trim())
+            if (!notes.isNullOrBlank()) put("notes", notes.trim())
         }
     }
 
     /**
-     * method یکی از: cash | card | transfer | credit — مبلغ ورودی «ریال» است.
-     * قرارداد: method=credit به checks نیاز دارد؛ برای روش‌های غیرچکی checks
-     * ارسال نمی‌شود (حتی اگر داده شده باشد).
+     * method یکی از cash | card | transfer | credit است. برای روش غیرچکی checks
+     * فرستاده نمی‌شود؛ برای credit فقط پس از validateChecks باید این سازنده صدا زده شود.
      */
     fun invoicePay(
         invoiceId: String,
@@ -136,17 +124,16 @@ object OperationPayloads {
             put("invoiceId", invoiceId)
             put("amount", amountRial.toString())
             put("method", method)
-            if (!notes.isNullOrBlank()) put("notes", notes)
+            if (!notes.isNullOrBlank()) put("notes", notes.trim())
             if (method == "credit" && !checks.isNullOrEmpty()) {
                 put("checks", JsonArray(checks.map { it.toJson() }))
             }
         }
 
     /**
-     * اعتبارسنجی چک‌های پرداخت اعتباری — null یعنی معتبر، وگرنه متن خطای فارسی.
-     * قرارداد: حداقل یک چک، مبلغ هر چک مثبت، dueDate همه الزامی (YYYY-MM-DD)،
-     * تاریخ سررسید نباید گذشته باشد (امروز یا آینده به تاریخ ایران)،
-     * و جمع مبالغ دقیقاً برابر مبلغ پرداخت.
+     * اعتبارسنجی چک‌های پرداخت اعتباری پیش از صف‌شدن.
+     * تاریخ Gregorian و ASCII با قالب YYYY-MM-DD است؛ ارقام فارسی/عربی ورودی
+     * ابتدا به ASCII نرمال می‌شوند تا همان مقداری باشد که Backend اعتبارسنجی می‌کند.
      */
     fun validateChecks(checks: List<PayCheck>, totalRial: Long): String? {
         if (checks.isEmpty()) return "برای پرداخت اعتباری، ثبت حداقل یک چک الزامی است."
@@ -161,47 +148,40 @@ object OperationPayloads {
         return null
     }
 
-    /** بررسی ساختاری تاریخ YYYY-MM-DD (فقط قالب؛ اعتبارسنجی تقویمی با سرور است) */
+    /** تاریخ را برای ارسال و مقایسه با API به رقم ASCII تبدیل می‌کند. */
+    fun normalizedDueDate(value: String): String = value.normalizeDigits().trim()
+
+    /** بررسی ساختاری تاریخ Gregorian با قالب YYYY-MM-DD. */
     fun isValidDueDate(value: String): Boolean {
-        val text = value.trim()
-        if (text.length != 10 || text[4] != '-' || text[7] != '-') return false
-        return text.filterIndexed { i, _ -> i != 4 && i != 7 }.all { it.isDigit() }
+        val text = normalizedDueDate(value)
+        if (!Regex("^\\d{4}-\\d{2}-\\d{2}$").matches(text)) return false
+        return runCatching { java.time.LocalDate.parse(text) }.isSuccess
     }
 
-    /** تاریخ امروز ایران (Asia/Tehran) به قالب YYYY-MM-DD — برای مقایسهٔ سررسید چک */
-    fun todayTehran(): String {
-        val zone = java.util.TimeZone.getTimeZone("Asia/Tehran")
-        val calendar = java.util.Calendar.getInstance(zone)
-        return "%04d-%02d-%02d".format(
-            calendar.get(java.util.Calendar.YEAR),
-            calendar.get(java.util.Calendar.MONTH) + 1,
-            calendar.get(java.util.Calendar.DAY_OF_MONTH)
-        )
-    }
+    /** تاریخ امروز تهران در قالب ISO/ASCII؛ وابسته به Locale دستگاه نیست. */
+    fun todayTehran(): String =
+        java.time.LocalDate.now(java.time.ZoneId.of("Asia/Tehran")).toString()
 
-    /** آیا تاریخ سررسید قبل از امروز ایران است؟ (فرمت نامعتبر false می‌دهد) */
+    /** آیا تاریخ سررسید قبل از امروز تهران است؟ */
     fun isPastDueDate(value: String): Boolean {
-        if (!isValidDueDate(value)) return false
-        return value.trim() < todayTehran()
+        val normalized = normalizedDueDate(value)
+        if (!isValidDueDate(normalized)) return false
+        return normalized < todayTehran()
     }
 
     /**
-     * ایجاد مشتری (کاتالوگ رسمی): هنگام صدور فاکتور برای مشتری جدید، «قبل» از
-     * invoice.create در صف می‌رود (FIFO)؛ فاکتور همچنان نام/موبایل را inline دارد
-     * پس طبق قرارداد منتظر applied شدن مشتری نمی‌ماند.
+     * ایجاد مشتری هنگام صدور فاکتور. فاکتور همچنان نام/موبایل inline دارد، پس
+     * برای صدور آن منتظر applied شدن customer.create نمی‌ماند.
      */
     fun customerCreate(name: String, mobile: String?, notes: String? = null): JsonObject =
         buildJsonObject {
-            put("name", name)
-            if (!mobile.isNullOrBlank()) put("mobile", mobile)
-            if (!notes.isNullOrBlank()) put("notes", notes)
+            put("name", name.trim())
+            if (!mobile.isNullOrBlank()) put("mobile", mobile.normalizeDigits().trim())
+            if (!notes.isNullOrBlank()) put("notes", notes.trim())
         }
 }
 
-/**
- * یک برگ چک برای پرداخت اعتباری (invoice.pay با method=credit).
- * مبلغ «ریال»؛ تاریخ سررسید Gregorian با فرمت YYYY-MM-DD.
- */
+/** یک برگ چک برای invoice.pay با method=credit. مبلغ ریال است. */
 data class PayCheck(
     val checkNumber: String = "",
     val bank: String = "",
@@ -210,10 +190,10 @@ data class PayCheck(
     val dueDate: String = ""
 ) {
     fun toJson(): JsonObject = buildJsonObject {
-        if (checkNumber.isNotBlank()) put("checkNumber", checkNumber)
-        if (bank.isNotBlank()) put("bank", bank)
-        if (branch.isNotBlank()) put("branch", branch)
+        if (checkNumber.isNotBlank()) put("checkNumber", checkNumber.trim())
+        if (bank.isNotBlank()) put("bank", bank.trim())
+        if (branch.isNotBlank()) put("branch", branch.trim())
         put("amount", amountRial.toString())
-        put("dueDate", dueDate)
+        put("dueDate", OperationPayloads.normalizedDueDate(dueDate))
     }
 }

@@ -60,9 +60,11 @@ object ApiConfig {
     fun invoiceDetail(invoiceId: String): String = "/invoices/$invoiceId"
 
     /**
-     * آپلود تصویر محصول (قرارداد 5d71ef4): فقط «بعد» از applied شدن product.create،
-     * به‌صورت multipart روی همین مسیر: POST /media/products/{productId}/upload
+     * آپلود تصویر محصول: فقط «بعد» از applied شدن product.create،
+     * به‌صورت multipart روی POST /media/products/{productId}/upload.
+     * MediaController سمت سرور FileInterceptor("file") دارد؛ نام part قرارداد است.
      */
+    const val PRODUCT_IMAGE_MULTIPART_FIELD = "file"
     fun productImageUpload(productId: String): String = "/media/products/$productId/upload"
 
     fun conflictResolve(conflictId: String): String = "/sync/conflicts/$conflictId/resolve"

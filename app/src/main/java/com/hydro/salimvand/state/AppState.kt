@@ -434,9 +434,14 @@ class AppState(private val scope: CoroutineScope) {
             pendingImagePath = draft.imagePath.trim(),
             description = draft.description.trim()
         )
+        val repository = repositoryOrNull
+        if (repository != null && (!categoriesFromServer || draft.categoryId.isBlank())) {
+            // CatalogAdminService سمت سرور categoryId معتبر را برای product.create الزامی می‌داند.
+            showToast("برای ثبت محصول، ابتدا دسته‌بندی‌های سرور را دریافت و یک دسته انتخاب کنید.")
+            return false
+        }
         products = listOf(product) + products
 
-        val repository = repositoryOrNull
         if (repository == null) {
             // حالت نمونه (بدون اتصال به سرور)
             enqueue("product.create", "ایجاد محصول ${product.name}") {
@@ -450,33 +455,20 @@ class AppState(private val scope: CoroutineScope) {
 
         scope.launch {
             try {
-                val operationId = repository.enqueue(
-                    type = ApiConfig.OP_PRODUCT_CREATE,
+                // Draft و Command در یک تراکنش Room ثبت می‌شوند تا Worker نتواند
+                // پیش از ذخیرهٔ Draft، پاسخ applied را دریافت کند.
+                repository.enqueueProductCreate(
                     payload = OperationPayloads.productCreate(
                         name = product.name,
-                        // شناسهٔ نمونه هرگز به سرور فرستاده نمی‌شود
+                        // شناسهٔ نمونه هرگز به سرور فرستاده نمی‌شود.
+                        // categoryId در قرارداد Catalog اجباری است.
                         categoryId = product.categoryId.takeIf { categoriesFromServer && it.isNotBlank() },
                         partNumber = product.partNumber.takeIf { it.isNotBlank() && it != "—" },
-                        barcode = product.barcode.takeIf { it.isNotBlank() },
-                        buyPriceRial = product.buyPrice.takeIf { it > 0 },
-                        sellPriceRial = product.sellPrice.takeIf { it > 0 },
-                        initialStock = product.stock.takeIf { it > 0 },
-                        locationId = if (shelvesFromServer) {
-                            shelves.firstOrNull { it.code == product.shelf || it.name == product.shelf }
-                                ?.id?.takeIf { it.isNotBlank() }
-                        } else {
-                            null
-                        },
-                        minStock = product.minStock.takeIf { it > 0 },
                         description = product.description.takeIf { it.isNotBlank() },
                         status = product.status.name.lowercase()
                     ),
                     title = "ایجاد محصول ${product.name}",
-                    relatedId = id
-                )
-                // پیش‌نویس محلی تا تأیید سرور در پایگاه داده می‌ماند
-                repository.saveLocalProduct(
-                    ProductEntity(
+                    localProduct = ProductEntity(
                         id = id,
                         name = product.name,
                         code = product.code,
@@ -494,11 +486,13 @@ class AppState(private val scope: CoroutineScope) {
                         pendingImagePath = product.pendingImagePath,
                         description = product.description,
                         updatedAt = System.currentTimeMillis(),
-                        isLocalDraft = true,
-                        pendingOperationId = operationId
+                        isLocalDraft = true
                     )
                 )
-                showToast("محصول جدید در صف ارسال قرار گرفت.")
+                showToast(
+                    "محصول کاتالوگ در صف ارسال قرار گرفت. اطلاعات موجودی پس از " +
+                        "تکمیل Command رسمی سرور قابل ثبت خواهند بود."
+                )
                 repository.pushNow()
             } catch (e: Exception) {
                 updateProduct(id) { it.copy(syncStatus = SyncStatus.FAILED) }
@@ -518,9 +512,18 @@ class AppState(private val scope: CoroutineScope) {
             return
         }
         val repository = repositoryOrNull ?: return
+        val catalogFields = OperationPayloads.supportedCatalogProductFields(fields)
+        val ignoredInventoryFields = OperationPayloads.unsupportedInventoryProductFields(fields)
+        if (catalogFields.isEmpty()) {
+            showToast("قیمت، بارکد، برند و حداقل موجودی در API فعلی فقط از مسیر موجودی قابل تغییرند؛ این تغییر ثبت نشد.")
+            return
+        }
         scope.launch {
             try {
-                val merged = repository.mergePendingProductCreate(productId, fields)
+                val merged = repository.mergePendingProductCreate(productId, catalogFields)
+                if (ignoredInventoryFields.isNotEmpty()) {
+                    showToast("فقط مشخصات کاتالوگ ثبت می‌شود؛ تغییرات موجودی تا تکمیل API سرور ارسال نشد.")
+                }
                 if (merged) {
                     showToast("ویرایش روی پیش‌نویسِ در صف ادغام شد.")
                     repository.pushNow()
@@ -529,7 +532,7 @@ class AppState(private val scope: CoroutineScope) {
                 val productName = productById(productId)?.name.orEmpty()
                 repository.enqueue(
                     type = ApiConfig.OP_PRODUCT_UPDATE,
-                    payload = OperationPayloads.productUpdate(productId, fields),
+                    payload = OperationPayloads.productUpdate(productId, catalogFields),
                     title = "ویرایش محصول $productName".trim(),
                     relatedId = productId
                 )
@@ -733,8 +736,9 @@ class AppState(private val scope: CoroutineScope) {
                     status = ApiConfig.STATUS_DRAFT
                 )
                 repository.saveDraft(draft)
-                val operationId = repository.enqueue(
-                    type = ApiConfig.OP_INVOICE_CREATE,
+                // DRAFT ← PENDING و درج Command با یک تراکنش انجام می‌شوند تا
+                // پاسخ سریع سرور قبل از ثبت operationId روی Draft گم نشود.
+                repository.enqueueInvoiceCreate(
                     payload = OperationPayloads.invoiceCreate(
                         items = items,
                         // فعلاً null: ایجنت سرور اعلام کرد customerId در invoice.create استفاده نمی‌شود
@@ -744,10 +748,8 @@ class AppState(private val scope: CoroutineScope) {
                         customerMobile = typedPhone
                     ),
                     title = "صدور فاکتور ${lines.size} قلمی",
-                    relatedId = draftId
+                    draft = draft
                 )
-                // وارد صف شد: DRAFT ← PENDING (از این لحظه رسمی‌شدنش دست سرور است)
-                repository.saveDraft(draft.copy(operationId = operationId, status = ApiConfig.STATUS_PENDING))
                 lastDraftId = draftId
                 showToast("پیش‌نویس فاکتور ثبت شد؛ شمارهٔ رسمی بعد از تأیید سرور نمایش داده می‌شود.")
                 // ارسال بی‌درنگ
@@ -1266,8 +1268,11 @@ class AppState(private val scope: CoroutineScope) {
                 if (authState != AuthState.LOGGED_IN) continue
                 if (!AppForeground.visible) continue
                 val repository = repositoryOrNull ?: continue
-                // خطاها در خود مخزن ثبت می‌شوند؛ صف دست‌نخورده می‌ماند
+                // خطاها در خود مخزن ثبت می‌شوند؛ صف دست‌نخورده می‌ماند.
                 runCatching { repository.syncRealtime() }
+                // اگر refresh شکست خورد، مخزن فقط access-token را پاک می‌کند تا
+                // عملیات‌ها waiting_auth بمانند؛ اینجا UI را به Login برمی‌گردانیم.
+                if (!repository.isLoggedIn()) handleUnauthorized()
             }
         }
     }

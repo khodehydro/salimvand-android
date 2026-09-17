@@ -15,11 +15,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Inbox
 import androidx.compose.material.icons.outlined.CameraAlt
 import androidx.compose.material.icons.outlined.Save
 import androidx.compose.material3.Icon
@@ -36,12 +34,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.hydro.salimvand.data.CategoryIcon
-import com.hydro.salimvand.data.PRODUCT_UNITS
 import com.hydro.salimvand.data.Product
 import com.hydro.salimvand.data.ProductDraft
 import com.hydro.salimvand.data.ProductStatus
@@ -58,7 +54,6 @@ import com.hydro.salimvand.ui.components.bouncyClick
 import com.hydro.salimvand.ui.icons.categoryIcon
 import com.hydro.salimvand.ui.theme.Dimens
 import com.hydro.salimvand.ui.theme.LocalAppColors
-import com.hydro.salimvand.util.fa
 import com.hydro.salimvand.util.money
 import com.hydro.salimvand.util.moneyRial
 import com.hydro.salimvand.util.num
@@ -70,15 +65,7 @@ fun CreateProductScreen(state: AppState) {
 
     var name by rememberSaveable { mutableStateOf("") }
     var categoryId by rememberSaveable { mutableStateOf("") }
-    var brand by rememberSaveable { mutableStateOf("") }
     var partNumber by rememberSaveable { mutableStateOf("") }
-    var barcode by rememberSaveable { mutableStateOf("") }
-    var buyPrice by rememberSaveable { mutableStateOf("") }
-    var sellPrice by rememberSaveable { mutableStateOf("") }
-    var stock by rememberSaveable { mutableStateOf("") }
-    var minStock by rememberSaveable { mutableStateOf("3") }
-    var shelf by rememberSaveable { mutableStateOf("") }
-    var unit by rememberSaveable { mutableStateOf("عدد") }
     var description by rememberSaveable { mutableStateOf("") }
     // تصویر: فایل محلی در کش (پس از ثبت محصول در سرور آپلود می‌شود — قرارداد 5d71ef4 §۷)
     var imagePath by rememberSaveable { mutableStateOf("") }
@@ -91,22 +78,15 @@ fun CreateProductScreen(state: AppState) {
     // قفل «یک عملیات در هر کلیک»: تا پایان ثبت، کلیک دوباره عملیات جدید نمی‌سازد
     var creating by rememberSaveable { mutableStateOf(false) }
 
-    // پیش‌انتخاب دسته و قفسه از روی دادهٔ واقعی (نه شناسهٔ نمایشی)
+    // پیش‌انتخاب دسته از دادهٔ واقعی سرور (نه شناسهٔ نمایشی)
     LaunchedEffect(state.categories) {
         if (categoryId.isEmpty()) {
             state.categories.firstOrNull { it.id != "all" }?.let { categoryId = it.id }
         }
     }
-    LaunchedEffect(state.shelves) {
-        if (shelf.isEmpty()) {
-            state.shelves.firstOrNull()?.code?.let { shelf = it }
-        }
-    }
 
     val nameError = submitted && name.trim().length < 3
-    val sellPriceError = submitted && sellPrice.filter(Char::isDigit).toLongOrNull() == null
-    val buyPriceError = submitted && buyPrice.filter(Char::isDigit).toLongOrNull() == null
-    val stockError = submitted && stock.filter(Char::isDigit).toIntOrNull() == null
+    val categoryError = submitted && (categoryId.isBlank() || !state.categoriesFromServer)
 
     val recentLocal = state.products.filter { it.isLocalDraft || it.syncStatus != com.hydro.salimvand.data.SyncStatus.NONE }
 
@@ -148,64 +128,11 @@ fun CreateProductScreen(state: AppState) {
                 )
                 Spacer(modifier = Modifier.height(10.dp))
                 AppTextField(
-                    value = brand,
-                    onValueChange = { brand = it },
-                    label = "برند",
-                    placeholder = "مثال: الیگ"
+                    value = partNumber,
+                    onValueChange = { partNumber = it },
+                    label = "شماره قطعه (اختیاری)",
+                    placeholder = "LP-206F"
                 )
-                if (state.brands.isNotEmpty()) {
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        state.brands.take(8).map { it.name }.chunked(4).forEach { row ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                row.forEach { brandName ->
-                                    Box(modifier = Modifier.weight(1f)) {
-                                        AppFilterChip(
-                                            text = brandName,
-                                            selected = brand == brandName,
-                                            onClick = { brand = brandName },
-                                            modifier = Modifier.fillMaxWidth()
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                Spacer(modifier = Modifier.height(10.dp))
-                Row(modifier = Modifier.fillMaxWidth()) {
-                    AppTextField(
-                        value = partNumber,
-                        onValueChange = { partNumber = it },
-                        label = "شماره قطعه",
-                        placeholder = "LP-206F",
-                        modifier = Modifier.weight(1f)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    AppTextField(
-                        value = barcode,
-                        onValueChange = { barcode = it },
-                        label = "بارکد (اختیاری)",
-                        placeholder = "خالی = خودکار",
-                        keyboardType = KeyboardType.Number,
-                        modifier = Modifier.weight(1f),
-                        trailing = {
-                            androidx.compose.material3.IconButton(
-                                onClick = { state.showToast("بارکدخوان در نسخهٔ بعدی فعال می‌شود.") }
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.CameraAlt,
-                                    contentDescription = null,
-                                    tint = colors.text3,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                        }
-                    )
-                }
                 Spacer(modifier = Modifier.height(12.dp))
                 Text(
                     text = "دسته‌بندی",
@@ -231,6 +158,14 @@ fun CreateProductScreen(state: AppState) {
                             }
                         }
                     }
+                }
+                if (categoryError) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "برای ثبت، ابتدا دسته‌بندی واقعی سرور را دریافت و انتخاب کنید.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.danger
+                    )
                 }
                 Spacer(modifier = Modifier.height(12.dp))
                 Text(
@@ -297,127 +232,18 @@ fun CreateProductScreen(state: AppState) {
         item {
             AppCard(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(14.dp)) {
                 Text(
-                    text = "قیمت‌گذاری",
+                    text = "موجودی و قیمت‌گذاری",
                     style = MaterialTheme.typography.titleSmall,
                     color = colors.text
                 )
-                Spacer(modifier = Modifier.height(10.dp))
-                Row(modifier = Modifier.fillMaxWidth()) {
-                    AppTextField(
-                        value = buyPrice,
-                        onValueChange = { buyPrice = it },
-                        label = "قیمت خرید (تومان)",
-                        placeholder = "۱۸۵۰۰۰",
-                        keyboardType = KeyboardType.Number,
-                        isError = buyPriceError,
-                        errorText = "الزامی",
-                        modifier = Modifier.weight(1f)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    AppTextField(
-                        value = sellPrice,
-                        onValueChange = { sellPrice = it },
-                        label = "قیمت فروش (تومان)",
-                        placeholder = "۲۴۵۰۰۰",
-                        keyboardType = KeyboardType.Number,
-                        isError = sellPriceError,
-                        errorText = "الزامی",
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-            }
-        }
-
-        item {
-            AppCard(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(14.dp)) {
+                Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "موجودی و انبار",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = colors.text
-                )
-                Spacer(modifier = Modifier.height(10.dp))
-                Row(modifier = Modifier.fillMaxWidth()) {
-                    AppTextField(
-                        value = stock,
-                        onValueChange = { stock = it },
-                        label = "موجودی اولیه",
-                        placeholder = "۰",
-                        keyboardType = KeyboardType.Number,
-                        isError = stockError,
-                        errorText = "الزامی",
-                        modifier = Modifier.weight(1f)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    AppTextField(
-                        value = minStock,
-                        onValueChange = { minStock = it },
-                        label = "حداقل موجودی",
-                        placeholder = "۳",
-                        keyboardType = KeyboardType.Number,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-                Spacer(modifier = Modifier.height(12.dp))
-                Text(
-                    text = "واحد شمارش",
-                    style = MaterialTheme.typography.labelMedium,
+                    text = "در API فعلی، ساخت محصول فقط مشخصات کاتالوگ را ثبت می‌کند. " +
+                        "پس از تأیید محصول، موجودی را با «دریافت/اصلاح»، و محل را با «انتقال» ثبت کنید. " +
+                        "برند، بارکد، قیمت و حداقل موجودی تا انتشار Command رسمی سمت سرور قابل ثبت نیستند.",
+                    style = MaterialTheme.typography.bodySmall,
                     color = colors.text2
                 )
-                Spacer(modifier = Modifier.height(6.dp))
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    PRODUCT_UNITS.chunked(4).forEach { row ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            row.forEach { unitName ->
-                                Box(modifier = Modifier.weight(1f)) {
-                                    AppFilterChip(
-                                        text = unitName,
-                                        selected = unit == unitName,
-                                        onClick = { unit = unitName },
-                                        modifier = Modifier.fillMaxWidth()
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-                Spacer(modifier = Modifier.height(12.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Outlined.Inbox,
-                        contentDescription = null,
-                        tint = colors.text3,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "قفسه / محل نگهداری",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = colors.text2
-                    )
-                }
-                Spacer(modifier = Modifier.height(6.dp))
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    state.shelves.map { it.code }.chunked(4).forEach { row ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            row.forEach { code ->
-                                Box(modifier = Modifier.weight(1f)) {
-                                    AppFilterChip(
-                                        text = code.fa(),
-                                        selected = shelf == code,
-                                        onClick = { shelf = code },
-                                        modifier = Modifier.fillMaxWidth()
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
             }
         }
 
@@ -429,9 +255,7 @@ fun CreateProductScreen(state: AppState) {
                     if (creating) return@AppButton
                     submitted = true
                     val valid = name.trim().length >= 3 &&
-                        buyPrice.filter(Char::isDigit).toLongOrNull() != null &&
-                        sellPrice.filter(Char::isDigit).toLongOrNull() != null &&
-                        stock.filter(Char::isDigit).toIntOrNull() != null
+                        categoryId.isNotBlank() && state.categoriesFromServer
                     if (!valid) {
                         state.showToast("فیلدهای الزامی را کامل کنید.")
                         return@AppButton
@@ -441,29 +265,15 @@ fun CreateProductScreen(state: AppState) {
                         ProductDraft(
                             name = name,
                             categoryId = categoryId,
-                            brand = brand,
                             partNumber = partNumber,
-                            barcode = barcode,
-                            buyPrice = buyPrice,
-                            sellPrice = sellPrice,
-                            stock = stock,
-                            minStock = minStock,
-                            shelf = shelf,
                             status = status,
                             description = description,
-                            imagePath = imagePath,
-                            unit = unit
+                            imagePath = imagePath
                         )
                     )
                     if (created) {
                         name = ""
-                        brand = ""
                         partNumber = ""
-                        barcode = ""
-                        buyPrice = ""
-                        sellPrice = ""
-                        stock = ""
-                        minStock = "3"
                         description = ""
                         imagePath = ""
                         submitted = false
