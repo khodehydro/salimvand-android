@@ -87,7 +87,6 @@ import com.hydro.salimvand.ui.theme.Dimens
 import com.hydro.salimvand.ui.theme.LocalAppColors
 import com.hydro.salimvand.ui.theme.Motion
 import com.hydro.salimvand.util.fa
-import com.hydro.salimvand.util.money
 import com.hydro.salimvand.util.moneyRial
 import com.hydro.salimvand.util.normalizeDigits
 import com.hydro.salimvand.util.num
@@ -695,22 +694,16 @@ private fun ProductCard(
                     overflow = TextOverflow.Ellipsis
                 )
                 Spacer(modifier = Modifier.height(5.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    InfoPill(
-                        text = category?.name.orEmpty().ifEmpty { "بدون دسته" },
-                        icon = categoryIcon(category?.icon ?: com.hydro.salimvand.data.CategoryIcon.ALL)
-                    )
-                    InfoPill(
-                        text = if (product.warehouse.isNotBlank()) {
-                            "${product.warehouse} • ${product.shelf}".fa()
-                        } else {
-                            product.shelf.fa()
-                        },
-                        icon = Icons.Outlined.Inbox,
-                        tint = colors.text2,
-                        background = colors.surface3
-                    )
-                }
+                InfoPill(
+                    text = if (product.warehouse.isNotBlank()) {
+                        "${product.warehouse} • ${product.shelf}".fa()
+                    } else {
+                        product.shelf.fa()
+                    },
+                    icon = Icons.Outlined.Inbox,
+                    tint = colors.text2,
+                    background = colors.surface3
+                )
                 Spacer(modifier = Modifier.height(6.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
@@ -724,21 +717,9 @@ private fun ProductCard(
                         style = MaterialTheme.typography.labelSmall,
                         color = colors.text3
                     )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "خرید ${product.buyPrice.moneyRial()}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colors.text3
-                    )
                 }
                 Spacer(modifier = Modifier.height(7.dp))
                 StockProgress(fraction = fraction, level = level)
-                Spacer(modifier = Modifier.height(3.dp))
-                Text(
-                    text = "موجودی ${product.stock.num()} ${product.unit} • حداقل ${product.minStock.num()}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (level == StockLevel.OK) colors.text3 else stockColor
-                )
             }
             Spacer(modifier = Modifier.width(8.dp))
             Column(

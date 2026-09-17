@@ -20,7 +20,12 @@ private val Vazirmatn = FontFamily(
     Font(R.font.vazirmatn_bold, FontWeight.Bold)
 )
 
-private fun TextStyle.withVazirmatn(): TextStyle = copy(fontFamily = Vazirmatn)
+// افزایش کوچک (۴٪) برای styleهای کم‌استفاده‌ای که از Typography پیش‌فرض می‌آیند.
+private fun TextStyle.withVazirmatn(): TextStyle = copy(
+    fontFamily = Vazirmatn,
+    fontSize = fontSize * 1.04f,
+    lineHeight = lineHeight * 1.04f
+)
 private val DefaultTypography = Typography()
 
 /**
@@ -38,77 +43,77 @@ val AppTypography = Typography(
     // اعداد بزرگِ خلاصه (summary-value)
     displaySmall = TextStyle(
         fontFamily = Vazirmatn,
-        fontSize = 25.sp,
-        lineHeight = 33.sp,
+        fontSize = 26.sp,
+        lineHeight = 34.sp,
         fontWeight = FontWeight.Bold,
         letterSpacing = (-0.6).sp
     ),
     // تیتر صفحه (screen-heading h1)
     headlineSmall = TextStyle(
         fontFamily = Vazirmatn,
-        fontSize = 22.sp,
-        lineHeight = 32.sp,
+        fontSize = 23.sp,
+        lineHeight = 33.sp,
         fontWeight = FontWeight.Bold,
         letterSpacing = (-0.4).sp
     ),
     // تیتر شیت (sheet-header h2)
     titleLarge = TextStyle(
         fontFamily = Vazirmatn,
-        fontSize = 16.sp,
-        lineHeight = 26.sp,
+        fontSize = 17.sp,
+        lineHeight = 27.sp,
         fontWeight = FontWeight.Bold
     ),
     // تیتر بخش و کارت (section-row h2 / card-header h3)
     titleMedium = TextStyle(
         fontFamily = Vazirmatn,
-        fontSize = 14.sp,
-        lineHeight = 24.sp,
+        fontSize = 15.sp,
+        lineHeight = 25.sp,
         fontWeight = FontWeight.Bold
     ),
     // نام محصول و عناوین ردیف
     titleSmall = TextStyle(
         fontFamily = Vazirmatn,
-        fontSize = 13.sp,
-        lineHeight = 22.sp,
+        fontSize = 14.sp,
+        lineHeight = 23.sp,
         fontWeight = FontWeight.Bold
     ),
     bodyLarge = TextStyle(
         fontFamily = Vazirmatn,
-        fontSize = 12.sp,
-        lineHeight = 21.sp,
+        fontSize = 13.sp,
+        lineHeight = 22.sp,
         fontWeight = FontWeight.Normal
     ),
     bodyMedium = TextStyle(
+        fontFamily = Vazirmatn,
+        fontSize = 12.5.sp,
+        lineHeight = 21.sp,
+        fontWeight = FontWeight.Normal
+    ),
+    bodySmall = TextStyle(
         fontFamily = Vazirmatn,
         fontSize = 11.5.sp,
         lineHeight = 20.sp,
         fontWeight = FontWeight.Normal
     ),
-    bodySmall = TextStyle(
-        fontFamily = Vazirmatn,
-        fontSize = 10.5.sp,
-        lineHeight = 19.sp,
-        fontWeight = FontWeight.Normal
-    ),
     // متن دکمه‌ها
     labelLarge = TextStyle(
         fontFamily = Vazirmatn,
-        fontSize = 11.sp,
-        lineHeight = 18.sp,
+        fontSize = 12.sp,
+        lineHeight = 19.sp,
         fontWeight = FontWeight.Bold
     ),
     // چیپ‌ها و برچسب‌ها
     labelMedium = TextStyle(
         fontFamily = Vazirmatn,
-        fontSize = 10.sp,
-        lineHeight = 17.sp,
+        fontSize = 11.sp,
+        lineHeight = 18.sp,
         fontWeight = FontWeight.Bold
     ),
     // متن‌های ریز و راهنما
     labelSmall = TextStyle(
         fontFamily = Vazirmatn,
-        fontSize = 9.5.sp,
-        lineHeight = 16.sp,
+        fontSize = 10.5.sp,
+        lineHeight = 17.sp,
         fontWeight = FontWeight.Normal
     )
 )
