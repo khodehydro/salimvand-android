@@ -9,6 +9,7 @@ import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -56,7 +57,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -76,7 +80,6 @@ import com.hydro.salimvand.ui.components.AppFilterChip
 import com.hydro.salimvand.ui.components.bouncyClick
 import com.hydro.salimvand.ui.components.AppTextField
 import com.hydro.salimvand.ui.components.EmptyState
-import com.hydro.salimvand.ui.components.IconTile
 import com.hydro.salimvand.ui.components.InfoPill
 import com.hydro.salimvand.ui.components.StockLevel
 import com.hydro.salimvand.ui.components.StockProgress
@@ -566,21 +569,14 @@ private fun CategoryPill(
         contentColor = foreground,
         border = BorderStroke(1.dp, border)
     ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 9.dp, vertical = 8.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+        // دسته‌ها عمداً فقط متنی هستند تا نوار زیر جست‌وجو خلوت و سریع خوانده شود.
+        Box(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            contentAlignment = Alignment.Center
         ) {
-            IconTile(
-                icon = categoryIcon(category.icon),
-                size = 27.dp,
-                iconSize = 15.dp,
-                tint = foreground,
-                background = colors.tileBg
-            )
-            Spacer(modifier = Modifier.height(3.dp))
             Text(
                 text = category.name,
-                style = MaterialTheme.typography.labelSmall,
+                style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1
             )
@@ -808,70 +804,205 @@ private fun ProductThumb(product: Product, category: Category?) {
 @Composable
 private fun InventorySummaryCard(summary: InventorySummary) {
     val colors = LocalAppColors.current
-    AppCard(
+    val shape = RoundedCornerShape(Dimens.RadiusCard)
+    Surface(
         modifier = Modifier.fillMaxWidth(),
-        containerColor = colors.surface2,
-        contentPadding = PaddingValues(12.dp)
+        shape = shape,
+        color = colors.surface,
+        contentColor = colors.text,
+        border = BorderStroke(
+            1.dp,
+            if (colors.isDark) colors.border2 else colors.brand200.copy(alpha = 0.8f)
+        ),
+        shadowElevation = 2.dp,
+        tonalElevation = 0.dp
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    Brush.linearGradient(
+                        listOf(colors.surface, colors.brand50, colors.surface2)
+                    )
+                )
         ) {
-            SummaryStat(
-                label = "اقلام",
-                value = summary.itemCount.num(),
-                modifier = Modifier.weight(1f)
-            )
-            SummaryStat(
-                label = "موجودی کل",
-                value = summary.totalQuantity.num(),
-                modifier = Modifier.weight(1f)
-            )
-            SummaryStat(
-                label = "کمبود",
-                value = summary.lowStockCount.num(),
-                valueColor = if (summary.lowStockCount > 0) colors.warn else colors.text,
-                modifier = Modifier.weight(1f)
-            )
-            SummaryStat(
-                label = "ناموجود",
-                value = summary.outOfStockCount.num(),
-                valueColor = if (summary.outOfStockCount > 0) colors.danger else colors.text,
-                modifier = Modifier.weight(1f)
-            )
-        }
-        Spacer(modifier = Modifier.height(8.dp))
-        Row(modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "ارزش خرید",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colors.text3
-                )
-                Text(
-                    text = "${summary.purchaseValue.moneyRial()} تومان",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = colors.text2,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.End) {
-                Text(
-                    text = "ارزش فروش",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colors.text3
-                )
-                Text(
-                    text = "${summary.saleValue.moneyRial()} تومان",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = colors.text,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+            // این انیمیشن فقط زمانی compose می‌شود که کارت آمار در viewport باشد؛
+            // بنابراین به لیست محصول‌ها یا اسکرول آن invalidation نمی‌دهد.
+            SummaryWaveBackground(modifier = Modifier.matchParentSize())
+            Column(modifier = Modifier.padding(14.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "نمای کلی انبار",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = colors.text
+                    )
+                    Spacer(modifier = Modifier.weight(1f))
+                    Text(
+                        text = "موجودی و ارزش کالاها",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.text3
+                    )
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    SummaryStat(
+                        label = "اقلام",
+                        value = summary.itemCount.num(),
+                        valueColor = colors.brand700,
+                        modifier = Modifier.weight(1f)
+                    )
+                    SummaryStat(
+                        label = "موجودی کل",
+                        value = summary.totalQuantity.num(),
+                        valueColor = colors.brand600,
+                        modifier = Modifier.weight(1f)
+                    )
+                    SummaryStat(
+                        label = "کمبود",
+                        value = summary.lowStockCount.num(),
+                        valueColor = if (summary.lowStockCount > 0) colors.warn else colors.brand600,
+                        modifier = Modifier.weight(1f)
+                    )
+                    SummaryStat(
+                        label = "ناموجود",
+                        value = summary.outOfStockCount.num(),
+                        valueColor = if (summary.outOfStockCount > 0) colors.danger else colors.brand600,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Spacer(modifier = Modifier.height(12.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    SummaryAmount(
+                        label = "ارزش خرید",
+                        value = "${summary.purchaseValue.moneyRial()} تومان",
+                        valueColor = colors.brand700,
+                        modifier = Modifier.weight(1f)
+                    )
+                    SummaryAmount(
+                        label = "ارزش فروش",
+                        value = "${summary.saleValue.moneyRial()} تومان",
+                        valueColor = colors.brand600,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
             }
         }
     }
+}
+
+/** مقدارهای مالی کارت خلاصه، با پس‌زمینهٔ نیمه‌شفاف برای خوانایی روی موج. */
+@Composable
+private fun SummaryAmount(
+    label: String,
+    value: String,
+    valueColor: Color,
+    modifier: Modifier = Modifier
+) {
+    val colors = LocalAppColors.current
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(colors.surface.copy(alpha = if (colors.isDark) 0.58f else 0.74f))
+            .padding(horizontal = 10.dp, vertical = 8.dp)
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = colors.text3
+        )
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(
+            text = value,
+            style = MaterialTheme.typography.titleSmall,
+            color = valueColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+/** سه موج آرام با طیف آبی؛ فقط خود Canvas در هر فریم redraw می‌شود. */
+@Composable
+private fun SummaryWaveBackground(modifier: Modifier = Modifier) {
+    val colors = LocalAppColors.current
+    val transition = rememberInfiniteTransition(label = "inventorySummaryWave")
+    val phase by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 6_400, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "inventoryWavePhase"
+    )
+    Canvas(modifier = modifier) {
+        val width = size.width
+        val height = size.height
+        drawSummaryWave(
+            baseline = height * 0.56f,
+            amplitude = height * 0.075f,
+            wavelength = width * 0.88f,
+            phase = phase,
+            color = colors.brand200.copy(alpha = if (colors.isDark) 0.20f else 0.40f)
+        )
+        drawSummaryWave(
+            baseline = height * 0.69f,
+            amplitude = height * 0.065f,
+            wavelength = width * 0.70f,
+            phase = phase + 0.35f,
+            color = colors.brand400.copy(alpha = if (colors.isDark) 0.16f else 0.25f)
+        )
+        drawSummaryWave(
+            baseline = height * 0.82f,
+            amplitude = height * 0.05f,
+            wavelength = width * 0.54f,
+            phase = phase + 0.7f,
+            color = colors.brand600.copy(alpha = if (colors.isDark) 0.14f else 0.17f)
+        )
+    }
+}
+
+private fun DrawScope.drawSummaryWave(
+    baseline: Float,
+    amplitude: Float,
+    wavelength: Float,
+    phase: Float,
+    color: Color
+) {
+    val wrappedPhase = phase % 1f
+    val startX = -wavelength + (wrappedPhase * wavelength)
+    val path = Path().apply {
+        moveTo(startX, baseline)
+        var x = startX
+        while (x < size.width + wavelength) {
+            quadraticBezierTo(
+                x + wavelength * 0.25f,
+                baseline - amplitude,
+                x + wavelength * 0.5f,
+                baseline
+            )
+            quadraticBezierTo(
+                x + wavelength * 0.75f,
+                baseline + amplitude,
+                x + wavelength,
+                baseline
+            )
+            x += wavelength
+        }
+        lineTo(size.width, size.height)
+        lineTo(0f, size.height)
+        close()
+    }
+    drawPath(path = path, color = color)
 }
 
 @Composable
