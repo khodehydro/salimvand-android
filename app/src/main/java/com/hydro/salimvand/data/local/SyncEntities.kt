@@ -23,7 +23,11 @@ data class SyncStateEntity(
  */
 @Entity(
     tableName = "sync_queue",
-    indices = [Index(value = ["operationId"], unique = true)]
+    indices = [
+        Index(value = ["operationId"], unique = true),
+        Index(value = ["status", "nextRetryAt"]),
+        Index(value = ["relatedId", "type"])
+    ]
 )
 data class SyncQueueEntity(
     @PrimaryKey val id: String,
@@ -60,7 +64,15 @@ data class SyncConflictEntity(
     val createdAt: Long = System.currentTimeMillis()
 )
 
-@Entity(tableName = "products")
+@Entity(
+    tableName = "products",
+    indices = [
+        Index(value = ["deletedAt"]),
+        Index(value = ["categoryId", "deletedAt"]),
+        Index(value = ["barcode"]),
+        Index(value = ["code"])
+    ]
+)
 data class ProductEntity(
     @PrimaryKey val id: String,
     val name: String = "",
@@ -96,7 +108,10 @@ data class ProductEntity(
     val pendingOperationId: String? = null
 )
 
-@Entity(tableName = "categories")
+@Entity(
+    tableName = "categories",
+    indices = [Index(value = ["deletedAt"])]
+)
 data class CategoryEntity(
     @PrimaryKey val id: String,
     val name: String = "",
@@ -117,7 +132,10 @@ data class BrandEntity(
  * کش فاکتورهای صادرشدهٔ سرور (GET /invoices).
  * مبالغ به تومان ذخیره می‌شوند تا مستقیم نمایش داده شوند.
  */
-@Entity(tableName = "server_invoices")
+@Entity(
+    tableName = "server_invoices",
+    indices = [Index(value = ["createdAt"]), Index(value = ["customerName"]), Index(value = ["customerPhone"])]
+)
 data class ServerInvoiceEntity(
     @PrimaryKey val id: String,
     val number: String = "",
@@ -151,7 +169,10 @@ data class ShelfEntity(
     val deletedAt: Long? = null
 )
 
-@Entity(tableName = "customers")
+@Entity(
+    tableName = "customers",
+    indices = [Index(value = ["phone"], unique = true), Index(value = ["name"]), Index(value = ["deletedAt"])]
+)
 data class CustomerEntity(
     @PrimaryKey val id: String,
     val name: String = "",
@@ -164,7 +185,10 @@ data class CustomerEntity(
 )
 
 /** پیش‌نویس فاکتور آفلاین (بخش ۱۱ نقشهٔ راه) */
-@Entity(tableName = "draft_invoices")
+@Entity(
+    tableName = "draft_invoices",
+    indices = [Index(value = ["operationId"]), Index(value = ["status", "createdAt"])]
+)
 data class DraftInvoiceEntity(
     @PrimaryKey val id: String,
     val localNumber: String = "",

@@ -24,6 +24,7 @@ import com.hydro.salimvand.data.remote.CategoryDto
 import com.hydro.salimvand.data.remote.ChangeDto
 import com.hydro.salimvand.data.remote.CustomerDto
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
 import com.hydro.salimvand.data.remote.EntityMapper
 import com.hydro.salimvand.data.remote.InventoryDto
 import com.hydro.salimvand.data.remote.InvoiceOptions
@@ -173,13 +174,22 @@ class SyncRepository(
     }
 
     /**
-     * دریافت ردیف‌های موجودی از GET /inventory/items — منبع اصلی دادهٔ تب محصولات.
+     * دریافت ردیف‌های موجودی از GET /inventory/items — منبع اصلی دادهٔ تب محصولات
+     * برای نقش‌های warehouse/accountant.
      *
      * هر ردیف شامل اطلاعات محصول، دسته، برند، بارکد، تعداد، قیمت خرید، قیمت فروش،
      * مکان و قفسه است. مبالغ ریال‌اند و دقیق (ریال) در کش نگه داشته می‌شوند.
-     * شکستِ این مرحله نباید کل همگام‌سازی را متوقف کند.
+     *
+     * برای نقش seller که دسترسی /inventory/items ندارد، این متد به
+     * syncInventoryFromInvoiceOptions() fallback می‌کند تا کاتالوگ فروشنده
+     * همچنان از GET /invoices/options پر شود.
      */
-    suspend fun syncInventory(): Boolean = fetchInventoryItems(emptyMap())
+    suspend fun syncInventory(): Boolean {
+        val fromInventory = fetchInventoryItems(emptyMap())
+        if (fromInventory) return true
+        Log.i(TAG, "دسترسی به /inventory/items مقدور نبود؛ کاتالوگ از /invoices/options پر می‌شود")
+        return syncInventoryFromInvoiceOptions()
+    }
 
     /**
      * دریافت موجودی با فیلتر سروری (قرارداد 5d71ef4 §۶):
@@ -188,38 +198,145 @@ class SyncRepository(
      */
     suspend fun fetchInventoryItems(query: Map<String, String>): Boolean {
         if (!store.isLoggedIn()) return false
+        // جست‌وجوی سروری برای نقش seller که /inventory/items را نمی‌بیند روی
+        // کش محلی انجام می‌شود (loadInvoiceOptions و bootstrap قبلاً آن را پر کرده‌اند).
+        if (query.isNotEmpty()) {
+            return try {
+                val rows = api.inventoryItems(query)
+                upsertFetchedInventory(rows, false)
+                true
+            } catch (e: ApiException) {
+                if (e.statusCode == 403) {
+                    Log.i(TAG, "جست‌وجوی سروری برای نقش seller مقدور نیست؛ از نتیجهٔ محلی استفاده می‌شود")
+                    true
+                } else {
+                    Log.w(TAG, "جست‌وجوی سروری ناموفق بود", e)
+                    false
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "جست‌وجوی سروری ناموفق بود", e)
+                false
+            }
+        }
         return try {
             val rows = api.inventoryItems(query)
-            val locationNames = buildLocationNames()
-            val now = System.currentTimeMillis()
-            val mapped = rows
-                .map { EntityMapper.product(it, emptyMap(), emptyMap(), locationNames, now) }
-                .filter { it.id.isNotBlank() }
-            db.withTransaction {
-                // رفرش سرور نباید فایل تصویرِ آمادهٔ آپلود را که فقط در دستگاه است پاک کند.
-                val entities = mapped.map { preservePendingImage(it) }
-                if (entities.isNotEmpty()) catalogDao.upsertProducts(entities)
-                // فقط پاسخ بدون فیلتر snapshot کامل است. پاسخ کاملِ خالی کاملاً معتبر است
-                // (فروشگاه تازه‌راه‌اندازی‌شده) و باید cache سروری قدیمی را حذف نرم کند.
-                if (query.isEmpty()) {
-                    catalogDao.softDeleteServerProductsMissing(entities.map { it.id }.distinct(), now)
-                }
-            }
-            if (!sampleLogged && mapped.isNotEmpty()) {
-                sampleLogged = true
-                Log.d(TAG, "نمونه ردیف خام از /inventory/items: ${rows.first()}")
-                val sample = mapped.first()
-                Log.d(
-                    TAG,
-                    "نگاشت نمونه: نام=${sample.name} | فروش=${sample.sellPrice} ریال | " +
-                        "خرید=${sample.buyPrice} ریال | موجودی=${sample.stock} | " +
-                        "قفسه=${sample.shelf} | itemId=${sample.itemId}"
-                )
-            }
+            upsertFetchedInventory(rows, true)
             true
+        } catch (e: ApiException) {
+            if (e.statusCode == 403) {
+                Log.i(TAG, "دسترسی به /inventory/items (403)؛ کاتالوگ از /invoices/options پر می‌شود")
+                syncInventoryFromInvoiceOptions()
+            } else {
+                Log.w(TAG, "دریافت ردیف‌های موجودی ناموفق بود", e)
+                false
+            }
         } catch (e: Exception) {
             Log.w(TAG, "دریافت ردیف‌های موجودی ناموفق بود", e)
             false
+        }
+    }
+
+    private suspend fun upsertFetchedInventory(rows: List<JsonElement>, isFullSnapshot: Boolean) {
+        val locationNames = buildLocationNames()
+        val now = System.currentTimeMillis()
+        val mapped = rows
+            .map { EntityMapper.product(it, emptyMap(), emptyMap(), locationNames, now) }
+            .filter { it.id.isNotBlank() }
+        db.withTransaction {
+            // رفرش سرور نباید فایل تصویرِ آمادهٔ آپلود را که فقط در دستگاه است پاک کند.
+            val entities = mapped.map { preservePendingImage(it) }
+            if (entities.isNotEmpty()) catalogDao.upsertProducts(entities)
+            // فقط پاسخ بدون فیلتر snapshot کامل است. پاسخ کاملِ خالی کاملاً معتبر است
+            // (فروشگاه تازه‌راه‌اندازی‌شده) و باید cache سروری قدیمی را حذف نرم کند.
+            if (isFullSnapshot) {
+                catalogDao.softDeleteServerProductsMissing(entities.map { it.id }.distinct(), now)
+            }
+        }
+        if (!sampleLogged && mapped.isNotEmpty()) {
+            sampleLogged = true
+            Log.d(TAG, "نمونه ردیف خام از /inventory/items: ${rows.first()}")
+            val sample = mapped.first()
+            Log.d(
+                TAG,
+                "نگاشت نمونه: نام=${sample.name} | فروش=${sample.sellPrice} ریال | " +
+                    "خرید=${sample.buyPrice} ریال | موجودی=${sample.stock} | " +
+                    "قفسه=${sample.shelf} | itemId=${sample.itemId}"
+            )
+        }
+    }
+
+    /**
+     * پر کردن کاتالوگ فروشنده از GET /invoices/options (برای نقش seller که به
+     * /inventory/items دسترسی ندارد). این endpoint فقط اقلام قابل فروش فعال را
+     * برمی‌گرداند و فیلدهای کم‌حجم دارد — برای صدور فاکتور و نمایش لیست محصولات
+     * کافی است. فیلدهای غایب (مثل خرید قیمت یا partNumber) روی cache محلی با مقدار
+     * قبلی خود حفظ می‌شوند تا از فروشنده هیچ اطلاعاتی پاک نشود.
+     */
+    suspend fun syncInventoryFromInvoiceOptions(): Boolean {
+        if (!store.isLoggedIn()) return false
+        return try {
+            val options = api.invoiceOptions()
+            applyInvoiceOptionsCatalog(options.items)
+            true
+        } catch (e: Exception) {
+            Log.w(TAG, "دریافت کاتالوگ از /invoices/options ناموفق بود", e)
+            false
+        }
+    }
+
+    private suspend fun applyInvoiceOptionsCatalog(items: List<JsonObject>) {
+        if (items.isEmpty()) return
+        val locationNames = buildLocationNames()
+        val now = System.currentTimeMillis()
+        db.withTransaction {
+            items.forEach { raw ->
+                val itemId = JsonPick.text(raw, "id", "_id").orEmpty()
+                if (itemId.isBlank()) return@forEach
+                val product = raw["product"] as? JsonObject
+                val brand = raw["brand"] as? JsonObject
+                val location = raw["location"] as? JsonObject
+                val productId = product?.let { JsonPick.text(it, "id", "_id") }.orEmpty()
+                    .ifBlank { "sale-$itemId" }
+                val name = product?.let { JsonPick.text(it, "name", "title") }.orEmpty()
+                val code = product?.let { JsonPick.text(it, "code") }.orEmpty()
+                val imageUrl = product?.let { JsonPick.text(it, "imageUrl", "image") }.orEmpty()
+                val brandName = brand?.let { JsonPick.text(it, "name") }.orEmpty()
+                val shelfName = location?.let { JsonPick.text(it, "name") }
+                    ?: location?.let { JsonPick.text(it, "code") }.orEmpty()
+                val locationId = location?.let { JsonPick.text(it, "id") }.orEmpty()
+                val stock = JsonPick.count(raw, "quantity", "qty") ?: 0
+                val sellPrice = JsonPick.number(raw, "salePrice", "price") ?: 0L
+                val barcode = JsonPick.text(raw, "barcode").orEmpty()
+                val existing = catalogDao.product(productId)
+                val entity = ProductEntity(
+                    id = productId,
+                    name = name.ifBlank { existing?.name ?: "" },
+                    code = code.ifBlank { existing?.code ?: "" },
+                    partNumber = existing?.partNumber ?: "",
+                    barcode = barcode.ifBlank { existing?.barcode ?: "" },
+                    categoryId = existing?.categoryId ?: "",
+                    brand = brandName.ifBlank { existing?.brand ?: "" },
+                    shelf = shelfName.ifBlank { locationNames[locationId] ?: existing?.shelf ?: "" },
+                    warehouse = existing?.warehouse ?: "",
+                    buyPrice = existing?.buyPrice ?: 0L,
+                    sellPrice = if (sellPrice > 0) sellPrice else existing?.sellPrice ?: 0L,
+                    priceUpdatedAtJalali = existing?.priceUpdatedAtJalali ?: "",
+                    stock = stock,
+                    minStock = existing?.minStock ?: 0,
+                    unit = existing?.unit ?: "عدد",
+                    status = "active",
+                    itemId = itemId,
+                    locationId = locationId.ifBlank { existing?.locationId ?: "" },
+                    imageUrl = imageUrl.ifBlank { existing?.imageUrl ?: "" },
+                    pendingImagePath = existing?.pendingImagePath ?: "",
+                    description = existing?.description ?: "",
+                    updatedAt = now,
+                    deletedAt = null,
+                    isLocalDraft = existing?.isLocalDraft ?: false,
+                    pendingOperationId = existing?.pendingOperationId
+                )
+                catalogDao.upsertProducts(listOf(entity))
+            }
         }
     }
 
@@ -1294,6 +1411,11 @@ class SyncRepository(
         }
         if (fresh != null) {
             runCatching { syncDao.upsertState(SyncStateEntity(KEY_INVOICE_OPTIONS, encodeInvoiceOptions(fresh))) }
+            // به‌روزرسانی سبک کاتالوگ از /invoices/options — برای نقش seller که
+            // /inventory/items را نمی‌بیند حکم refresh کاتالوگ را دارد؛ برای بقیه
+            // نقش‌ها هم price/mوجودی لحظهٔ صدور فاکتور را تازه نگه می‌دارد.
+            runCatching { applyInvoiceOptionsCatalog(fresh.items) }
+                .onFailure { Log.w(TAG, "اعمال کاتالوگ از invoiceOptions ناموفق بود", it) }
             return fresh
         }
         return runCatching { decodeInvoiceOptions(syncDao.state(KEY_INVOICE_OPTIONS)?.stateValue.orEmpty()) }

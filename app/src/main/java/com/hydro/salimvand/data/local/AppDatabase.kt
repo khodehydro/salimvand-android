@@ -20,7 +20,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         DraftInvoiceEntity::class,
         ServerInvoiceEntity::class
     ],
-    version = 10,
+    version = 11,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -82,9 +82,45 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * اندیس‌های عملکرد برای جدول‌های پرتکرار — لازم برای کار روان با هزاران
+         * محصول/فاکتور/مشتری بدون اسکن کامل جدول در هر فیلتر محلی.
+         */
+        private val MIGRATION_10_11 = object : Migration(10, 11) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // products
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_products_deletedAt ON products(deletedAt)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_products_categoryId_deletedAt ON products(categoryId, deletedAt)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_products_barcode ON products(barcode)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_products_code ON products(code)")
+                // customers
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_customers_phone ON customers(phone)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_customers_name ON customers(name)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_customers_deletedAt ON customers(deletedAt)")
+                // server_invoices
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_server_invoices_createdAt ON server_invoices(createdAt)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_server_invoices_customerName ON server_invoices(customerName)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_server_invoices_customerPhone ON server_invoices(customerPhone)")
+                // categories
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_categories_deletedAt ON categories(deletedAt)")
+                // sync_queue
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_sync_queue_status_nextRetryAt ON sync_queue(status, nextRetryAt)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_sync_queue_relatedId_type ON sync_queue(relatedId, type)")
+                // draft_invoices
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_draft_invoices_operationId ON draft_invoices(operationId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_draft_invoices_status_createdAt ON draft_invoices(status, createdAt)")
+            }
+        }
+
         fun build(context: Context): AppDatabase =
             Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, DB_NAME)
-                .addMigrations(MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
+                .addMigrations(
+                    MIGRATION_6_7,
+                    MIGRATION_7_8,
+                    MIGRATION_8_9,
+                    MIGRATION_9_10,
+                    MIGRATION_10_11
+                )
                 .fallbackToDestructiveMigration()
                 .build()
     }
