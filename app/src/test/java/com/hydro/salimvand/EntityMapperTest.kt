@@ -186,6 +186,7 @@ class EntityMapperTest {
             put("total", "10000000")
             put("paidAmount", "4000000")
             put("customerName", "تعمیرگاه سعید")
+            put("customerMobile", "09121234567")
             put("createdAt", "2026-09-10T08:30:00.000Z")
             put("items", buildJsonArray {
                 add(buildJsonObject {
@@ -200,6 +201,7 @@ class EntityMapperTest {
         assertEquals("SLM-1403-1001", entity.number)
         assertEquals(10_000_000L, entity.total)
         assertEquals(4_000_000L, entity.paidAmount)
+        assertEquals("09121234567", entity.customerPhone)
         assertEquals(1, entity.itemCount)
         assertTrue(entity.createdAt > 0L)
         assertTrue(entity.itemsJson.contains("لنت ترمز"))

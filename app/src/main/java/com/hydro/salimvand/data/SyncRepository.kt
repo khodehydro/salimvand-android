@@ -357,10 +357,16 @@ class SyncRepository(
         payload: JsonObject
     ): com.hydro.salimvand.data.local.ServerInvoiceEntity {
         val hasReturnData = payload.containsKey("returnedTotal") || payload.containsKey("returns")
-        if (hasReturnData) return remote
-        val cached = catalogDao.serverInvoice(remote.id) ?: return remote
+        val cached = catalogDao.serverInvoice(remote.id)
+        if (hasReturnData) {
+            return remote.copy(customerPhone = remote.customerPhone.ifBlank { cached?.customerPhone.orEmpty() })
+        }
+        if (cached == null) return remote
         val cachedHasReturnDetails = cached.returnedTotal > 0L || cached.returnsJson != "[]"
         return remote.copy(
+            // sync payload ممکن است mobile مشتری را نداشته باشد؛ آن را با مقدار
+            // cache نگه می‌داریم تا جست‌وجوی شمارهٔ مشتری بعد از Sync از کار نیفتد.
+            customerPhone = remote.customerPhone.ifBlank { cached.customerPhone },
             returnedTotal = cached.returnedTotal,
             returnsJson = cached.returnsJson,
             // payload مختصر Sync، returnedQuantity هر ردیف را ندارد؛ جایگزین کردن
@@ -1374,6 +1380,7 @@ class SyncRepository(
                 remote.copy(
                     customerId = it.customerId,
                     customerName = it.customerName,
+                    customerPhone = it.customerPhone,
                     createdAt = it.createdAt.takeIf { value -> value > 0L } ?: remote.createdAt
                 )
             } ?: remote

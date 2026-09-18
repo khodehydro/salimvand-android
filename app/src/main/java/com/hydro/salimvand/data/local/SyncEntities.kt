@@ -123,6 +123,8 @@ data class ServerInvoiceEntity(
     val number: String = "",
     val customerId: String = "",
     val customerName: String = "",
+    /** customerMobile پاسخ فهرست؛ برای جست‌وجو، نه نمایش عمومی. */
+    val customerPhone: String = "",
     val itemsJson: String = "[]",
     val itemCount: Int = 0,
     /** جمع اولیهٔ فاکتور (پیش از مرجوعی‌ها) */

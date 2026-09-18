@@ -337,6 +337,8 @@ object EntityMapper {
             .ifBlank { idOf(customerNode) }
         val customerName = JsonPick.text(customerNode ?: raw, "name", "title", "fullName", "displayName").orEmpty()
             .ifBlank { JsonPick.text(raw, "customerName", "customer_name").orEmpty() }
+        val customerPhone = JsonPick.text(raw, "customerMobile", "customerPhone", "mobile", "phone").orEmpty()
+            .ifBlank { JsonPick.text(customerNode, "mobile", "phone", "phoneNumber").orEmpty() }
         val itemsNode = obj?.let { JsonPick.child(it, "items", "lines", "invoiceItems", "rows") } as? JsonArray
         val items = itemsNode?.toList().orEmpty()
         val returnsNode = obj?.let { JsonPick.child(it, "returns", "returnRecords") } as? JsonArray
@@ -357,6 +359,7 @@ object EntityMapper {
             number = number,
             customerId = customerId,
             customerName = customerName,
+            customerPhone = customerPhone,
             itemsJson = normalized.toString(),
             itemCount = JsonPick.count(raw, "itemCount", "linesCount").let {
                 if (it != null && it > 0) it else items.size

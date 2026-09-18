@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.CreditCard
 import androidx.compose.material.icons.outlined.DeleteOutline
@@ -33,6 +34,7 @@ import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Receipt
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -41,6 +43,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -726,13 +729,19 @@ private fun DraftRow(
 @Composable
 private fun IssuedInvoicesSection(state: AppState) {
     val colors = LocalAppColors.current
+    var invoiceSearchQuery by rememberSaveable { mutableStateOf("") }
+    val normalizedQuery = invoiceSearchQuery.trim().normalizeDigits()
+    val matchingInvoices = state.serverInvoices.filter { invoice ->
+        invoice.matchesIssuedInvoiceSearch(normalizedQuery)
+    }
+
     Column(modifier = Modifier.fillMaxWidth()) {
         SectionHeader(
             title = "فاکتورهای صادرشده",
-            subtitle = if (state.serverInvoices.isEmpty()) {
-                "از سرور دریافت می‌شود"
-            } else {
-                "${state.serverInvoices.size.num()} فاکتور"
+            subtitle = when {
+                state.serverInvoices.isEmpty() -> "از سرور دریافت می‌شود"
+                normalizedQuery.isNotBlank() -> "${matchingInvoices.size.num()} از ${state.serverInvoices.size.num()} فاکتور"
+                else -> "${state.serverInvoices.size.num()} فاکتور"
             },
             action = {
                 SquareIconButton(
@@ -743,6 +752,28 @@ private fun IssuedInvoicesSection(state: AppState) {
                     tint = colors.text2,
                     background = colors.surface3
                 )
+            }
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        AppTextField(
+            value = invoiceSearchQuery,
+            onValueChange = { invoiceSearchQuery = it },
+            placeholder = "شماره فاکتور، نام مشتری یا شماره مشتری",
+            leadingIcon = Icons.Outlined.Search,
+            trailing = if (invoiceSearchQuery.isNotBlank()) {
+                {
+                    SquareIconButton(
+                        icon = Icons.Outlined.Close,
+                        onClick = { invoiceSearchQuery = "" },
+                        contentDescription = "پاک کردن جست‌وجو",
+                        size = 30.dp,
+                        iconSize = 15.dp,
+                        tint = colors.text3,
+                        background = colors.surface3
+                    )
+                }
+            } else {
+                null
             }
         )
         Spacer(modifier = Modifier.height(8.dp))
@@ -760,8 +791,16 @@ private fun IssuedInvoicesSection(state: AppState) {
                     hint = "با دکمهٔ به‌روزرسانی، فهرست را از سرور بگیرید."
                 )
             }
+        } else if (matchingInvoices.isEmpty()) {
+            AppCard(modifier = Modifier.fillMaxWidth()) {
+                EmptyState(
+                    icon = Icons.Outlined.Search,
+                    message = "فاکتوری با این مشخصات پیدا نشد.",
+                    hint = "شماره فاکتور، نام مشتری یا شماره مشتری را بررسی کنید."
+                )
+            }
         } else {
-            state.serverInvoices.forEach { invoice ->
+            matchingInvoices.forEach { invoice ->
                 IssuedInvoiceRow(
                     state = state,
                     invoice = invoice,
@@ -849,7 +888,8 @@ private fun IssuedInvoiceRow(state: AppState, invoice: ServerInvoice, onClick: (
                 },
                 icon = Icons.Outlined.Link,
                 enabled = !linkLoading,
-                variant = com.hydro.salimvand.ui.components.AppButtonVariant.Ghost,
+                // هم‌ظاهر با action مرجوعی همین کارت: ارتفاع، شعاع و رنگ Soft مشترک.
+                variant = com.hydro.salimvand.ui.components.AppButtonVariant.Soft,
                 modifier = Modifier.fillMaxWidth()
             )
         } else {
@@ -900,4 +940,12 @@ private fun IssuedInvoiceRow(state: AppState, invoice: ServerInvoice, onClick: (
             )
         }
     }
+}
+
+/** جست‌وجوی محلیِ فاکتور: شماره، نام مشتری یا موبایل مشتری با ارقام فارسی/لاتین. */
+private fun ServerInvoice.matchesIssuedInvoiceSearch(normalizedQuery: String): Boolean {
+    if (normalizedQuery.isBlank()) return true
+    return number.normalizeDigits().contains(normalizedQuery, ignoreCase = true) ||
+        customerName.normalizeDigits().contains(normalizedQuery, ignoreCase = true) ||
+        customerPhone.normalizeDigits().contains(normalizedQuery, ignoreCase = true)
 }

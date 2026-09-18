@@ -2079,6 +2079,7 @@ private fun ServerInvoiceEntity.toServerInvoice(): ServerInvoice {
         number = number.ifBlank { id },
         customerId = customerId,
         customerName = customerName,
+        customerPhone = customerPhone,
         items = items,
         itemCount = itemCount,
         total = total,

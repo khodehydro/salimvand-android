@@ -149,6 +149,8 @@ data class ServerInvoice(
     val number: String,
     val customerId: String = "",
     val customerName: String = "",
+    /** شمارهٔ مشتری فقط برای جست‌وجوی محلی فاکتورهای صادرشده استفاده می‌شود. */
+    val customerPhone: String = "",
     val items: List<InvoiceItemView> = emptyList(),
     val itemCount: Int = 0,
     /** جمع قیمت اقلام پیش از کسر مرجوعی‌ها */
