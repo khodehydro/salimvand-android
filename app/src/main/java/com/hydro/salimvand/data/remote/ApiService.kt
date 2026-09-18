@@ -386,7 +386,7 @@ class ApiService(private val store: SecureStore) {
     /** آمار کل انبار: تعداد اقلام، مجموع موجودی، ارزش خرید و فروش، کم‌موجود و ناموجود */
     suspend fun inventorySummary(): JsonObject = get(ApiConfig.INVENTORY_SUMMARY)
 
-    suspend fun pull(cursor: String, limit: Int = 200): PullData =
+    suspend fun pull(cursor: String, limit: Int = 500): PullData =
         get(ApiConfig.SYNC_PULL, mapOf("cursor" to cursor, "limit" to limit.toString()))
 
     suspend fun sendOperation(request: OperationRequest): OperationAck = post(ApiConfig.SYNC_OPERATIONS, request)
