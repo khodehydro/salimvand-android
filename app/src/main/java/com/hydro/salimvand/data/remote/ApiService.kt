@@ -126,7 +126,11 @@ class ApiService(private val store: SecureStore) {
     private fun responseBodyOrThrow(response: Response): String {
         val code = response.code
         val raw = response.body?.string().orEmpty()
-        if (code !in 200..299) throw ApiException(code, raw)
+        if (code !in 200..299) {
+            // برای دیباگ سریع‌تر در لاگ‌کت، URL + کد + خطای سرور لاگ می‌شود (بدون هدر Authorization)
+            Log.w(TAG, "HTTP $code ${response.request.method} ${response.request.url}: ${raw.take(400)}")
+            throw ApiException(code, raw)
+        }
         return raw
     }
 

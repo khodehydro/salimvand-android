@@ -157,7 +157,13 @@ class SyncRepository(
         val alreadyBootstrapped = syncDao.state(KEY_BOOTSTRAP) != null
         val hasPriceDates = syncDao.state(KEY_PRICE_DATE_BOOTSTRAP) != null
         if (!force && alreadyBootstrapped && hasPriceDates) return
-        val data = api.bootstrap()
+        Log.i(TAG, "در حال دریافت bootstrap از سرور…")
+        val data = try {
+            api.bootstrap()
+        } catch (e: Exception) {
+            Log.e(TAG, "bootstrap ناموفق بود", e)
+            throw e
+        }
         db.withTransaction {
             applyProducts(data.products, data.inventory, data.locations)
             applyCategories(data.categories)
@@ -168,6 +174,7 @@ class SyncRepository(
             syncDao.upsertState(SyncStateEntity(KEY_BOOTSTRAP, System.currentTimeMillis().toString()))
             syncDao.upsertState(SyncStateEntity(KEY_PRICE_DATE_BOOTSTRAP, "1"))
         }
+        Log.i(TAG, "bootstrap کامل شد: products=${data.products.size} inventory=${data.inventory.size} customers=${data.customers.size} cursor=${data.cursor}")
         // دادهٔ واقعی موجودی و قیمت‌ها از /inventory/items می‌آید
         syncInventory()
     }
@@ -408,13 +415,21 @@ class SyncRepository(
         var pages = 0
         while (pages < maxPages) {
             val cursor = syncDao.state(KEY_CURSOR)?.stateValue ?: "0"
-            val data = api.pull(cursor)
+            val data = try {
+                api.pull(cursor)
+            } catch (e: Exception) {
+                Log.e(TAG, "pull در cursor=$cursor ناموفق بود", e)
+                throw e
+            }
             // Cursor فقط بعد از اعمال موفق تغییرات جلو می‌رود
             db.withTransaction {
                 applyChanges(data.changes)
                 syncDao.upsertState(SyncStateEntity(KEY_CURSOR, data.cursor))
             }
             pages++
+            if (pages % 5 == 0) {
+                Log.i(TAG, "pull صفحه $pages انجام شد cursor=${data.cursor} hasMore=${data.hasMore} changes=${data.changes.size}")
+            }
             if (!data.hasMore || data.changes.isEmpty()) break
         }
     }
