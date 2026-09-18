@@ -29,11 +29,9 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.CreditCard
 import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Receipt
-import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -61,6 +59,7 @@ import com.hydro.salimvand.state.AppSheetState
 import com.hydro.salimvand.state.AppState
 import com.hydro.salimvand.state.AuthState
 import com.hydro.salimvand.ui.components.AppButton
+import com.hydro.salimvand.ui.components.AppButtonVariant
 import com.hydro.salimvand.ui.components.AppCard
 import com.hydro.salimvand.ui.components.AppSegmented
 import com.hydro.salimvand.ui.components.AppTextField
@@ -80,50 +79,103 @@ import com.hydro.salimvand.ui.theme.LocalAppColors
 import com.hydro.salimvand.ui.theme.Motion
 import com.hydro.salimvand.util.dateFa
 import com.hydro.salimvand.util.fa
-import com.hydro.salimvand.util.money
 import com.hydro.salimvand.util.moneyInputFa
 import com.hydro.salimvand.util.moneyRial
 import com.hydro.salimvand.util.normalizeDigits
 import com.hydro.salimvand.util.num
 import com.hydro.salimvand.util.rialToTomanText
 
-/** تب ۲: صدور فاکتور */
+/** زیرتب‌های صفحه فاکتور */
+private enum class InvoicePage(val label: String) {
+    CREATE("صدور فاکتور"),
+    LIST("فاکتورها")
+}
+
+/** تب ۲: فاکتورها — با سگمنت بین «صدور» و «فهرست» جابجا می‌شویم */
 @Composable
 fun InvoiceScreen(state: AppState, listState: LazyListState) {
+    var page by rememberSaveable { mutableStateOf(InvoicePage.CREATE) }
     val colors = LocalAppColors.current
-    // وقتی فاکتور در حال ارسال است، سبد قفل می‌شود تا ثبت تکراری نشود
+    val invoiceListState = remember { androidx.compose.foundation.lazy.rememberLazyListState() }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(colors.background)
+    ) {
+        Column(
+            modifier = Modifier.padding(
+                start = Dimens.ScreenPadding,
+                end = Dimens.ScreenPadding,
+                top = 16.dp
+            )
+        ) {
+            ScreenHeading(
+                eyebrow = "فروش",
+                title = "فاکتورها",
+                subtitle = "صدور فاکتور جدید یا مشاهده فاکتورهای صادرشده"
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            AppSegmented(
+                items = InvoicePage.values().map { it to it.label },
+                selected = page,
+                onSelect = { page = it },
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+        }
+
+        when (page) {
+            InvoicePage.CREATE -> InvoiceCreateContent(state, listState)
+            InvoicePage.LIST -> InvoiceListContent(state, invoiceListState)
+        }
+    }
+}
+
+/** محتوای تب صدور فاکتور جدید */
+@Composable
+private fun InvoiceCreateContent(state: AppState, listState: LazyListState) {
+    val colors = LocalAppColors.current
     val invoiceLocked = state.invoiceStatus == SyncStatus.PENDING ||
         state.invoiceStatus == SyncStatus.SENDING
 
     LazyColumn(
         state = listState,
-        modifier = Modifier
-            .fillMaxSize()
-            .background(colors.background),
+        modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(
             start = Dimens.ScreenPadding,
             end = Dimens.ScreenPadding,
-            top = 16.dp,
+            top = 0.dp,
             bottom = Dimens.BottomSafeSpace
         ),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
+        // ۱. بنر وضعیت فاکتور در حال ارسال
         item {
-            ScreenHeading(
-                eyebrow = "فروش",
-                title = "صدور فاکتور",
-                subtitle = "ثبت سریع فروش از موجودی انبار"
-            )
+            AnimatedVisibility(
+                visible = state.draftNumber != null,
+                enter = expandVertically(Motion.gooey()) + fadeIn(Motion.Fade),
+                exit = shrinkVertically(Motion.gooey()) + fadeOut(Motion.Fade)
+            ) {
+                DraftBanner(
+                    draftNumber = state.draftNumber,
+                    officialNumber = state.officialNumber,
+                    status = state.invoiceStatus
+                )
+            }
         }
 
-        // قرارداد بک‌اند: تا گزینه‌های فاکتور از سرور گرفته نشود، فرم غیرفعال است
+        // ۲. هشدار در انتظار دریافت گزینه‌ها (قرارداد بک‌اند)
         if (state.authState == AuthState.LOGGED_IN && !state.invoiceOptionsLoaded) {
             item {
                 AppCard(modifier = Modifier.fillMaxWidth()) {
                     Column {
                         Text(
-                            text = if (state.invoiceOptionsLoading) "در حال دریافت گزینه‌های فاکتور از سرور…"
-                            else "گزینه‌های فاکتور دریافت نشد؛ برای فعال شدن فرم دوباره تلاش کنید.",
+                            text = if (state.invoiceOptionsLoading) {
+                                "در حال دریافت گزینه‌های فاکتور از سرور…"
+                            } else {
+                                "گزینه‌های فاکتور دریافت نشد؛ برای فعال شدن فرم دوباره تلاش کنید."
+                            },
                             style = MaterialTheme.typography.bodyMedium,
                             color = colors.text2
                         )
@@ -139,20 +191,12 @@ fun InvoiceScreen(state: AppState, listState: LazyListState) {
             }
         }
 
+        // ۳. انتخاب مشتری — قبل از اقلام (طبق درخواست)
         item {
-            AnimatedVisibility(
-                visible = state.draftNumber != null,
-                enter = expandVertically(Motion.gooey()) + fadeIn(Motion.Fade),
-                exit = shrinkVertically(Motion.gooey()) + fadeOut(Motion.Fade)
-            ) {
-                DraftBanner(
-                    draftNumber = state.draftNumber,
-                    officialNumber = state.officialNumber,
-                    status = state.invoiceStatus
-                )
-            }
+            CustomerSelectionCard(state = state)
         }
 
+        // ۴. دکمه افزودن کالا به فاکتور
         item {
             AppButton(
                 text = "افزودن کالا به فاکتور",
@@ -164,7 +208,9 @@ fun InvoiceScreen(state: AppState, listState: LazyListState) {
         }
 
         // مشخصات فروشگاه از سطح اصلی پاسخ options
-        if (state.invoiceOptionsLoaded && (state.storeAddress.isNotBlank() || state.storePhone.isNotBlank())) {
+        if (state.invoiceOptionsLoaded &&
+            (state.storeAddress.isNotBlank() || state.storePhone.isNotBlank())
+        ) {
             item {
                 Text(
                     text = listOf(state.storeAddress, state.storePhone)
@@ -175,6 +221,7 @@ fun InvoiceScreen(state: AppState, listState: LazyListState) {
             }
         }
 
+        // ۵. لیست اقلام سبد
         if (state.cart.isEmpty()) {
             item {
                 AppCard(modifier = Modifier.fillMaxWidth()) {
@@ -188,9 +235,6 @@ fun InvoiceScreen(state: AppState, listState: LazyListState) {
         } else {
             items(state.cart, key = { it.productId }) { line ->
                 val saleItem = state.productById(line.productId)
-                // گزینه‌های فاکتور تنها metadata فروش را دارند؛ تصویر را از رکورد
-                // cache‌شدهٔ همان inventory item می‌گیریم تا سبد هم thumbnail واقعی
-                // کالا را هم‌زمان با bottom sheet نشان بدهد.
                 val thumbnailProduct = saleItem?.let { item ->
                     state.products.firstOrNull { it.itemId == item.itemId }
                 } ?: saleItem
@@ -239,106 +283,15 @@ fun InvoiceScreen(state: AppState, listState: LazyListState) {
             }
         }
 
+        // ۶. توضیحات فاکتور
         item {
             AppCard(modifier = Modifier.fillMaxWidth()) {
                 Text(
-                    text = "مشتری",
+                    text = "توضیحات فاکتور",
                     style = MaterialTheme.typography.labelMedium,
                     color = colors.text2
                 )
                 Spacer(modifier = Modifier.height(8.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    val customer = state.customer
-                    Box(
-                        modifier = Modifier
-                            .size(34.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(colors.brand800),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = customer?.name?.take(1) ?: "؟",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = Color.White
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(9.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = customer?.name ?: "انتخاب نشده",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = colors.text,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        val sub = when {
-                            customer == null -> "با لمس این بخش انتخاب کنید"
-                            customer.phone.isNotBlank() && customer.address.isNotBlank() ->
-                                "${customer.phone.fa()} • ${customer.address}"
-                            customer.phone.isNotBlank() -> customer.phone.fa()
-                            customer.address.isNotBlank() -> customer.address
-                            else -> "بدون شماره"
-                        }
-                        Text(
-                            text = sub,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = colors.text3,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    AppButton(
-                        text = "انتخاب",
-                        onClick = { state.openSheet(AppSheetState.CustomerPicker) },
-                        variant = com.hydro.salimvand.ui.components.AppButtonVariant.Soft,
-                        icon = Icons.Outlined.Person
-                    )
-                }
-                if (state.customer != null && (state.customer?.balance ?: 0L) > 0L) {
-                    Spacer(modifier = Modifier.height(8.dp))
-                    InfoPill(
-                        text = "بدهکاری قبلی: ${(state.customer?.balance ?: 0L).moneyRial()} تومان",
-                        tint = colors.warn,
-                        background = colors.warnSoft
-                    )
-                }
-                // فیلد آدرس تحویل — فقط snapshot روی همین فاکتور است و پروفایل مشتری
-                // موجود را تغییر نمی‌دهد (قرارداد بک‌اند).
-                Spacer(modifier = Modifier.height(10.dp))
-                AppTextField(
-                    value = state.customerAddress,
-                    onValueChange = { state.customerAddress = it },
-                    placeholder = "آدرس تحویل (اختیاری)",
-                    maxLines = 3
-                )
-                if (state.customer != null) {
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = "آدرس وارد شده فقط روی همین فاکتور ذخیره می‌شود و برای تغییر دائمی پروفایل مشتری از لیست مشتریان اقدام کنید.",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colors.text3
-                    )
-                }
-            }
-        }
-
-        item {
-            AppCard(modifier = Modifier.fillMaxWidth()) {
-                Text(
-                    text = "پرداخت و بدهی",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = colors.text2
-                )
-                Spacer(modifier = Modifier.height(5.dp))
-                Text(
-                    text = "پس از صدور فاکتور می‌توانید هر مبلغ را جداگانه با نقدی، کارت، انتقال یا چک ثبت کنید؛ مانده به‌عنوان بدهی فاکتور باقی می‌ماند.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.text3
-                )
-                Spacer(modifier = Modifier.height(12.dp))
                 AppTextField(
                     value = state.invoiceNotes,
                     onValueChange = { state.invoiceNotes = it },
@@ -348,10 +301,10 @@ fun InvoiceScreen(state: AppState, listState: LazyListState) {
             }
         }
 
+        // ۷. دکمه ثبت فاکتور
         item {
             val submitting = state.invoiceStatus == SyncStatus.PENDING ||
                 state.invoiceStatus == SyncStatus.SENDING
-            // در حالت متصل، فرم فقط بعد از دریافت گزینه‌های فاکتور فعال است (قرارداد بک‌اند)
             val optionsReady = state.authState != AuthState.LOGGED_IN || state.invoiceOptionsLoaded
             AppButton(
                 text = if (submitting) "در حال ارسال…" else "ثبت فاکتور",
@@ -369,32 +322,220 @@ fun InvoiceScreen(state: AppState, listState: LazyListState) {
             )
         }
 
-        // پرداخت فقط بعد از ثبت قطعی فاکتور در سرور مجاز است
+        // ۸. کارت پرداخت فقط بعد از ثبت قطعی
         if (state.officialNumber != null) {
-            item {
-                PaymentCard(state = state)
-            }
+            item { PaymentCard(state = state) }
             item {
                 AppButton(
                     text = "فاکتور جدید",
                     onClick = { state.startNewInvoice() },
-                    variant = com.hydro.salimvand.ui.components.AppButtonVariant.Outline,
+                    variant = AppButtonVariant.Outline,
                     modifier = Modifier.fillMaxWidth()
                 )
             }
         }
 
-        // پیش‌نویس‌ها و فاکتورهای صادرشده (فقط در حالت متصل)
+        // ۹. پیش‌نویس‌های محلی
         if (state.authState == AuthState.LOGGED_IN) {
-            item {
-                DraftsSection(state = state)
+            item { DraftsSection(state = state) }
+        }
+    }
+}
+
+/** کارت انتخاب و نمایش مشتری (به‌عنوان یک کامپوننت جدا برای چیدمان بهتر) */
+@Composable
+private fun CustomerSelectionCard(state: AppState) {
+    val colors = LocalAppColors.current
+    AppCard(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = "مشتری",
+            style = MaterialTheme.typography.labelMedium,
+            color = colors.text2
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            val customer = state.customer
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(colors.brand800),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = customer?.name?.take(1) ?: "؟",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = Color.White
+                )
             }
+            Spacer(modifier = Modifier.width(9.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = customer?.name ?: "انتخاب نشده",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = colors.text,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                val sub = when {
+                    customer == null -> "با لمس این بخش انتخاب کنید"
+                    customer.phone.isNotBlank() && customer.address.isNotBlank() ->
+                        "${customer.phone.fa()} • ${customer.address}"
+                    customer.phone.isNotBlank() -> customer.phone.fa()
+                    customer.address.isNotBlank() -> customer.address
+                    else -> "بدون شماره"
+                }
+                Text(
+                    text = sub,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.text3,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            AppButton(
+                text = "انتخاب",
+                onClick = { state.openSheet(AppSheetState.CustomerPicker) },
+                variant = AppButtonVariant.Soft,
+                icon = Icons.Outlined.Person
+            )
+        }
+        if (state.customer != null && (state.customer?.balance ?: 0L) > 0L) {
+            Spacer(modifier = Modifier.height(8.dp))
+            InfoPill(
+                text = "بدهکاری قبلی: ${(state.customer?.balance ?: 0L).moneyRial()} تومان",
+                tint = colors.warn,
+                background = colors.warnSoft
+            )
+        }
+        // فیلد آدرس تحویل — snapshot فقط روی همین فاکتور است.
+        Spacer(modifier = Modifier.height(10.dp))
+        AppTextField(
+            value = state.customerAddress,
+            onValueChange = { state.customerAddress = it },
+            placeholder = "آدرس تحویل (اختیاری)",
+            maxLines = 3
+        )
+        if (state.customer != null) {
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "آدرس وارد شده فقط روی همین فاکتور ذخیره می‌شود و برای تغییر دائمی پروفایل مشتری از لیست مشتریان اقدام کنید.",
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.text3
+            )
+        }
+    }
+}
+
+/** محتوای تب فهرست فاکتورهای صادرشده */
+@Composable
+private fun InvoiceListContent(state: AppState, listState: androidx.compose.foundation.lazy.LazyListState) {
+    val colors = LocalAppColors.current
+    var invoiceSearchQuery by rememberSaveable { mutableStateOf("") }
+    val normalizedQuery = invoiceSearchQuery.trim().normalizeDigits()
+    val matchingInvoices = state.serverInvoices.filter { invoice ->
+        invoice.matchesIssuedInvoiceSearch(normalizedQuery)
+    }
+
+    LazyColumn(
+        state = listState,
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(
+            start = Dimens.ScreenPadding,
+            end = Dimens.ScreenPadding,
+            top = 0.dp,
+            bottom = Dimens.BottomSafeSpace
+        ),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        item {
+            SectionHeader(
+                title = "فاکتورهای صادرشده",
+                subtitle = when {
+                    state.serverInvoices.isEmpty() -> "از سرور دریافت می‌شود"
+                    normalizedQuery.isNotBlank() ->
+                        "${matchingInvoices.size.num()} از ${state.serverInvoices.size.num()} فاکتور"
+                    else -> "${state.serverInvoices.size.num()} فاکتور"
+                },
+                action = {
+                    SquareIconButton(
+                        icon = androidx.compose.material.icons.Icons.Outlined.Refresh,
+                        onClick = { state.refreshInvoices() },
+                        contentDescription = "به‌روزرسانی فاکتورها",
+                        size = 34.dp,
+                        tint = colors.text2,
+                        background = colors.surface3
+                    )
+                }
+            )
+        }
+
+        item {
+            AppTextField(
+                value = invoiceSearchQuery,
+                onValueChange = { invoiceSearchQuery = it },
+                placeholder = "شماره فاکتور، نام مشتری یا شماره مشتری",
+                leadingIcon = Icons.Outlined.Search,
+                trailing = if (invoiceSearchQuery.isNotBlank()) {
+                    {
+                        SquareIconButton(
+                            icon = Icons.Outlined.Close,
+                            onClick = { invoiceSearchQuery = "" },
+                            contentDescription = "پاک کردن جست‌وجو",
+                            size = 30.dp,
+                            iconSize = 15.dp,
+                            tint = colors.text3,
+                            background = colors.surface3
+                        )
+                    }
+                } else null
+            )
+        }
+
+        if (state.invoicesLoading && state.serverInvoices.isEmpty()) {
             item {
-                IssuedInvoicesSection(state = state)
+                Text(
+                    text = "در حال دریافت فاکتورها از سرور…",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.text3
+                )
+            }
+        } else if (state.serverInvoices.isEmpty()) {
+            item {
+                AppCard(modifier = Modifier.fillMaxWidth()) {
+                    EmptyState(
+                        icon = Icons.Outlined.Receipt,
+                        message = "فاکتوری از سرور دریافت نشده است.",
+                        hint = "با دکمهٔ به‌روزرسانی، فهرست را از سرور بگیرید."
+                    )
+                }
+            }
+        } else if (matchingInvoices.isEmpty()) {
+            item {
+                AppCard(modifier = Modifier.fillMaxWidth()) {
+                    EmptyState(
+                        icon = Icons.Outlined.Search,
+                        message = "فاکتوری با این مشخصات پیدا نشد.",
+                        hint = "شماره فاکتور، نام مشتری یا شماره مشتری را بررسی کنید."
+                    )
+                }
+            }
+        } else {
+            items(matchingInvoices, key = { it.id }) { invoice ->
+                IssuedInvoiceRow(
+                    state = state,
+                    invoice = invoice,
+                    onClick = { state.openInvoiceDetail(invoice.id) }
+                )
             }
         }
     }
 }
+
+// ------------------------------------------------------------------ کامپوننت‌های مشترک
 
 @Composable
 private fun PaymentCard(state: AppState) {
@@ -410,8 +551,6 @@ private fun PaymentCard(state: AppState) {
     }
     val amountToman = amountText.normalizeDigits().filter(Char::isDigit).toLongOrNull() ?: 0L
     val amountRial = amountToman * 10L
-    // با تغییر ماندهٔ قطعیِ سرور، فرم چک برای پرداخت بعدی تازه می‌شود؛ شکست شبکه
-    // یا تغییر صرفِ وضعیت صف، اطلاعاتی را که کاربر وارد کرده پاک نمی‌کند.
     val checksState = com.hydro.salimvand.ui.components.rememberCheckList(invoiceKey, remaining)
     val sending = state.paymentStatus == SyncStatus.PENDING ||
         state.paymentStatus == SyncStatus.SENDING
@@ -489,7 +628,6 @@ private fun PaymentCard(state: AppState) {
                 onSelect = { state.paymentMethod = it },
                 modifier = Modifier.fillMaxWidth()
             )
-            // قرارداد: پرداخت اعتباری به checks نیاز دارد (آرایه‌ای از چک‌ها با جمع دقیق)
             if (state.paymentMethod == PaymentMethod.CREDIT) {
                 Spacer(modifier = Modifier.height(10.dp))
                 com.hydro.salimvand.ui.components.CheckEditor(
@@ -501,9 +639,7 @@ private fun PaymentCard(state: AppState) {
             Spacer(modifier = Modifier.height(12.dp))
             AppButton(
                 text = if (sending) "در حال ارسال…" else "ثبت این پرداخت",
-                onClick = {
-                    state.submitPayment(amountToman, state.paymentMethod, checksState.value)
-                },
+                onClick = { state.submitPayment(amountToman, state.paymentMethod, checksState.value) },
                 icon = Icons.Outlined.CreditCard,
                 enabled = !sending && amountToman > 0L,
                 modifier = Modifier.fillMaxWidth()
@@ -557,7 +693,8 @@ private fun DraftBanner(draftNumber: String?, officialNumber: String?, status: S
                     color = colors.text
                 )
                 Text(
-                    text = if (officialNumber != null) "در سرور ثبت شد" else "شمارهٔ رسمی بعد از تأیید سرور صادر می‌شود",
+                    text = if (officialNumber != null) "در سرور ثبت شد"
+                    else "شمارهٔ رسمی بعد از تأیید سرور صادر می‌شود",
                     style = MaterialTheme.typography.labelSmall,
                     color = colors.text3
                 )
@@ -586,11 +723,7 @@ private fun CartLineRow(
                     fallbackIcon = Icons.Outlined.Receipt
                 )
             } else {
-                IconTile(
-                    icon = Icons.Outlined.Receipt,
-                    size = 46.dp,
-                    iconSize = 20.dp
-                )
+                IconTile(icon = Icons.Outlined.Receipt, size = 46.dp, iconSize = 20.dp)
             }
             Spacer(modifier = Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {
@@ -662,15 +795,10 @@ private fun TotalRow(label: String, value: String) {
             color = colors.text2,
             modifier = Modifier.weight(1f)
         )
-        Text(
-            text = value,
-            style = MaterialTheme.typography.titleSmall,
-            color = colors.text
-        )
+        Text(text = value, style = MaterialTheme.typography.titleSmall, color = colors.text)
     }
 }
 
-/** پیش‌نویس‌های محلی فاکتور: ادامه، حذف و مشاهدهٔ وضعیت */
 @Composable
 private fun DraftsSection(state: AppState) {
     val drafts = state.invoiceDrafts
@@ -683,7 +811,7 @@ private fun DraftsSection(state: AppState) {
         if (drafts.isEmpty()) {
             AppCard(modifier = Modifier.fillMaxWidth()) {
                 EmptyState(
-                    icon = Icons.Outlined.Edit,
+                    icon = androidx.compose.material.icons.Icons.Outlined.Edit,
                     message = "پیش‌نویسی وجود ندارد.",
                     hint = "فاکتورهای ثبت‌شدهٔ آفلاین اینجا می‌مانند تا به سرور برسند."
                 )
@@ -736,7 +864,7 @@ private fun DraftRow(
                 AppButton(
                     text = "ادامه و اصلاح",
                     onClick = onResume,
-                    variant = com.hydro.salimvand.ui.components.AppButtonVariant.Soft,
+                    variant = AppButtonVariant.Soft,
                     modifier = Modifier.weight(1f)
                 )
                 SquareIconButton(
@@ -752,100 +880,17 @@ private fun DraftRow(
     }
 }
 
-/** فاکتورهای صادرشده در سرور */
-@Composable
-private fun IssuedInvoicesSection(state: AppState) {
-    val colors = LocalAppColors.current
-    var invoiceSearchQuery by rememberSaveable { mutableStateOf("") }
-    val normalizedQuery = invoiceSearchQuery.trim().normalizeDigits()
-    val matchingInvoices = state.serverInvoices.filter { invoice ->
-        invoice.matchesIssuedInvoiceSearch(normalizedQuery)
-    }
-
-    Column(modifier = Modifier.fillMaxWidth()) {
-        SectionHeader(
-            title = "فاکتورهای صادرشده",
-            subtitle = when {
-                state.serverInvoices.isEmpty() -> "از سرور دریافت می‌شود"
-                normalizedQuery.isNotBlank() -> "${matchingInvoices.size.num()} از ${state.serverInvoices.size.num()} فاکتور"
-                else -> "${state.serverInvoices.size.num()} فاکتور"
-            },
-            action = {
-                SquareIconButton(
-                    icon = Icons.Outlined.Refresh,
-                    onClick = { state.refreshInvoices() },
-                    contentDescription = "به‌روزرسانی فاکتورها",
-                    size = 34.dp,
-                    tint = colors.text2,
-                    background = colors.surface3
-                )
-            }
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-        AppTextField(
-            value = invoiceSearchQuery,
-            onValueChange = { invoiceSearchQuery = it },
-            placeholder = "شماره فاکتور، نام مشتری یا شماره مشتری",
-            leadingIcon = Icons.Outlined.Search,
-            trailing = if (invoiceSearchQuery.isNotBlank()) {
-                {
-                    SquareIconButton(
-                        icon = Icons.Outlined.Close,
-                        onClick = { invoiceSearchQuery = "" },
-                        contentDescription = "پاک کردن جست‌وجو",
-                        size = 30.dp,
-                        iconSize = 15.dp,
-                        tint = colors.text3,
-                        background = colors.surface3
-                    )
-                }
-            } else {
-                null
-            }
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-        if (state.invoicesLoading && state.serverInvoices.isEmpty()) {
-            Text(
-                text = "در حال دریافت فاکتورها از سرور…",
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.text3
-            )
-        } else if (state.serverInvoices.isEmpty()) {
-            AppCard(modifier = Modifier.fillMaxWidth()) {
-                EmptyState(
-                    icon = Icons.Outlined.Receipt,
-                    message = "فاکتوری از سرور دریافت نشده است.",
-                    hint = "با دکمهٔ به‌روزرسانی، فهرست را از سرور بگیرید."
-                )
-            }
-        } else if (matchingInvoices.isEmpty()) {
-            AppCard(modifier = Modifier.fillMaxWidth()) {
-                EmptyState(
-                    icon = Icons.Outlined.Search,
-                    message = "فاکتوری با این مشخصات پیدا نشد.",
-                    hint = "شماره فاکتور، نام مشتری یا شماره مشتری را بررسی کنید."
-                )
-            }
-        } else {
-            matchingInvoices.forEach { invoice ->
-                IssuedInvoiceRow(
-                    state = state,
-                    invoice = invoice,
-                    onClick = { state.openInvoiceDetail(invoice.id) }
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-            }
-        }
-    }
-}
-
 @Composable
 private fun IssuedInvoiceRow(state: AppState, invoice: ServerInvoice, onClick: () -> Unit) {
     val colors = LocalAppColors.current
     val context = LocalContext.current
     val publicLink = state.publicInvoiceLink(invoice.id)
     val linkLoading = state.isInvoicePublicLinkLoading(invoice.id)
-    AppCard(modifier = Modifier.fillMaxWidth().bouncyClick(onClick = onClick)) {
+    AppCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .bouncyClick(onClick = onClick)
+    ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconTile(
                 icon = Icons.Outlined.Receipt,
@@ -915,8 +960,7 @@ private fun IssuedInvoiceRow(state: AppState, invoice: ServerInvoice, onClick: (
                 },
                 icon = Icons.Outlined.Link,
                 enabled = !linkLoading,
-                // هم‌ظاهر با action مرجوعی همین کارت: ارتفاع، شعاع و رنگ Soft مشترک.
-                variant = com.hydro.salimvand.ui.components.AppButtonVariant.Soft,
+                variant = AppButtonVariant.Soft,
                 modifier = Modifier.fillMaxWidth()
             )
         } else {
@@ -960,7 +1004,7 @@ private fun IssuedInvoiceRow(state: AppState, invoice: ServerInvoice, onClick: (
                 text = "ثبت مرجوعی کالا",
                 onClick = { state.openInvoiceReturn(invoice.id) },
                 icon = Icons.Outlined.Receipt,
-                variant = com.hydro.salimvand.ui.components.AppButtonVariant.Soft,
+                variant = AppButtonVariant.Soft,
                 enabled = !invoice.status.equals("voided", ignoreCase = true) &&
                     invoice.items.any { it.returnableQuantity > 0 },
                 modifier = Modifier.fillMaxWidth()
