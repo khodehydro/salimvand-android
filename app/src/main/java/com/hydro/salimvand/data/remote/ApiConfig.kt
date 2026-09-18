@@ -62,6 +62,12 @@ object ApiConfig {
     /** جزئیات یک فاکتور صادرشده: GET /invoices/{id} */
     fun invoiceDetail(invoiceId: String): String = "/invoices/$invoiceId"
 
+    /**
+     * دادهٔ محدود و بدون اطلاعات حساس مشتری برای شیت مرجوعی:
+     * GET /invoices/{id}/return-context. این route به warehouse نیز مجاز است.
+     */
+    fun invoiceReturnContext(invoiceId: String): String = "/invoices/$invoiceId/return-context"
+
     /** ثبت مرجوعی یک ردیف فاکتور: POST /invoices/{id}/returns */
     fun invoiceReturns(invoiceId: String): String = "/invoices/$invoiceId/returns"
 

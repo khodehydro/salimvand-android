@@ -1331,7 +1331,9 @@ class SyncRepository(
         // صرفاً برای تازه‌سازی cache هستند؛ شکست‌شان نباید یک مرجوعی ثبت‌شده را
         // در UI «ناموفق» جلوه دهد یا کاربر را به تکرار یک عملیات غیر-idempotent سوق دهد.
         api.returnInvoiceItem(invoiceId, invoiceItemId, quantity, reason, restock)
-        val refreshed = serverInvoice(invoiceId)
+        // همان payload حداقلی که warehouse نیز اجازهٔ خواندنش را دارد. این باعث
+        // می‌شود نتیجهٔ مرجوعی بدون نیاز به GET کامل فاکتور هم تازه شود.
+        val refreshed = invoiceReturnContext(invoiceId)
         // هم موجودی (در حالت restock) و هم summary/invoice cache در بهترین حالت تازه می‌شوند.
         runCatching { syncInventory() }
             .onFailure { Log.w(TAG, "تازه‌سازی موجودی بعد از مرجوعی ناموفق بود", it) }
@@ -1352,6 +1354,33 @@ class SyncRepository(
             entity
         } catch (e: Exception) {
             Log.w(TAG, "دریافت جزئیات فاکتور ناموفق بود", e)
+            cached
+        }
+    }
+
+    /**
+     * دادهٔ حداقلی موردنیاز مرجوعی. این endpoint برای warehouse نیز مجاز است و
+     * PII مشتری/پرداخت را برنمی‌گرداند. فیلدهای هویتی cache قبلی حفظ می‌شوند تا
+     * بازخوانی context، کارت‌های فاکتور مدیر/حسابدار را ناقص نکند.
+     */
+    suspend fun invoiceReturnContext(id: String): com.hydro.salimvand.data.local.ServerInvoiceEntity? {
+        val cached = catalogDao.serverInvoice(id)
+        return try {
+            val obj = api.invoiceReturnContext(id)
+            if (obj.isEmpty()) return cached
+            val remote = EntityMapper.serverInvoice(obj, System.currentTimeMillis())
+            if (remote.id.isBlank()) return cached
+            val entity = cached?.let {
+                remote.copy(
+                    customerId = it.customerId,
+                    customerName = it.customerName,
+                    createdAt = it.createdAt.takeIf { value -> value > 0L } ?: remote.createdAt
+                )
+            } ?: remote
+            catalogDao.upsertServerInvoices(listOf(entity))
+            entity
+        } catch (e: Exception) {
+            Log.w(TAG, "دریافت context مرجوعی فاکتور ناموفق بود", e)
             cached
         }
     }

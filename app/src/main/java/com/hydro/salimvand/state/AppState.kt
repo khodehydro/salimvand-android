@@ -1084,7 +1084,7 @@ class AppState(private val scope: CoroutineScope) {
         scope.launch {
             invoiceDetailLoading = true
             try {
-                repositoryOrNull?.serverInvoice(id)?.toServerInvoice()?.let { selectedInvoice = it }
+                repositoryOrNull?.invoiceReturnContext(id)?.toServerInvoice()?.let { selectedInvoice = it }
             } finally {
                 invoiceDetailLoading = false
             }
@@ -1092,8 +1092,8 @@ class AppState(private val scope: CoroutineScope) {
     }
 
     /**
-     * شروع سناریوی مرجوعی از فاکتور انتخاب‌شده. ابتدا نسخهٔ کامل فاکتور (شناسهٔ
-     * هر ردیف و مرجوعی‌های قبلی) خوانده می‌شود تا سقف مجاز همیشه از سرور باشد.
+     * شروع سناریوی مرجوعی از فاکتور انتخاب‌شده. context محدود مرجوعی (شناسهٔ
+     * هر ردیف و مرجوعی‌های قبلی) از سرور خوانده می‌شود تا سقف مجاز همیشه تازه باشد.
      */
     fun openInvoiceReturn(id: String) {
         if (invoiceReturnSubmitting) {
@@ -1190,7 +1190,7 @@ class AppState(private val scope: CoroutineScope) {
                 // timeout/network error می‌تواند بعد از رسیدن درخواست رخ دهد. هیچ POST
                 // دیگری نمی‌زنیم؛ فقط وضعیت سرور را می‌خوانیم تا اپراتور پیش از تصمیم
                 // برای تلاش دستی دوباره، سقف و تاریخچهٔ واقعی مرجوعی را ببیند.
-                runCatching { repository.serverInvoice(invoiceId) }
+                runCatching { repository.invoiceReturnContext(invoiceId) }
                     .getOrNull()
                     ?.toServerInvoice()
                     ?.let { selectedInvoice = it }

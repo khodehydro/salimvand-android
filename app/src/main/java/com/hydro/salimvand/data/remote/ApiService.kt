@@ -281,6 +281,13 @@ class ApiService(private val store: SecureStore) {
     suspend fun invoiceDetail(invoiceId: String): JsonObject = get(ApiConfig.invoiceDetail(invoiceId))
 
     /**
+     * context محدود مرجوعی، بدون PII مشتری و پرداخت‌ها. برخلاف invoiceDetail این
+     * endpoint برای نقش warehouse هم مجاز است و تنها read موردنیاز شیت است.
+     */
+    suspend fun invoiceReturnContext(invoiceId: String): JsonObject =
+        get(ApiConfig.invoiceReturnContext(invoiceId))
+
+    /**
      * ثبت مستقیم و آنلاین مرجوعی. Backend برای invoice.return Sync command ندارد؛
      * این دقیقاً همان endpoint اتمی پنل مدیریت است و کاربر نباید آن را آفلاین retry کند.
      */

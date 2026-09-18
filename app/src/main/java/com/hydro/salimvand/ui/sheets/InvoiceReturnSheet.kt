@@ -117,8 +117,10 @@ fun InvoiceReturnContent(state: AppState, invoiceId: String) {
     Column {
         SheetHeader(
             title = "مرجوعی کالا",
-            subtitle = invoice?.let { "فاکتور ${it.number.fa()} • ${it.customerName.ifBlank { "بدون مشتری" }}" }
-                ?: "در حال دریافت فاکتور…",
+            subtitle = invoice?.let {
+                "فاکتور ${it.number.fa()}" +
+                    it.customerName.takeIf(String::isNotBlank)?.let { name -> " • $name" }.orEmpty()
+            } ?: "در حال دریافت فاکتور…",
             onClose = {
                 if (!state.invoiceReturnSubmitting) state.closeSheet()
                 else state.showToast("مرجوعی در حال ثبت است؛ چند لحظه صبر کنید.")
