@@ -391,24 +391,53 @@ class SyncRepository(
     }
 
     /**
-     * به‌روزرسانی فاکتورهای صادرشده از طریق pull sync.
+     * به‌روزرسانی فاکتورهای صادرشده.
      *
-     * طبق قرارداد جدید سرور:
-     * - GET /invoices خلاصه و paginated است و برای مصرف دائمی اپ مناسب نیست.
-     * - منبع حقیقت فاکتورها کانال pull/sync_changes است (که همان payload کامل تریگر
-     *   می‌دهد و توسط applyChanges از قبل هندل می‌شود).
-     * این متد فقط pull() را یک بار (بهترین تلاش) صدا می‌زند تا تغییرات اخیر
-     * به cache برسد. اگر آفلاین باشیم یا خطا بخورد، به کش موجود اکتفا می‌شود.
+     * کانال اصلی sync/pull تغییرات افزایشی (incremental) را می‌آورد و به‌روزرسانی‌های
+     * زنده (وضعیت پرداخت، مرجوعی،…) را push می‌کند. از آن‌جا که در نخستین اجرا
+     * (یا پس از مدت‌ها بی‌استفاده بودن) ممکن است cursor لزوماً تمام فاکتورهای
+     * اخیر را نداشته باشد، یک GET سبک از صفحهٔ اول لیست سرور (حداکثر ۲۰۰ فاکتور)
+     * هم کشیده می‌شود تا فهرست «فاکتورها» خالی به‌نظر نرسد.
+     *
+     * قرارداد جدید سرور: GET /invoices خلاصه و paginated است (itemCount / returnedTotal /
+     * netTotal) و items/returns را نمی‌دهد — این همان چیزی است که لیست نیاز دارد.
+     * جزئیات کامل (آیتم‌ها، مرجوعی‌ها) در صورت باز کردن شیت از GET /invoices/:id کشیده می‌شود.
      */
     suspend fun syncInvoices(): Boolean {
         if (!store.isLoggedIn()) return false
-        return try {
-            pull(maxPages = 3)
-            true
+        var ok = true
+        // اول تغییرات افزایشی pull را اعمال می‌کنیم (برای همگامی لحظه‌ای بعد از صدور)
+        runCatching { pull(maxPages = 3) }
+            .onFailure {
+                Log.w(TAG, "pull برای به‌روزرسانی فاکتورها ناموفق بود", it)
+                ok = false
+            }
+        // بعد لیست خلاصهٔ اخیر را می‌کشیم تا از وجود حداقل ۲۰۰ فاکتور اخیر در cache مطمئن شویم
+        try {
+            val rows = api.invoices(mapOf("limit" to "200"))
+            val now = System.currentTimeMillis()
+            val entities = rows.map { EntityMapper.serverInvoice(it, now) }
+                .filter { it.id.isNotBlank() }
+            if (entities.isNotEmpty()) {
+                db.withTransaction {
+                    // ردیف‌های خلاصهٔ سرور نباید cache کامل (با آیتم/مرجوعی) را که از pull یا
+                    // از GET /invoices/:id آمده‌اند پاک کنند. preserveInvoiceReturns برای
+                    // تک‌رکود pull وجود دارد؛ اینجا هم برای لیست همان منطق را اعمال می‌کنیم.
+                    val merged = entities.map { remote ->
+                        preserveInvoiceReturns(remote,
+                            // یک payload ساختگی که می‌گوید دادهٔ returns/items نداریم
+                            buildJsonObject { put("itemCount", remote.itemCount) }
+                        )
+                    }
+                    catalogDao.upsertServerInvoices(merged)
+                }
+                Log.i(TAG, "لیست فاکتورها به‌روز شد: ${entities.size} فاکتور از سرور دریافت شد")
+            }
         } catch (e: Exception) {
-            Log.w(TAG, "به‌روزرسانی فاکتورها از pull ناموفق بود", e)
-            false
+            Log.w(TAG, "دریافت لیست خلاصه فاکتورها ناموفق بود", e)
+            ok = false
         }
+        return ok
     }
 
     suspend fun pull(maxPages: Int = 20) {
@@ -480,30 +509,36 @@ class SyncRepository(
     }
 
     /**
-     * فقط پاسخ list/detail، returnedTotal یا آرایهٔ returns را برمی‌گرداند. هنگام
-     * دریافت یک sync snapshot مختصر، تاریخچهٔ مرجوعی قبلی را نگه می‌داریم.
+     * وقتی یک snapshot مختصر (summary sync change یا لیست صفحه‌بندی‌شده) می‌آید
+     * که returnedTotal/returns یا آیتم‌های خطی را ندارد، داده‌های غنی cache
+     * (آیتم‌ها، مرجوعی‌ها، موبایل مشتری) را نگه می‌داریم تا نمایش جزئیات تا
+     * GET بعدی /invoices/:id خراب نشود.
      */
     private suspend fun preserveInvoiceReturns(
         remote: com.hydro.salimvand.data.local.ServerInvoiceEntity,
         payload: JsonObject
     ): com.hydro.salimvand.data.local.ServerInvoiceEntity {
         val hasReturnData = payload.containsKey("returnedTotal") || payload.containsKey("returns")
+        val hasItemsData = payload.containsKey("items") || payload.containsKey("lines")
         val cached = catalogDao.serverInvoice(remote.id)
-        if (hasReturnData) {
+        if (hasReturnData && hasItemsData) {
             return remote.copy(customerPhone = remote.customerPhone.ifBlank { cached?.customerPhone.orEmpty() })
         }
         if (cached == null) return remote
         val cachedHasReturnDetails = cached.returnedTotal > 0L || cached.returnsJson != "[]"
+        val cachedHasItems = cached.itemCount > 0 && cached.itemsJson != "[]"
         return remote.copy(
-            // sync payload ممکن است mobile مشتری را نداشته باشد؛ آن را با مقدار
-            // cache نگه می‌داریم تا جست‌وجوی شمارهٔ مشتری بعد از Sync از کار نیفتد.
+            // موبایل مشتری را نگه می‌داریم (ممکن است در پاسخ خلاصه نباشد)
             customerPhone = remote.customerPhone.ifBlank { cached.customerPhone },
-            returnedTotal = cached.returnedTotal,
-            returnsJson = cached.returnsJson,
-            // payload مختصر Sync، returnedQuantity هر ردیف را ندارد؛ جایگزین کردن
-            // itemsJson آن را صفر می‌کرد و سقف مرجوعیِ نمایش‌داده‌شده غلط می‌شد.
-            // وقتی تاریخچه داریم، نسخهٔ کامل cache را تا GET بعدی نگه می‌داریم.
-            itemsJson = if (cachedHasReturnDetails) cached.itemsJson else remote.itemsJson
+            // مقدار بازگشتی (returnedTotal) فقط در صورتی که پاسخ سرور صریحاً آورده باشد به‌روز می‌شود
+            returnedTotal = if (hasReturnData) remote.returnedTotal else cached.returnedTotal,
+            returnsJson = if (hasReturnData) remote.returnsJson else cached.returnsJson,
+            // آیتم‌های فاکتور را نگه می‌داریم اگر پاسخ خلاصه باشد و cache قبلاً آنها را دارد
+            itemsJson = if (hasItemsData) remote.itemsJson else (
+                if (cachedHasItems) cached.itemsJson else remote.itemsJson
+            ),
+            // تعداد آیتم‌ها از سرور دقیق‌تر است مگر اینکه صفر باشد و ما داده‌ای در cache داشته باشیم
+            itemCount = if (remote.itemCount > 0) remote.itemCount else cached.itemCount
         )
     }
 
