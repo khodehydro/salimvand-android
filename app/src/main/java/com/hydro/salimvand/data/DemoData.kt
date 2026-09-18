@@ -29,11 +29,11 @@ object DemoData {
     )
 
     val customers = listOf(
-        Customer("walkin", "مشتری نقدی", "", 0, isWalkIn = true),
-        Customer("c-1", "اصغر سلیم‌وند", "۰۹۱۲۳۴۵۶۷۸۹", 0),
-        Customer("c-2", "تعمیرگاه سعید", "۰۲۱۴۴۵۵۶۶۷۷", 1_250_000),
-        Customer("c-3", "رضا کریمی", "۰۹۳۵۱۲۳۴۵۶۷", 0),
-        Customer("c-4", "محمدرضا احمدی", "۰۹۱۹۸۷۶۵۴۳۲", 480_000)
+        Customer("walkin", "مشتری نقدی", balance = 0, isWalkIn = true),
+        Customer("c-1", "اصغر سلیم‌وند", "۰۹۱۲۳۴۵۶۷۸۹", balance = 0),
+        Customer("c-2", "تعمیرگاه سعید", "۰۲۱۴۴۵۵۶۶۷۷", balance = 1_250_000),
+        Customer("c-3", "رضا کریمی", "۰۹۳۵۱۲۳۴۵۶۷", balance = 0),
+        Customer("c-4", "محمدرضا احمدی", "۰۹۱۹۸۷۶۵۴۳۲", balance = 480_000)
     )
 
     val products = listOf(

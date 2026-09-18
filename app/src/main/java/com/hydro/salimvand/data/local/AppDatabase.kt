@@ -20,7 +20,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         DraftInvoiceEntity::class,
         ServerInvoiceEntity::class
     ],
-    version = 9,
+    version = 10,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -64,9 +64,27 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * آدرس و توضیحات مشتری + آدرس snapshot روی پیش‌نویس فاکتور.
+         * cache موجود و صف آفلاین حفظ می‌شود.
+         */
+        private val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE customers ADD COLUMN address TEXT NOT NULL DEFAULT ''"
+                )
+                db.execSQL(
+                    "ALTER TABLE customers ADD COLUMN notes TEXT NOT NULL DEFAULT ''"
+                )
+                db.execSQL(
+                    "ALTER TABLE draft_invoices ADD COLUMN customerAddress TEXT NOT NULL DEFAULT ''"
+                )
+            }
+        }
+
         fun build(context: Context): AppDatabase =
             Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, DB_NAME)
-                .addMigrations(MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
+                .addMigrations(MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
                 .fallbackToDestructiveMigration()
                 .build()
     }

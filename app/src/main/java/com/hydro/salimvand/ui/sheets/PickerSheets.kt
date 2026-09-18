@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -24,6 +23,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -204,7 +204,17 @@ fun CustomerPickerContent(state: AppState) {
     val colors = LocalAppColors.current
     var newName by remember { mutableStateOf("") }
     var newPhone by remember { mutableStateOf("") }
+    var newAddress by remember { mutableStateOf("") }
+    var newNotes by remember { mutableStateOf("") }
     var searchQuery by remember { mutableStateOf("") }
+
+    // هنگام باز شدن picker، آخرین ۱۰۰ مشتری سرور (با جست‌وجوی خالی) دریافت می‌شود
+    // تا کاربر بدون نیاز به تایپ، مشتری قبلی را ببیند.
+    LaunchedEffect(state.authState) {
+        if (state.authState == AuthState.LOGGED_IN && state.serverCustomers.isEmpty()) {
+            state.loadInitialServerCustomers()
+        }
+    }
 
     Column {
         SheetHeader(
@@ -245,7 +255,17 @@ fun CustomerPickerContent(state: AppState) {
                     onSelect = { state.selectCustomer(customer) }
                 )
             }
-            if (searchQuery.trim().length >= 2 && state.serverCustomers.isNotEmpty()) {
+            if (searchQuery.trim().isEmpty() && state.serverCustomers.isEmpty() &&
+                !state.serverCustomersLoading && state.customers.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "مشتریان ذخیره‌شده در گوشی:",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colors.text2
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+            }
+            if (searchQuery.trim().isNotEmpty() && state.serverCustomers.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
                     text = "مشتریان ذخیره‌شده در گوشی:",
@@ -285,6 +305,22 @@ fun CustomerPickerContent(state: AppState) {
             placeholder = "۰۹۱۲…",
             keyboardType = KeyboardType.Phone
         )
+        Spacer(modifier = Modifier.height(8.dp))
+        AppTextField(
+            value = newAddress,
+            onValueChange = { newAddress = it },
+            label = "آدرس (اختیاری)",
+            placeholder = "آدرس مشتری",
+            maxLines = 2
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        AppTextField(
+            value = newNotes,
+            onValueChange = { newNotes = it },
+            label = "توضیحات (اختیاری)",
+            placeholder = "توضیحات مشتری",
+            maxLines = 2
+        )
         Spacer(modifier = Modifier.height(12.dp))
         AppButton(
             text = "ثبت و انتخاب",
@@ -297,7 +333,9 @@ fun CustomerPickerContent(state: AppState) {
                     Customer(
                         id = "c-new-${System.currentTimeMillis()}",
                         name = newName.trim(),
-                        phone = newPhone.trim()
+                        phone = newPhone.trim(),
+                        address = newAddress.trim(),
+                        notes = newNotes.trim()
                     )
                 )
             },
@@ -340,10 +378,19 @@ private fun CustomerRow(customer: Customer, onSelect: () -> Unit) {
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+                val sub = when {
+                    customer.phone.isNotBlank() && customer.address.isNotBlank() ->
+                        "${customer.phone.fa()} • ${customer.address}"
+                    customer.phone.isNotBlank() -> customer.phone.fa()
+                    customer.address.isNotBlank() -> customer.address
+                    else -> "بدون شماره"
+                }
                 Text(
-                    text = if (customer.phone.isEmpty()) "بدون شماره" else customer.phone.fa(),
+                    text = sub,
                     style = MaterialTheme.typography.labelSmall,
-                    color = colors.text3
+                    color = colors.text3,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
             if (customer.balance > 0L) {

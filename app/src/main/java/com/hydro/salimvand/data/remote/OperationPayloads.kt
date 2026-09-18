@@ -94,13 +94,16 @@ object OperationPayloads {
     /**
      * items: سه‌تاییِ inventoryItemId، تعداد و قیمت واحد به ریال.
      * customerId اختیاری است و سرور فعلی نام/موبایل inline را نیز پشتیبانی می‌کند.
+     * customerAddress یک snapshot آدرس روی همین فاکتور است؛ تغییرش پروفایل مشتری
+     * موجود را overwrite نمی‌کند.
      */
     fun invoiceCreate(
         items: List<Triple<String, Int, Long>>,
         customerId: String?,
         notes: String?,
         customerName: String? = null,
-        customerMobile: String? = null
+        customerMobile: String? = null,
+        customerAddress: String? = null
     ): JsonObject {
         val itemsArray = JsonArray(
             items.map { (itemId, quantity, unitPriceRial) ->
@@ -116,6 +119,7 @@ object OperationPayloads {
             if (!customerId.isNullOrBlank()) put("customerId", customerId)
             if (!customerName.isNullOrBlank()) put("customerName", customerName.trim())
             if (!customerMobile.isNullOrBlank()) put("customerMobile", customerMobile.normalizeDigits().trim())
+            if (!customerAddress.isNullOrBlank()) put("customerAddress", customerAddress.trim())
             if (!notes.isNullOrBlank()) put("notes", notes.trim())
         }
     }
@@ -183,12 +187,21 @@ object OperationPayloads {
     /**
      * ایجاد مشتری هنگام صدور فاکتور. فاکتور همچنان نام/موبایل inline دارد، پس
      * برای صدور آن منتظر applied شدن customer.create نمی‌ماند.
+     *
+     * آدرس/notes در payload صف آفلاین هم می‌آیند و توسط Backend در profile مشتری
+     * ذخیره می‌شوند (خالی = پاک، حذف فیلد = بدون تغییر).
      */
-    fun customerCreate(name: String, mobile: String?, notes: String? = null): JsonObject =
+    fun customerCreate(
+        name: String,
+        mobile: String?,
+        address: String? = null,
+        notes: String? = null
+    ): JsonObject =
         buildJsonObject {
             put("name", name.trim())
             if (!mobile.isNullOrBlank()) put("mobile", mobile.normalizeDigits().trim())
-            if (!notes.isNullOrBlank()) put("notes", notes.trim())
+            if (address != null) put("address", address.trim())
+            if (notes != null) put("notes", notes.trim())
         }
 }
 

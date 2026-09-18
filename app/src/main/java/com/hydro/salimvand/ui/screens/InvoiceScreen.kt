@@ -274,10 +274,20 @@ fun InvoiceScreen(state: AppState, listState: LazyListState) {
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
+                        val sub = when {
+                            customer == null -> "با لمس این بخش انتخاب کنید"
+                            customer.phone.isNotBlank() && customer.address.isNotBlank() ->
+                                "${customer.phone.fa()} • ${customer.address}"
+                            customer.phone.isNotBlank() -> customer.phone.fa()
+                            customer.address.isNotBlank() -> customer.address
+                            else -> "بدون شماره"
+                        }
                         Text(
-                            text = customer?.phone?.ifEmpty { "بدون شماره" } ?: "با لمس این بخش انتخاب کنید",
+                            text = sub,
                             style = MaterialTheme.typography.labelSmall,
-                            color = colors.text3
+                            color = colors.text3,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                     AppButton(
@@ -293,6 +303,23 @@ fun InvoiceScreen(state: AppState, listState: LazyListState) {
                         text = "بدهکاری قبلی: ${(state.customer?.balance ?: 0L).moneyRial()} تومان",
                         tint = colors.warn,
                         background = colors.warnSoft
+                    )
+                }
+                // فیلد آدرس تحویل — فقط snapshot روی همین فاکتور است و پروفایل مشتری
+                // موجود را تغییر نمی‌دهد (قرارداد بک‌اند).
+                Spacer(modifier = Modifier.height(10.dp))
+                AppTextField(
+                    value = state.customerAddress,
+                    onValueChange = { state.setCustomerAddress(it) },
+                    placeholder = "آدرس تحویل (اختیاری)",
+                    maxLines = 3
+                )
+                if (state.customer != null) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "آدرس وارد شده فقط روی همین فاکتور ذخیره می‌شود و برای تغییر دائمی پروفایل مشتری از لیست مشتریان اقدام کنید.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.text3
                     )
                 }
             }

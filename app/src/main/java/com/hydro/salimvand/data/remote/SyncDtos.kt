@@ -119,9 +119,18 @@ data class CustomerDto(
     val id: String = "",
     val name: String = "",
     val phone: String? = null,
+    val mobile: String? = null,
+    val address: String? = null,
+    val notes: String? = null,
+    val balance: Long? = null,
+    val isActive: Boolean? = null,
+    val createdAt: String? = null,
     val updatedAt: String? = null,
     val deletedAt: String? = null
-)
+) {
+    /** یکسان‌سازی نام فیلد شماره تماس (bootstrap از phone، picker/pull از mobile استفاده می‌کنند). */
+    val phoneValue: String? get() = phone ?: mobile
+}
 
 @Serializable
 data class ProductDto(

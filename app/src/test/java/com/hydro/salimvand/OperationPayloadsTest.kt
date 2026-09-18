@@ -75,10 +75,46 @@ class OperationPayloadsTest {
     }
 
     @Test
-    fun `ایجاد مشتری با نام و موبایل`() {
-        val payload = OperationPayloads.customerCreate("رضا", "09120000000")
+    fun `ایجاد مشتری با نام، موبایل، آدرس و توضیحات`() {
+        val payload = OperationPayloads.customerCreate(
+            name = "رضا",
+            mobile = "09120000000",
+            address = "تهران، خیابان آزادی",
+            notes = "مشتری تعمیرگاه"
+        )
         assertEquals("رضا", payload.getValue("name").jsonPrimitive.content)
         assertEquals("09120000000", payload.getValue("mobile").jsonPrimitive.content)
+        assertEquals("تهران، خیابان آزادی", payload.getValue("address").jsonPrimitive.content)
+        assertEquals("مشتری تعمیرگاه", payload.getValue("notes").jsonPrimitive.content)
+    }
+
+    @Test
+    fun `آدرس خالی در payload مشتری برای پاک کردن فیلد ارسال می‌شود`() {
+        val payload = OperationPayloads.customerCreate(
+            name = "رضا",
+            mobile = "09120000000",
+            address = "",
+            notes = null
+        )
+        // آدرس صریحاً خالی ارسال می‌شود تا سرور آن را پاک کند (قرارداد بک‌اند)
+        assertEquals("", payload.getValue("address").jsonPrimitive.content)
+        // notes وقتی null باشد اصلاً ارسال نمی‌شود → بدون تغییر
+        assertNull(payload["notes"])
+    }
+
+    @Test
+    fun `صدور فاکتور شامل customerAddress snapshot می‌شود`() {
+        val payload = OperationPayloads.invoiceCreate(
+            items = listOf(Triple("item-1", 1, 1_000_000L)),
+            customerId = null,
+            notes = null,
+            customerName = "حسن رضایی",
+            customerMobile = "09123456789",
+            customerAddress = "تهران، پلاک ۱۲"
+        )
+        assertEquals("حسن رضایی", payload.getValue("customerName").jsonPrimitive.content)
+        assertEquals("09123456789", payload.getValue("customerMobile").jsonPrimitive.content)
+        assertEquals("تهران، پلاک ۱۲", payload.getValue("customerAddress").jsonPrimitive.content)
     }
 
     @Test

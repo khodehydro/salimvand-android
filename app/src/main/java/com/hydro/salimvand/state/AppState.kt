@@ -199,6 +199,9 @@ class AppState(private val scope: CoroutineScope) {
     // ---------- فاکتور ----------
     val cart = mutableStateListOf<CartLine>()
     var customer by mutableStateOf<Customer?>(null)
+    /** آدرس تحویل/مشتری snapshot شده روی همین فاکتور (روی پروفایل دائمی اعمال نمی‌شود) */
+    var customerAddress by mutableStateOf("")
+        private set
     var paymentMethod by mutableStateOf(PaymentMethod.CASH)
     var invoiceNotes by mutableStateOf("")
     var draftNumber by mutableStateOf<String?>(null)
@@ -673,8 +676,16 @@ class AppState(private val scope: CoroutineScope) {
 
     fun selectCustomer(customer: Customer) {
         this.customer = customer
+        // برای مشتری موجود، آدرس پیش‌فرض از پروفایل پر می‌شود؛ کاربر می‌تواند در فرم
+        // فاکتور آن را ویرایش کند (ویرایش فقط snapshot همین فاکتور است و پروفایل
+        // دائمی را تغییر نمی‌دهد — قرارداد بک‌اند).
+        this.customerAddress = customer.address
         closeSheet()
         showToast("مشتری «${customer.name}» انتخاب شد.")
+    }
+
+    fun setCustomerAddress(value: String) {
+        customerAddress = value
     }
 
     /**
@@ -733,6 +744,7 @@ class AppState(private val scope: CoroutineScope) {
                 officialNumber = "SLM-${(1400 + invoiceCounter)}-${(1000 + invoiceCounter)}"
                 cart.clear()
                 customer = null
+                customerAddress = ""
                 invoiceNotes = ""
                 showToast("فاکتور با شمارهٔ $officialNumber صادر شد.")
                 scope.launch {
@@ -805,15 +817,25 @@ class AppState(private val scope: CoroutineScope) {
                 // برای همهٔ مشتری‌ها (سروری/جدید) نام و موبایل inline ارسال می‌شود
                 val typedName = selected?.name?.takeIf { it.isNotBlank() && selected?.isWalkIn != true }
                 val typedPhone = selected?.phone?.takeIf { it.isNotBlank() }
+                val snapshotAddress = customerAddress.trim().ifBlank { null }
+                // notes پروفایل مشتری (مجزا از notes فاکتور) — از customer.notes گرفته می‌شود
+                // که در CustomerPicker درج شده است. notes فاکتور روی invoice باقی می‌ماند.
+                val customerNotes = selected?.notes?.trim()?.ifBlank { null }
                 // مشتری جدید: اول customer.create در صف می‌رود (FIFO)؛ فاکتور
-                // همچنان نام/موبایل را inline دارد پس منتظر applied نمی‌مانیم.
+                // همچنان نام/موبایل/آدرس را inline دارد پس منتظر applied نمی‌مانیم.
                 // اگر همین موبایل قبلاً در سرور ثبت شده، دوباره ثبت نمی‌کنیم.
+                // آدرس/notes در payload customer.create می‌آیند تا در پروفایل ذخیره شوند.
                 if (!isServerCustomer && !typedName.isNullOrBlank()) {
                     val existingId = typedPhone?.let { repository.findCustomerIdByPhone(it) }
                     if (typedPhone.isNullOrBlank() || existingId.isNullOrBlank()) {
                         repository.enqueue(
                             type = ApiConfig.OP_CUSTOMER_CREATE,
-                            payload = OperationPayloads.customerCreate(typedName, typedPhone),
+                            payload = OperationPayloads.customerCreate(
+                                name = typedName,
+                                mobile = typedPhone,
+                                address = snapshotAddress,
+                                notes = customerNotes
+                            ),
                             title = "ثبت مشتری $typedName",
                             relatedId = draftId
                         )
@@ -824,6 +846,7 @@ class AppState(private val scope: CoroutineScope) {
                     localNumber = temp,
                     customerId = selected?.id.orEmpty(),
                     customerName = selected?.name.orEmpty(),
+                    customerAddress = customerAddress,
                     itemsJson = draftJson.encodeToString(lines),
                     total = total,
                     notes = invoiceNotes,
@@ -840,7 +863,8 @@ class AppState(private val scope: CoroutineScope) {
                         customerId = null,
                         notes = invoiceNotes.ifBlank { null },
                         customerName = typedName,
-                        customerMobile = typedPhone
+                        customerMobile = typedPhone,
+                        customerAddress = snapshotAddress
                     ),
                     title = "صدور فاکتور ${lines.size} قلمی",
                     draft = draft
@@ -1003,6 +1027,7 @@ class AppState(private val scope: CoroutineScope) {
         invoiceDrafts.firstOrNull()?.let { dismissedDraftIds.add(it.id) }
         cart.clear()
         customer = null
+        customerAddress = ""
         invoiceNotes = ""
         draftNumber = null
         officialNumber = null
@@ -1039,10 +1064,21 @@ class AppState(private val scope: CoroutineScope) {
             }
             cart.clear()
             cart.addAll(lines)
-            customer = customers.firstOrNull { it.id == entity.customerId }
-                ?: entity.customerName.takeIf { it.isNotBlank() }?.let {
-                    Customer(entity.customerId.ifBlank { "c-new-${entity.id}" }, it)
+            val existing = customers.firstOrNull { it.id == entity.customerId }
+            customer = if (existing != null) {
+                // برای مشتری سروری، آدرس فرم از draft می‌آید (ممکن است کاربر برای همین
+                // فاکتور تغییر داده باشد) ولی پروفایل مشتری دست‌نخورده می‌ماند.
+                existing
+            } else {
+                entity.customerName.takeIf { it.isNotBlank() }?.let {
+                    Customer(
+                        id = entity.customerId.ifBlank { "c-new-${entity.id}" },
+                        name = it,
+                        address = entity.customerAddress
+                    )
                 }
+            }
+            customerAddress = entity.customerAddress
             invoiceNotes = entity.notes
             paymentMethod = PaymentMethod.values().firstOrNull { it.apiValue == entity.paymentMethod }
                 ?: PaymentMethod.CASH
@@ -1386,7 +1422,37 @@ class AppState(private val scope: CoroutineScope) {
             serverCustomersLoading = true
             try {
                 serverCustomers = repository.searchServerCustomers(query).map {
-                    Customer(id = it.id, name = it.name, phone = it.phone, balance = it.balance)
+                    Customer(
+                        id = it.id,
+                        name = it.name,
+                        phone = it.phone,
+                        address = it.address,
+                        notes = it.notes,
+                        balance = it.balance
+                    )
+                }
+            } finally {
+                serverCustomersLoading = false
+            }
+        }
+    }
+
+    /** بارگذاری آخرین مشتریان سرور (search خالی = ۱۰۰ مشتری آخر برای picker) */
+    fun loadInitialServerCustomers() {
+        val repository = repositoryOrNull ?: return
+        if (authState != AuthState.LOGGED_IN) return
+        scope.launch {
+            serverCustomersLoading = true
+            try {
+                serverCustomers = repository.searchServerCustomers("").map {
+                    Customer(
+                        id = it.id,
+                        name = it.name,
+                        phone = it.phone,
+                        address = it.address,
+                        notes = it.notes,
+                        balance = it.balance
+                    )
                 }
             } finally {
                 serverCustomersLoading = false
@@ -1683,6 +1749,8 @@ class AppState(private val scope: CoroutineScope) {
                 ) {
                     clearedForDraftId = latest.id
                     cart.clear()
+                    customer = null
+                    customerAddress = ""
                     invoiceNotes = ""
                     showToast("فاکتور با شمارهٔ ${latest.officialNumber ?: latest.localNumber} صادر شد.")
                 }
@@ -1702,7 +1770,16 @@ class AppState(private val scope: CoroutineScope) {
                 if (list.isNotEmpty()) {
                     customers.clear()
                     customers.addAll(
-                        list.map { Customer(id = it.id, name = it.name, phone = it.phone, balance = it.balance) }
+                        list.map {
+                            Customer(
+                                id = it.id,
+                                name = it.name,
+                                phone = it.phone,
+                                address = it.address,
+                                notes = it.notes,
+                                balance = it.balance
+                            )
+                        }
                     )
                     customersFromServer = true
                 }

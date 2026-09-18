@@ -228,6 +228,24 @@ class EntityMapperTest {
     }
 
     @Test
+    fun `مشتری با آدرس و توضیحات نگاشت می‌شود`() {
+        val raw = buildJsonObject {
+            put("id", "cust-1")
+            put("name", "حسن رضایی")
+            put("mobile", "09121234567")
+            put("address", "تهران، خیابان آزادی، پلاک ۱۲")
+            put("notes", "مشتری تعمیرگاه")
+            put("isActive", true)
+        }
+        val entity = EntityMapper.customer(raw, 0L)
+        assertEquals("cust-1", entity.id)
+        assertEquals("حسن رضایی", entity.name)
+        assertEquals("09121234567", entity.phone)
+        assertEquals("تهران، خیابان آزادی، پلاک ۱۲", entity.address)
+        assertEquals("مشتری تعمیرگاه", entity.notes)
+    }
+
+    @Test
     fun `تراکنش موجودی با برچسب فارسی`() {
         val raw = buildJsonObject {
             put("type", "inventory.receive")

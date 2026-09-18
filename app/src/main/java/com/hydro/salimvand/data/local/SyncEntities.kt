@@ -156,6 +156,8 @@ data class CustomerEntity(
     @PrimaryKey val id: String,
     val name: String = "",
     val phone: String = "",
+    val address: String = "",
+    val notes: String = "",
     val balance: Long = 0L,
     val updatedAt: Long = 0L,
     val deletedAt: Long? = null
@@ -168,6 +170,7 @@ data class DraftInvoiceEntity(
     val localNumber: String = "",
     val customerId: String = "",
     val customerName: String = "",
+    val customerAddress: String = "",
     val itemsJson: String = "[]",
     val total: Long = 0L,
     val notes: String = "",

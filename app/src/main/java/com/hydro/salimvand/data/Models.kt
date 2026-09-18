@@ -217,6 +217,8 @@ data class Customer(
     val id: String,
     val name: String,
     val phone: String = "",
+    val address: String = "",
+    val notes: String = "",
     val balance: Long = 0L,
     val isWalkIn: Boolean = false
 )

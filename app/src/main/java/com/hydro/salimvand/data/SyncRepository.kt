@@ -713,6 +713,8 @@ class SyncRepository(
                                     id = customerId,
                                     name = sent?.primText("name") ?: item.title,
                                     phone = sent?.primText("mobile", "phone").orEmpty(),
+                                    address = sent?.primText("address").orEmpty(),
+                                    notes = sent?.primText("notes").orEmpty(),
                                     updatedAt = System.currentTimeMillis()
                                 )
                             )
@@ -1192,6 +1194,7 @@ class SyncRepository(
                     localNumber = "LOCAL-${store.deviceId.takeLast(8)}-retry-${(now % 100000).toString().padStart(5, '0')}",
                     customerId = JsonPick.text(payload, "customerId").orEmpty(),
                     customerName = "",
+                    customerAddress = JsonPick.text(payload, "customerAddress", "address").orEmpty(),
                     itemsJson = json.encodeToString(lines),
                     total = total,
                     notes = JsonPick.text(payload, "notes").orEmpty(),
@@ -1566,7 +1569,10 @@ private fun CustomerDto.toEntity(now: Long): CustomerEntity =
     CustomerEntity(
         id = id,
         name = name,
-        phone = phone.orEmpty(),
+        phone = phoneValue.orEmpty(),
+        address = address.orEmpty(),
+        notes = notes.orEmpty(),
+        balance = balance ?: 0L,
         updatedAt = now,
         deletedAt = if (deletedAt.isNullOrBlank()) null else now
     )

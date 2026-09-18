@@ -446,6 +446,8 @@ object EntityMapper {
         id = JsonPick.text(raw, "id", "_id").orEmpty(),
         name = JsonPick.text(raw, "name", "title", "fullName", "displayName", "label").orEmpty(),
         phone = JsonPick.text(raw, "phone", "mobile", "phoneNumber", "tel").orEmpty(),
+        address = JsonPick.text(raw, "address", "addr", "customerAddress").orEmpty(),
+        notes = JsonPick.text(raw, "notes", "note", "description", "desc").orEmpty(),
         balance = JsonPick.number(raw, "balance", "credit", "accountBalance", "remaining") ?: 0L,
         updatedAt = now,
         deletedAt = deletedAt(raw, now)
