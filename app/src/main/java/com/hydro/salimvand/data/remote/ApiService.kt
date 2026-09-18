@@ -115,29 +115,42 @@ class ApiService(private val store: SecureStore) {
         method: String,
         body: String?,
         retryAuthentication: Boolean = true
-    ): Response = executeAuthenticated(retryAuthentication) { token ->
+    ): RawResponse = executeAuthenticated(retryAuthentication) { token ->
         val builder = requestBuilder(url, token)
         if (method == "GET") builder.get()
         else builder.post((body ?: "{}").toRequestBody(JSON_MEDIA))
         builder.build()
+    }.let { response ->
+        // بلافاصله بدنه را در IO می‌خوانیم تا هیچ‌کس روی Main به .body.string() دست نزند.
+        val (code, raw) = withContext(Dispatchers.IO) {
+            response.use { resp -> resp.code to resp.body?.string().orEmpty() }
+        }
+        RawResponse(code, raw, response.request.method, response.request.url.toString())
     }
 
     /** بدنه را کامل می‌خواند و برای همهٔ endpointها خطای HTTP یک‌شکل می‌سازد. */
-    private fun responseBodyOrThrow(response: Response): String {
-        val code = response.code
-        val raw = response.body?.string().orEmpty()
+    private fun responseBodyOrThrow(raw: RawResponse): String {
+        val code = raw.code
+        val body = raw.body
         if (code !in 200..299) {
             // برای دیباگ سریع‌تر در لاگ‌کت، URL + کد + خطای سرور لاگ می‌شود (بدون هدر Authorization)
-            Log.w(TAG, "HTTP $code ${response.request.method} ${response.request.url}: ${raw.take(400)}")
-            throw ApiException(code, raw)
+            Log.w(TAG, "HTTP $code ${raw.method} ${raw.url}: ${body.take(400)}")
+            throw ApiException(code, body)
         }
-        return raw
+        return body
     }
 
-    private inline fun <reified T> parse(response: Response): T {
-        val raw = responseBodyOrThrow(response)
+    private data class RawResponse(
+        val code: Int,
+        val body: String,
+        val method: String,
+        val url: String
+    )
+
+    private inline fun <reified T> parse(raw: RawResponse): T {
+        val body = responseBodyOrThrow(raw)
         if (T::class == Unit::class) return Unit as T
-        val element = if (raw.isBlank()) JsonObject(emptyMap()) else json.parseToJsonElement(raw)
+        val element = if (body.isBlank()) JsonObject(emptyMap()) else json.parseToJsonElement(body)
         return json.decodeFromJsonElement(json.serializersModule.serializer<T>(), dataNode(element))
     }
 
@@ -152,20 +165,20 @@ class ApiService(private val store: SecureStore) {
     private suspend inline fun <reified T> get(
         path: String,
         query: Map<String, String> = emptyMap()
-    ): T = call(buildUrl(path, query), "GET", null).use { parse<T>(it) }
+    ): T = parse<T>(call(buildUrl(path, query), "GET", null))
 
     private suspend inline fun <reified T, reified B : Any> post(path: String, body: B): T {
         val payload = json.encodeToString<B>(body)
-        return call(ApiConfig.url(path), "POST", payload).use { parse<T>(it) }
+        return parse<T>(call(ApiConfig.url(path), "POST", payload))
     }
 
     /** استخراج فهرست ردیف‌ها از پاسخ‌های لیستی (فاکتورها، تراکنش‌ها، مشتریان و…) */
-    private suspend fun rows(path: String, query: Map<String, String> = emptyMap()): List<JsonElement> =
-        call(buildUrl(path, query), "GET", null).use { response ->
-            val raw = responseBodyOrThrow(response)
-            val element = if (raw.isBlank()) JsonObject(emptyMap()) else json.parseToJsonElement(raw)
-            JsonPick.rows(dataNode(element))
-        }
+    private suspend fun rows(path: String, query: Map<String, String> = emptyMap()): List<JsonElement> {
+        val raw = call(buildUrl(path, query), "GET", null)
+        val body = responseBodyOrThrow(raw)
+        val element = if (body.isBlank()) JsonObject(emptyMap()) else json.parseToJsonElement(body)
+        return JsonPick.rows(dataNode(element))
+    }
 
     // ------------------------------------------------------------------ احراز هویت
 
@@ -175,8 +188,9 @@ class ApiService(private val store: SecureStore) {
             val refresh = store.refreshToken
             val body = if (refresh.isNullOrBlank()) "{}" else json.encodeToString(RefreshRequest(refresh))
             // logout با refresh-token کار می‌کند؛ 401 آن نباید باعث یک refresh تازه شود.
-            call(ApiConfig.url(ApiConfig.AUTH_LOGOUT), "POST", body, retryAuthentication = false)
-                .use { responseBodyOrThrow(it) }
+            responseBodyOrThrow(
+                call(ApiConfig.url(ApiConfig.AUTH_LOGOUT), "POST", body, retryAuthentication = false)
+            )
         } catch (_: Exception) {
         }
     }
@@ -184,12 +198,14 @@ class ApiService(private val store: SecureStore) {
     suspend fun login(username: String, password: String) {
         val payload = json.encodeToString(LoginRequest(username, password))
         // ورود نباید با token قبلی retry شود؛ خطای 401 همان خطای نام کاربری/رمز است.
-        val raw = call(
-            ApiConfig.url(ApiConfig.AUTH_LOGIN),
-            "POST",
-            payload,
-            retryAuthentication = false
-        ).use { responseBodyOrThrow(it) }
+        val raw = responseBodyOrThrow(
+            call(
+                ApiConfig.url(ApiConfig.AUTH_LOGIN),
+                "POST",
+                payload,
+                retryAuthentication = false
+            )
+        )
         val tokens = json.decodeFromString<AuthTokens>(dataNode(json.parseToJsonElement(raw)).toString())
         val access = tokens.access
         if (access.isNullOrBlank()) throw ApiException(200, "پاسخ ورود شامل توکن نبود")
@@ -227,9 +243,11 @@ class ApiService(private val store: SecureStore) {
             val request = requestBuilder(ApiConfig.url(ApiConfig.AUTH_REFRESH), null)
                 .post(json.encodeToString(RefreshRequest(currentRefresh)).toRequestBody(JSON_MEDIA))
                 .build()
-            val response = execute(request)
-            val code = response.code
-            val raw = response.use { it.body?.string().orEmpty() }
+            val (code, raw) = withContext(Dispatchers.IO) {
+                execute(request).use { resp ->
+                    resp.code to resp.body?.string().orEmpty()
+                }
+            }
             Log.i(TAG, "تمدید نشست ${ApiConfig.AUTH_REFRESH}: کد پاسخ $code")
             if (code !in 200..299) return@withLock false
 
@@ -313,39 +331,41 @@ class ApiService(private val store: SecureStore) {
      * پاسخ‌های فاکتور عمداً token/link را برنمی‌گردانند؛ این endpoint تنها راه
      * رسمی گرفتن short code است و فراخوانی مجددش لینک قبلی را باطل می‌کند.
      */
-    suspend fun createInvoicePublicLink(invoiceId: String): InvoicePublicLink =
-        call(ApiConfig.url(ApiConfig.invoiceLink(invoiceId)), "POST", "{}").use { response ->
-            val raw = responseBodyOrThrow(response)
-            val node = dataNode(json.parseToJsonElement(raw.ifBlank { "{}" })) as? JsonObject
-            val shortCode = node?.let { JsonPick.text(it, "publicShortCode") }?.trim()
-            if (shortCode.isNullOrBlank()) {
-                throw ApiException(200, "پاسخ سرور شامل لینک عمومی فاکتور نبود")
-            }
-            InvoicePublicLink(
-                invoiceId = invoiceId,
-                url = ApiConfig.publicInvoiceUrl(shortCode),
-                expiresAt = node.let { JsonPick.text(it, "linkExpiresAt") }
-            )
+    suspend fun createInvoicePublicLink(invoiceId: String): InvoicePublicLink {
+        val raw = responseBodyOrThrow(
+            call(ApiConfig.url(ApiConfig.invoiceLink(invoiceId)), "POST", "{}")
+        )
+        val node = dataNode(json.parseToJsonElement(raw.ifBlank { "{}" })) as? JsonObject
+        val shortCode = node?.let { JsonPick.text(it, "publicShortCode") }?.trim()
+        if (shortCode.isNullOrBlank()) {
+            throw ApiException(200, "پاسخ سرور شامل لینک عمومی فاکتور نبود")
         }
+        return InvoicePublicLink(
+            invoiceId = invoiceId,
+            url = ApiConfig.publicInvoiceUrl(shortCode),
+            expiresAt = node.let { JsonPick.text(it, "linkExpiresAt") }
+        )
+    }
 
     /**
      * گزینه‌های فرم فاکتور: data آرایهٔ اقلام قابل فروش است و مشخصات فروشگاه
      * در سطح اصلی response قرار دارد.
      */
-    suspend fun invoiceOptions(): InvoiceOptions =
-        call(ApiConfig.url(ApiConfig.INVOICES_OPTIONS), "GET", null).use { response ->
-            val raw = responseBodyOrThrow(response)
-            val root = if (raw.isBlank()) JsonObject(emptyMap())
-            else json.parseToJsonElement(raw) as? JsonObject ?: JsonObject(emptyMap())
-            val items = JsonPick.rows(dataNode(root)).mapNotNull { it as? JsonObject }
-            fun top(key: String): String = (root[key] as? JsonPrimitive)?.content.orEmpty()
-            InvoiceOptions(
-                items = items,
-                storeAddress = top("storeAddress"),
-                storePhone = top("storePhone"),
-                storeLogoUrl = top("storeLogoUrl")
-            )
-        }
+    suspend fun invoiceOptions(): InvoiceOptions {
+        val raw = responseBodyOrThrow(
+            call(ApiConfig.url(ApiConfig.INVOICES_OPTIONS), "GET", null)
+        )
+        val root = if (raw.isBlank()) JsonObject(emptyMap())
+        else json.parseToJsonElement(raw) as? JsonObject ?: JsonObject(emptyMap())
+        val items = JsonPick.rows(dataNode(root)).mapNotNull { it as? JsonObject }
+        fun top(key: String): String = (root[key] as? JsonPrimitive)?.content.orEmpty()
+        return InvoiceOptions(
+            items = items,
+            storeAddress = top("storeAddress"),
+            storePhone = top("storePhone"),
+            storeLogoUrl = top("storeLogoUrl")
+        )
+    }
 
     /** جست‌وجوی سروری مشتری: GET /invoices/customers?search={text} */
     suspend fun invoiceCustomers(search: String): List<JsonElement> =
@@ -370,11 +390,22 @@ class ApiService(private val store: SecureStore) {
                 alt?.trim()?.takeIf { it.isNotBlank() }?.let { addFormDataPart("alt", it) }
             }
             .build()
-        val raw = executeAuthenticated { token ->
-            requestBuilder(ApiConfig.url(ApiConfig.productImageUpload(productId)), token)
-                .post(body)
-                .build()
-        }.use { responseBodyOrThrow(it) }
+        val raw = withContext(Dispatchers.IO) {
+            val resp = executeAuthenticated { token ->
+                requestBuilder(ApiConfig.url(ApiConfig.productImageUpload(productId)), token)
+                    .post(body)
+                    .build()
+            }
+            resp.use { r ->
+                val code = r.code
+                val bodyStr = r.body?.string().orEmpty()
+                if (code !in 200..299) {
+                    Log.w(TAG, "HTTP $code ${r.request.method} ${r.request.url}: ${bodyStr.take(400)}")
+                    throw ApiException(code, bodyStr)
+                }
+                bodyStr
+            }
+        }
         val node = dataNode(json.parseToJsonElement(raw.ifBlank { "{}" }))
         // پاسخ فعلی ProductImage است و path نسبی می‌دهد؛ حالت‌های قدیمی‌تر هم پوشش داده می‌شوند.
         return (node as? JsonPrimitive)?.content?.takeIf { it.isNotBlank() }
@@ -396,11 +427,13 @@ class ApiService(private val store: SecureStore) {
     suspend fun sendOperation(request: OperationRequest): OperationAck = post(ApiConfig.SYNC_OPERATIONS, request)
 
     suspend fun operationStatuses(operationIds: List<String>): List<OperationStatusDto> {
-        val raw = call(
-            ApiConfig.url(ApiConfig.SYNC_OPERATIONS_STATUS),
-            "POST",
-            json.encodeToString(StatusRequest(operationIds))
-        ).use { responseBodyOrThrow(it) }
+        val raw = responseBodyOrThrow(
+            call(
+                ApiConfig.url(ApiConfig.SYNC_OPERATIONS_STATUS),
+                "POST",
+                json.encodeToString(StatusRequest(operationIds))
+            )
+        )
         val node = dataNode(json.parseToJsonElement(raw))
         val list = if (node is JsonObject && node["operations"] != null) node["operations"]!! else node
         return json.decodeFromJsonElement(
@@ -410,8 +443,9 @@ class ApiService(private val store: SecureStore) {
     }
 
     suspend fun conflicts(status: String = "open"): List<ConflictDto> {
-        val raw = call(buildUrl(ApiConfig.SYNC_CONFLICTS, mapOf("status" to status)), "GET", null)
-            .use { responseBodyOrThrow(it) }
+        val raw = responseBodyOrThrow(
+            call(buildUrl(ApiConfig.SYNC_CONFLICTS, mapOf("status" to status)), "GET", null)
+        )
         val node = dataNode(json.parseToJsonElement(raw))
         val list = if (node is JsonObject && node["conflicts"] != null) node["conflicts"]!! else node
         return json.decodeFromJsonElement(
