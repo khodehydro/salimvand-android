@@ -10,6 +10,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -47,8 +48,11 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.hydro.salimvand.R
 import com.hydro.salimvand.ui.theme.Brand
 import com.hydro.salimvand.ui.theme.Dimens
 import com.hydro.salimvand.ui.theme.LocalAppColors
@@ -115,34 +119,24 @@ fun AppHeader(
     }
 }
 
-/** لوگو — معادل .logo در پنل وب */
+/** نشان رسمی سلیم‌وند، استخراج‌شده از لوگوی ارسالی برند و مشترک با icon/Splash. */
 @Composable
 fun AppLogo(modifier: Modifier = Modifier, size: androidx.compose.ui.unit.Dp = 39.dp) {
-    val colors = LocalAppColors.current
     Box(
         modifier = modifier
             .size(size)
             .clip(RoundedCornerShape(13.dp))
-            .background(
-                Brush.linearGradient(
-                    listOf(colors.brand900, colors.brand800)
-                )
-            ),
-        contentAlignment = Alignment.CenterStart
+            .background(Color(0xFF071C30)),
+        contentAlignment = Alignment.Center
     ) {
-        Box(
+        Image(
+            painter = painterResource(R.drawable.salimvand_logo_mark),
+            contentDescription = "نشان سلیم‌وند",
+            contentScale = ContentScale.Fit,
             modifier = Modifier
-                .fillMaxHeight()
-                .fillMaxWidth(0.36f)
-                .background(colors.brand500.copy(alpha = 0.72f))
+                .fillMaxSize()
+                .padding(horizontal = 4.dp, vertical = 8.dp)
         )
-        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text(
-                text = "س",
-                style = MaterialTheme.typography.titleLarge,
-                color = Color.White
-            )
-        }
     }
 }
 

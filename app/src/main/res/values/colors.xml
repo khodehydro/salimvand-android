@@ -3,7 +3,7 @@
     <color name="black">#FF000000</color>
     <color name="white">#FFFFFFFF</color>
 
-    <!-- زمینه و رنگِ نشانِ Splash Screen: هم‌خانواده با رنگ‌های اصلی رابط. -->
-    <color name="splash_background">#071C2B</color>
-    <color name="splash_icon_background">#0D3855</color>
+    <!-- سرمه‌ای دقیقِ فایل لوگوی برند؛ میان app icon، header و Splash مشترک است. -->
+    <color name="brand_logo_background">#071C30</color>
+    <color name="splash_background">#071C30</color>
 </resources>
