@@ -339,7 +339,19 @@ object EntityMapper {
             .ifBlank { JsonPick.text(raw, "customerName", "customer_name").orEmpty() }
         val itemsNode = obj?.let { JsonPick.child(it, "items", "lines", "invoiceItems", "rows") } as? JsonArray
         val items = itemsNode?.toList().orEmpty()
-        val normalized = JsonArray(items.map { normalizeInvoiceItem(it) })
+        val returnsNode = obj?.let { JsonPick.child(it, "returns", "returnRecords") } as? JsonArray
+        val returns = returnsNode?.toList().orEmpty()
+        // Detail responses carry raw return records, while list responses also
+        // carry returnedQuantity per line. Normalize both forms into one cache.
+        val returnedPerLine = returns.groupBy { JsonPick.text(it, "invoiceItemId", "invoice_item_id").orEmpty() }
+            .mapValues { (_, records) -> records.sumOf { JsonPick.count(it, "quantity", "qty") ?: 0 } }
+        val normalized = JsonArray(items.map { line ->
+            val lineId = JsonPick.text(line, "id", "invoiceItemId", "invoice_item_id").orEmpty()
+            normalizeInvoiceItem(line, returnedPerLine[lineId])
+        })
+        val returnedTotal = JsonPick.number(raw, "returnedTotal", "refundTotal")
+            ?: returns.sumOf { JsonPick.number(it, "refundAmount", "amount") ?: 0L }
+        val normalizedReturns = JsonArray(returns.map { normalizeInvoiceReturn(it) })
         return ServerInvoiceEntity(
             id = id,
             number = number,
@@ -350,6 +362,8 @@ object EntityMapper {
                 if (it != null && it > 0) it else items.size
             },
             total = JsonPick.number(raw, "total", "totalAmount", "grandTotal", "amount", "finalAmount", "sum") ?: 0L,
+            returnedTotal = returnedTotal,
+            returnsJson = normalizedReturns.toString(),
             paidAmount = JsonPick.number(raw, "paidAmount", "paid", "totalPaid", "payedAmount") ?: 0L,
             status = JsonPick.text(raw, "status", "state", "paymentStatus").orEmpty(),
             createdAt = parseTime(JsonPick.text(raw, "createdAt", "created_at", "date", "issuedAt")) ?: now,
@@ -357,18 +371,37 @@ object EntityMapper {
         )
     }
 
-    private fun normalizeInvoiceItem(raw: JsonElement): JsonObject {
+    private fun normalizeInvoiceItem(raw: JsonElement, returnedFromRecords: Int? = null): JsonObject {
         val nested = (raw as? JsonObject)?.let { JsonPick.child(it, "product", "item") }
         val name = JsonPick.text(raw, "productName", "name", "title", "label")
             ?: JsonPick.text(nested, "name", "title").orEmpty().ifBlank { "کالا" }
         return buildJsonObject {
+            JsonPick.text(raw, "id", "invoiceItemId", "invoice_item_id")?.let { put("id", it) }
             put("productName", name)
             put("quantity", JsonPick.count(raw, "quantity", "qty", "count") ?: 0)
             put("unitPrice", JsonPick.number(raw, "unitPrice", "price", "sellPrice", "salePrice") ?: 0L)
-            JsonPick.text(raw, "productId", "product_id", "inventoryItemId", "itemId")?.let {
-                put("productId", it)
+            put(
+                "returnedQuantity",
+                returnedFromRecords ?: JsonPick.count(raw, "returnedQuantity", "returnedQty") ?: 0
+            )
+            JsonPick.text(raw, "productId", "product_id")
+                ?.ifBlank { JsonPick.text(nested, "id", "_id").orEmpty() }
+                ?.let { put("productId", it) }
+            JsonPick.text(raw, "inventoryItemId", "inventory_item_id")?.let {
+                put("inventoryItemId", it)
             }
         }
+    }
+
+    private fun normalizeInvoiceReturn(raw: JsonElement): JsonObject = buildJsonObject {
+        JsonPick.text(raw, "id", "_id")?.let { put("id", it) }
+        JsonPick.text(raw, "invoiceItemId", "invoice_item_id")?.let { put("invoiceItemId", it) }
+        put("quantity", JsonPick.count(raw, "quantity", "qty") ?: 0)
+        put("refundAmount", JsonPick.number(raw, "refundAmount", "amount") ?: 0L)
+        JsonPick.text(raw, "reason", "note")?.let { put("reason", it) }
+        val restock = JsonPick.text(raw, "restock")?.toBooleanStrictOrNull() ?: true
+        put("restock", restock)
+        JsonPick.text(raw, "createdAt", "created_at", "date")?.let { put("createdAt", it) }
     }
 
     /** یک رکورد تاریخچهٔ تغییرات موجودی */

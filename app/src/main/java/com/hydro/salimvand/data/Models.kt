@@ -116,10 +116,28 @@ data class PriceHistoryEntry(
 
 /** یک قلم از فاکتور صادرشده (قیمت واحد به ریال؛ نمایش در UI به تومان) */
 data class InvoiceItemView(
+    /** شناسهٔ ردیف فاکتور؛ قرارداد مرجوعی با همین شناسه کار می‌کند. */
+    val id: String = "",
     val productName: String,
     val quantity: Int,
     val unitPrice: Long,
-    val productId: String = ""
+    val productId: String = "",
+    val inventoryItemId: String = "",
+    /** جمع مرجوعی‌های قبلی این ردیف از سرور */
+    val returnedQuantity: Int = 0
+) {
+    val returnableQuantity: Int get() = (quantity - returnedQuantity).coerceAtLeast(0)
+}
+
+/** یک سطر از سوابق مرجوعی فاکتور؛ مبلغ‌ها ریالی‌اند. */
+data class InvoiceReturnRecord(
+    val id: String = "",
+    val invoiceItemId: String = "",
+    val quantity: Int = 0,
+    val refundAmount: Long = 0L,
+    val reason: String = "",
+    val restock: Boolean = true,
+    val createdAt: Long = 0L
 )
 
 /**
@@ -133,14 +151,20 @@ data class ServerInvoice(
     val customerName: String = "",
     val items: List<InvoiceItemView> = emptyList(),
     val itemCount: Int = 0,
+    /** جمع قیمت اقلام پیش از کسر مرجوعی‌ها */
     val total: Long = 0L,
+    /** مبلغی که با مرجوعی‌های ثبت‌شده از فاکتور کسر شده است */
+    val returnedTotal: Long = 0L,
     val paidAmount: Long = 0L,
     val status: String = "",
-    val createdAt: Long = 0L
+    val createdAt: Long = 0L,
+    val returns: List<InvoiceReturnRecord> = emptyList()
 ) {
-    val remaining: Long get() = (total - paidAmount).coerceAtLeast(0L)
-    val isPaid: Boolean get() = total > 0L && remaining <= 0L
+    val netTotal: Long get() = (total - returnedTotal).coerceAtLeast(0L)
+    val remaining: Long get() = (netTotal - paidAmount).coerceAtLeast(0L)
+    val isPaid: Boolean get() = netTotal <= paidAmount
     val displayCount: Int get() = if (itemCount > 0) itemCount else items.size
+    val hasReturns: Boolean get() = returnedTotal > 0L || returns.isNotEmpty()
 }
 
 /**

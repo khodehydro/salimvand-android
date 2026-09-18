@@ -82,6 +82,8 @@ sealed class AppSheetState {
     object Barcode : AppSheetState()
     /** جزئیات فاکتور صادرشده + پرداخت مانده */
     data class InvoiceDetail(val invoiceId: String) : AppSheetState()
+    /** انتخاب قلم و ثبت مرجوعی برای یک فاکتور صادرشده */
+    data class InvoiceReturn(val invoiceId: String) : AppSheetState()
 }
 
 /**
@@ -149,6 +151,13 @@ class AppState(private val scope: CoroutineScope) {
         private set
     var invoiceDetailLoading by mutableStateOf(false)
         private set
+    /** مرجوعی endpoint مستقیم و مالی است؛ برای جلوگیری از ثبت دوبل قفل می‌شود. */
+    var invoiceReturnSubmitting by mutableStateOf(false)
+        private set
+
+    /** برای نمایش action مرجوعی فقط به نقش‌های مجاز؛ نقش ناشناخته تا GET /me قفل نمی‌شود. */
+    val canReturnInvoices: Boolean
+        get() = ApiConfig.isInvoiceReturnRoleAllowed(storeOrNull?.userRole)
 
     /**
      * لینک‌های عمومی فقط در RAM نگه داشته می‌شوند. endpoint سرور هر بار لینک قبلی
@@ -1082,6 +1091,120 @@ class AppState(private val scope: CoroutineScope) {
         }
     }
 
+    /**
+     * شروع سناریوی مرجوعی از فاکتور انتخاب‌شده. ابتدا نسخهٔ کامل فاکتور (شناسهٔ
+     * هر ردیف و مرجوعی‌های قبلی) خوانده می‌شود تا سقف مجاز همیشه از سرور باشد.
+     */
+    fun openInvoiceReturn(id: String) {
+        if (invoiceReturnSubmitting) {
+            showToast("مرجوعی قبلی هنوز در حال ثبت است؛ چند لحظه صبر کنید.")
+            return
+        }
+        invoiceReturnRoleError(storeOrNull?.userRole)?.let {
+            showToast(it)
+            return
+        }
+        selectedInvoice = serverInvoices.firstOrNull { it.id == id }
+        openSheet(AppSheetState.InvoiceReturn(id))
+        scope.launch {
+            invoiceDetailLoading = true
+            try {
+                repositoryOrNull?.serverInvoice(id)?.toServerInvoice()?.let { selectedInvoice = it }
+            } finally {
+                invoiceDetailLoading = false
+            }
+        }
+    }
+
+    /**
+     * ثبت آنلاین مرجوعی. Backend فعلاً برای return Sync command منتشر نکرده است؛
+     * پس برای جلوگیری از duplicate، عملیات در صف آفلاین قرار نمی‌گیرد و در صورت
+     * خطا کاربر باید پیش از تلاش دوباره وضعیت فاکتور را تازه کند.
+     */
+    fun submitInvoiceReturn(
+        invoiceId: String,
+        invoiceItemId: String,
+        quantity: Int,
+        reason: String,
+        restock: Boolean
+    ): Boolean {
+        val invoice = selectedInvoice?.takeIf { it.id == invoiceId }
+            ?: serverInvoices.firstOrNull { it.id == invoiceId }
+        if (invoice == null) {
+            showToast("فاکتور انتخاب‌شده پیدا نشد؛ فهرست را به‌روزرسانی کنید.")
+            return false
+        }
+        if (invoice.status.equals("voided", ignoreCase = true)) {
+            showToast("فاکتور باطل‌شده قابل مرجوعی نیست.")
+            return false
+        }
+        val line = invoice.items.firstOrNull { it.id == invoiceItemId }
+        if (line == null || line.returnableQuantity <= 0) {
+            showToast("این قلم دیگر تعداد قابل مرجوعی ندارد؛ فاکتور را به‌روزرسانی کنید.")
+            return false
+        }
+        if (quantity !in 1..line.returnableQuantity) {
+            showToast("تعداد مرجوعی باید بین ۱ تا ${line.returnableQuantity.farsi()} باشد.")
+            return false
+        }
+        if (reason.trim().isBlank()) {
+            showToast("دلیل مرجوعی را انتخاب یا وارد کنید.")
+            return false
+        }
+        invoiceReturnRoleError(storeOrNull?.userRole)?.let {
+            showToast(it)
+            return false
+        }
+        val repository = repositoryOrNull
+        if (repository == null) {
+            showToast("ثبت مرجوعی فقط با اتصال به سرور انجام می‌شود.")
+            return false
+        }
+        if (invoiceReturnSubmitting) return false
+
+        invoiceReturnSubmitting = true
+        scope.launch {
+            try {
+                val refreshed = repository.returnInvoiceItem(
+                    invoiceId = invoiceId,
+                    invoiceItemId = invoiceItemId,
+                    quantity = quantity,
+                    reason = reason.trim(),
+                    restock = restock
+                )
+                refreshed?.toServerInvoice()?.let { selectedInvoice = it }
+                // POST موفق، ثبت مالی قطعی است؛ failure در دریافت کارت خلاصه نباید
+                // پیام موفقیت را به خطای گمراه‌کننده و retry خطرناک تبدیل کند.
+                runCatching { repository.fetchInventorySummary() }
+                    .getOrNull()
+                    ?.let { inventorySummary = it }
+                showToast(
+                    "${quantity.farsi()} عدد «${line.productName}» مرجوع شد" +
+                        if (restock) " و به موجودی انبار برگشت." else "؛ قطعه به انبار برنگشت."
+                )
+                // پس از پاسخ قطعی سرور، کاربر به جزئیات فاکتور تازه‌شده برمی‌گردد.
+                if (activeSheet is AppSheetState.InvoiceReturn) {
+                    activeSheet = AppSheetState.InvoiceDetail(invoiceId)
+                }
+            } catch (e: Exception) {
+                // timeout/network error می‌تواند بعد از رسیدن درخواست رخ دهد. هیچ POST
+                // دیگری نمی‌زنیم؛ فقط وضعیت سرور را می‌خوانیم تا اپراتور پیش از تصمیم
+                // برای تلاش دستی دوباره، سقف و تاریخچهٔ واقعی مرجوعی را ببیند.
+                runCatching { repository.serverInvoice(invoiceId) }
+                    .getOrNull()
+                    ?.toServerInvoice()
+                    ?.let { selectedInvoice = it }
+                showToast(
+                    "ثبت مرجوعی ناموفق یا نامطمئن بود؛ وضعیت فاکتور را بررسی کنید و " +
+                        "بدون مشاهدهٔ نتیجه، ثبت را تکرار نکنید: ${errorMessage(e)}"
+                )
+            } finally {
+                invoiceReturnSubmitting = false
+            }
+        }
+        return true
+    }
+
     /** لینک ساخته‌شده برای این نشست؛ برای جلوگیری از invalidate شدن لینک قبلی دوباره POST نمی‌شود. */
     fun publicInvoiceLink(invoiceId: String): InvoicePublicLink? = invoicePublicLinks[invoiceId]
 
@@ -1432,6 +1555,7 @@ class AppState(private val scope: CoroutineScope) {
             invoicePublicLinkLoadingIds.clear()
             inventorySummary = null
             selectedInvoice = null
+            invoiceReturnSubmitting = false
             categoriesFromServer = false
             shelvesFromServer = false
             customersFromServer = false
@@ -1756,6 +1880,11 @@ class AppState(private val scope: CoroutineScope) {
         return "نقش کاربری شما اجازهٔ تغییر قیمت و مشخصات موجودی را ندارد (نقش: $role)."
     }
 
+    private fun invoiceReturnRoleError(role: String?): String? {
+        if (ApiConfig.isInvoiceReturnRoleAllowed(role)) return null
+        return "نقش کاربری شما اجازهٔ ثبت مرجوعی کالا را ندارد (نقش: $role)."
+    }
+
     private fun loginErrorMessage(e: Exception): String = when (e) {
         is ApiException -> when (e.statusCode) {
             401, 403 -> "نام کاربری یا رمز عبور اشتباه است."
@@ -1920,10 +2049,28 @@ private fun ServerInvoiceEntity.toServerInvoice(): ServerInvoice {
         (element as? JsonArray)?.mapNotNull { item ->
             val obj = item as? JsonObject ?: return@mapNotNull null
             com.hydro.salimvand.data.InvoiceItemView(
+                id = (obj["id"] as? JsonPrimitive)?.content.orEmpty(),
                 productName = (obj["productName"] as? JsonPrimitive)?.content ?: "کالا",
                 quantity = (obj["quantity"] as? JsonPrimitive)?.content?.toIntOrNull() ?: 0,
                 unitPrice = (obj["unitPrice"] as? JsonPrimitive)?.content?.toLongOrNull() ?: 0L,
-                productId = (obj["productId"] as? JsonPrimitive)?.content.orEmpty()
+                productId = (obj["productId"] as? JsonPrimitive)?.content.orEmpty(),
+                inventoryItemId = (obj["inventoryItemId"] as? JsonPrimitive)?.content.orEmpty(),
+                returnedQuantity = (obj["returnedQuantity"] as? JsonPrimitive)?.content?.toIntOrNull() ?: 0
+            )
+        }.orEmpty()
+    }.getOrDefault(emptyList())
+    val returns = runCatching {
+        val element = Json.parseToJsonElement(returnsJson)
+        (element as? JsonArray)?.mapNotNull { item ->
+            val obj = item as? JsonObject ?: return@mapNotNull null
+            com.hydro.salimvand.data.InvoiceReturnRecord(
+                id = (obj["id"] as? JsonPrimitive)?.content.orEmpty(),
+                invoiceItemId = (obj["invoiceItemId"] as? JsonPrimitive)?.content.orEmpty(),
+                quantity = (obj["quantity"] as? JsonPrimitive)?.content?.toIntOrNull() ?: 0,
+                refundAmount = (obj["refundAmount"] as? JsonPrimitive)?.content?.toLongOrNull() ?: 0L,
+                reason = (obj["reason"] as? JsonPrimitive)?.content.orEmpty(),
+                restock = (obj["restock"] as? JsonPrimitive)?.content?.toBooleanStrictOrNull() ?: true,
+                createdAt = EntityMapper.parseTime((obj["createdAt"] as? JsonPrimitive)?.content) ?: 0L
             )
         }.orEmpty()
     }.getOrDefault(emptyList())
@@ -1935,8 +2082,10 @@ private fun ServerInvoiceEntity.toServerInvoice(): ServerInvoice {
         items = items,
         itemCount = itemCount,
         total = total,
+        returnedTotal = returnedTotal,
         paidAmount = paidAmount,
         status = status,
-        createdAt = createdAt
+        createdAt = createdAt,
+        returns = returns
     )
 }

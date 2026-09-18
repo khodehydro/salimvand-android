@@ -281,6 +281,23 @@ class ApiService(private val store: SecureStore) {
     suspend fun invoiceDetail(invoiceId: String): JsonObject = get(ApiConfig.invoiceDetail(invoiceId))
 
     /**
+     * ثبت مستقیم و آنلاین مرجوعی. Backend برای invoice.return Sync command ندارد؛
+     * این دقیقاً همان endpoint اتمی پنل مدیریت است و کاربر نباید آن را آفلاین retry کند.
+     */
+    suspend fun returnInvoiceItem(
+        invoiceId: String,
+        invoiceItemId: String,
+        quantity: Int,
+        reason: String,
+        restock: Boolean
+    ) {
+        post<Unit, ReturnInvoiceItemRequest>(
+            ApiConfig.invoiceReturns(invoiceId),
+            ReturnInvoiceItemRequest(invoiceItemId, quantity, reason.trim(), restock)
+        )
+    }
+
+    /**
      * لینک کوتاهِ قابل ارسال به مشتری را از سرور می‌گیرد.
      * پاسخ‌های فاکتور عمداً token/link را برنمی‌گردانند؛ این endpoint تنها راه
      * رسمی گرفتن short code است و فراخوانی مجددش لینک قبلی را باطل می‌کند.

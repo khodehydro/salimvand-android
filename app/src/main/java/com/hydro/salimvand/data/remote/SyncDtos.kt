@@ -191,6 +191,15 @@ data class InvoiceOptions(
     val storeLogoUrl: String = ""
 )
 
+/** درخواست آنلاین مرجوعی یک ردیف فاکتور (قرارداد POST /invoices/:id/returns). */
+@Serializable
+data class ReturnInvoiceItemRequest(
+    val invoiceItemId: String,
+    val quantity: Int,
+    val reason: String,
+    val restock: Boolean
+)
+
 // ---------- عملیات ----------
 
 @Serializable

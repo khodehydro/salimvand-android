@@ -805,7 +805,7 @@ private fun IssuedInvoiceRow(state: AppState, invoice: ServerInvoice, onClick: (
             }
             Column(horizontalAlignment = Alignment.End) {
                 Text(
-                    text = invoice.total.moneyRial(),
+                    text = invoice.netTotal.moneyRial(),
                     style = MaterialTheme.typography.titleSmall,
                     color = colors.text
                 )
@@ -826,6 +826,14 @@ private fun IssuedInvoiceRow(state: AppState, invoice: ServerInvoice, onClick: (
                         else -> colors.dangerSoft
                     }
                 )
+                if (invoice.hasReturns) {
+                    Spacer(modifier = Modifier.height(3.dp))
+                    InfoPill(
+                        text = "مرجوعی ${invoice.returnedTotal.moneyRial()}",
+                        tint = colors.warn,
+                        background = colors.warnSoft
+                    )
+                }
             }
         }
 
@@ -878,6 +886,18 @@ private fun IssuedInvoiceRow(state: AppState, invoice: ServerInvoice, onClick: (
                     background = colors.softBg
                 )
             }
+        }
+        if (state.canReturnInvoices) {
+            Spacer(modifier = Modifier.height(5.dp))
+            AppButton(
+                text = "ثبت مرجوعی کالا",
+                onClick = { state.openInvoiceReturn(invoice.id) },
+                icon = Icons.Outlined.Receipt,
+                variant = com.hydro.salimvand.ui.components.AppButtonVariant.Soft,
+                enabled = !invoice.status.equals("voided", ignoreCase = true) &&
+                    invoice.items.any { it.returnableQuantity > 0 },
+                modifier = Modifier.fillMaxWidth()
+            )
         }
     }
 }

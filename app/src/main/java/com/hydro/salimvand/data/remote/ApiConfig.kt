@@ -62,6 +62,9 @@ object ApiConfig {
     /** جزئیات یک فاکتور صادرشده: GET /invoices/{id} */
     fun invoiceDetail(invoiceId: String): String = "/invoices/$invoiceId"
 
+    /** ثبت مرجوعی یک ردیف فاکتور: POST /invoices/{id}/returns */
+    fun invoiceReturns(invoiceId: String): String = "/invoices/$invoiceId/returns"
+
     /**
      * صدور لینک عمومی کوتاه برای مشتری: POST /invoices/{id}/link.
      * این فراخوانی لینک قبلی را باطل می‌کند، پس فقط هنگام نیاز کاربر صدا زده می‌شود.
@@ -96,6 +99,12 @@ object ApiConfig {
     /** نقش‌های مجاز صدور/پرداخت فاکتور طبق اعلام ایجنت سرور */
     val INVOICE_ALLOWED_ROLES = setOf("seller", "manager", "super_admin")
 
+    /**
+     * نقش‌های مجاز ثبت مرجوعی طبق InvoiceController بک‌اند. فروشنده اجازه ندارد؛
+     * super_admin نیز طبق policy نقش‌ها به این عملیات دسترسی دارد.
+     */
+    val INVOICE_RETURN_ALLOWED_ROLES = setOf("warehouse", "accountant", "manager", "super_admin")
+
     /** نقش‌های مجاز برای تغییر قیمت و سایر metadata قلم موجودی. */
     val INVENTORY_ALLOWED_ROLES = setOf("warehouse", "manager", "super_admin")
 
@@ -106,6 +115,10 @@ object ApiConfig {
      */
     fun isInvoiceRoleAllowed(role: String?): Boolean =
         role.isNullOrBlank() || role.trim().lowercase() in INVOICE_ALLOWED_ROLES
+
+    /** نقش خالی فقط قبل از بارگیری پروفایل است؛ تصمیم نهایی همچنان با سرور می‌ماند. */
+    fun isInvoiceReturnRoleAllowed(role: String?): Boolean =
+        role.isNullOrBlank() || role.trim().lowercase() in INVOICE_RETURN_ALLOWED_ROLES
 
     /** نقش خالی فقط قبل از بارگیری پروفایل است؛ تصمیم نهایی همچنان با سرور می‌ماند. */
     fun isInventoryRoleAllowed(role: String?): Boolean =

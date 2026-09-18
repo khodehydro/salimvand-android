@@ -148,6 +148,13 @@ fun InvoiceDetailContent(state: AppState, invoiceId: String) {
                                 style = MaterialTheme.typography.labelSmall,
                                 color = colors.text3
                             )
+                            if (item.returnedQuantity > 0) {
+                                Text(
+                                    text = "مرجوع‌شده ${item.returnedQuantity.num()} • قابل مرجوعی ${item.returnableQuantity.num()}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = colors.warn
+                                )
+                            }
                         }
                         Text(
                             text = (item.unitPrice * item.quantity).moneyRial(),
@@ -165,7 +172,23 @@ fun InvoiceDetailContent(state: AppState, invoiceId: String) {
         Spacer(modifier = Modifier.height(8.dp))
 
         AppCard(modifier = Modifier.fillMaxWidth()) {
-            InvoiceTotalRow(label = "جمع فاکتور", value = "${invoice.total.moneyRial()} تومان")
+            InvoiceTotalRow(
+                label = if (invoice.hasReturns) "جمع اولیهٔ فاکتور" else "جمع فاکتور",
+                value = "${invoice.total.moneyRial()} تومان"
+            )
+            if (invoice.hasReturns) {
+                Spacer(modifier = Modifier.height(6.dp))
+                InvoiceTotalRow(
+                    label = "کسر مرجوعی‌ها",
+                    value = "− ${invoice.returnedTotal.moneyRial()} تومان",
+                    valueColor = colors.warn
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                InvoiceTotalRow(
+                    label = "جمع پس از مرجوعی",
+                    value = "${invoice.netTotal.moneyRial()} تومان"
+                )
+            }
             Spacer(modifier = Modifier.height(6.dp))
             InvoiceTotalRow(label = "پرداخت‌شده", value = "${invoice.paidAmount.moneyRial()} تومان")
             Spacer(modifier = Modifier.height(6.dp))
@@ -182,6 +205,68 @@ fun InvoiceDetailContent(state: AppState, invoiceId: String) {
                     color = if (invoice.remaining > 0L) colors.danger else colors.ok
                 )
             }
+        }
+
+        if (invoice.returns.isNotEmpty()) {
+            Spacer(modifier = Modifier.height(8.dp))
+            AppCard(modifier = Modifier.fillMaxWidth(), containerColor = colors.surface2) {
+                Text(
+                    text = "سوابق مرجوعی",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = colors.text
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                invoice.returns.forEachIndexed { index, record ->
+                    val returnedItem = invoice.items.firstOrNull { it.id == record.invoiceItemId }
+                    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = returnedItem?.productName ?: "کالای فاکتور",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = colors.text,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = buildString {
+                                    append("${record.quantity.num()} عدد • ${record.reason.ifBlank { "بدون توضیح" }}")
+                                    if (record.createdAt > 0L) append(" • ${record.createdAt.dateTimeFa()}")
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colors.text3,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text(
+                                text = record.refundAmount.moneyRial(),
+                                style = MaterialTheme.typography.titleSmall,
+                                color = colors.warn
+                            )
+                            Text(
+                                text = if (record.restock) "برگشت به انبار" else "ضایعات",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colors.text3
+                            )
+                        }
+                    }
+                    if (index < invoice.returns.lastIndex) Spacer(modifier = Modifier.height(8.dp))
+                }
+            }
+        }
+
+        if (state.canReturnInvoices && !invoice.status.equals("voided", ignoreCase = true) &&
+            invoice.items.any { it.returnableQuantity > 0 }
+        ) {
+            Spacer(modifier = Modifier.height(10.dp))
+            AppButton(
+                text = "ثبت مرجوعی کالا",
+                onClick = { state.openInvoiceReturn(invoice.id) },
+                icon = Icons.Outlined.Receipt,
+                variant = com.hydro.salimvand.ui.components.AppButtonVariant.Soft,
+                modifier = Modifier.fillMaxWidth()
+            )
         }
 
         Spacer(modifier = Modifier.height(10.dp))
@@ -366,7 +451,11 @@ private fun InvoicePublicLinkCard(
 }
 
 @Composable
-private fun InvoiceTotalRow(label: String, value: String) {
+private fun InvoiceTotalRow(
+    label: String,
+    value: String,
+    valueColor: androidx.compose.ui.graphics.Color = LocalAppColors.current.text
+) {
     val colors = LocalAppColors.current
     Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(
@@ -375,6 +464,6 @@ private fun InvoiceTotalRow(label: String, value: String) {
             color = colors.text2,
             modifier = Modifier.weight(1f)
         )
-        Text(text = value, style = MaterialTheme.typography.titleSmall, color = colors.text)
+        Text(text = value, style = MaterialTheme.typography.titleSmall, color = valueColor)
     }
 }

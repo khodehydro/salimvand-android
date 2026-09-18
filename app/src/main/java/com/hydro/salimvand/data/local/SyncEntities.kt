@@ -125,7 +125,11 @@ data class ServerInvoiceEntity(
     val customerName: String = "",
     val itemsJson: String = "[]",
     val itemCount: Int = 0,
+    /** جمع اولیهٔ فاکتور (پیش از مرجوعی‌ها) */
     val total: Long = 0L,
+    val returnedTotal: Long = 0L,
+    /** سوابق مرجوعی به‌شکل JSON کوچک برای نمایش آفلاین */
+    val returnsJson: String = "[]",
     val paidAmount: Long = 0L,
     val status: String = "",
     val createdAt: Long = 0L,

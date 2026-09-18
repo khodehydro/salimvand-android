@@ -35,6 +35,7 @@ import com.hydro.salimvand.ui.sheets.BarcodeContent
 import com.hydro.salimvand.ui.sheets.CustomerPickerContent
 import com.hydro.salimvand.ui.sheets.EditProductContent
 import com.hydro.salimvand.ui.sheets.InvoiceDetailContent
+import com.hydro.salimvand.ui.sheets.InvoiceReturnContent
 import com.hydro.salimvand.ui.sheets.ProductDetailContent
 import com.hydro.salimvand.ui.sheets.PriceHistoryContent
 import com.hydro.salimvand.ui.sheets.ProductPickerContent
@@ -139,7 +140,15 @@ private fun MainShell(state: AppState) {
         val sheet: AppSheetState? = lastSheet
         AppSheet(
             visible = currentSheet != null,
-            onDismissRequest = { state.closeSheet() }
+            // مرجوعی endpoint مالی و غیر-idempotent دارد؛ هنگام ثبت نه با لمس بیرون
+            // و نه با back شیت را نبند تا کاربر تصور نکند عملیات لغو شده است.
+            onDismissRequest = {
+                if (sheet is AppSheetState.InvoiceReturn && state.invoiceReturnSubmitting) {
+                    state.showToast("مرجوعی در حال ثبت است؛ چند لحظه صبر کنید.")
+                } else {
+                    state.closeSheet()
+                }
+            }
         ) {
             when (sheet) {
                 is AppSheetState.Stock -> StockSheetContent(
@@ -156,6 +165,7 @@ private fun MainShell(state: AppState) {
                 is AppSheetState.Transactions -> TransactionsContent(state, sheet.productId)
                 is AppSheetState.PriceHistory -> PriceHistoryContent(state, sheet.productId)
                 is AppSheetState.InvoiceDetail -> InvoiceDetailContent(state, sheet.invoiceId)
+                is AppSheetState.InvoiceReturn -> InvoiceReturnContent(state, sheet.invoiceId)
                 null -> Unit
             }
         }

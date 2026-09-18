@@ -326,8 +326,13 @@ class SyncRepository(
                     catalogDao.upsertBrands(listOf(EntityMapper.brand(payload, now)))
                 }
                 "invoice" -> if (payload != null) {
-                    val entity = EntityMapper.serverInvoice(payload, now)
-                    if (entity.id.isNotBlank()) catalogDao.upsertServerInvoices(listOf(entity))
+                    val remote = EntityMapper.serverInvoice(payload, now)
+                    if (remote.id.isNotBlank()) {
+                        // invoice sync payloadهای فعلی totals اولیه را دارند اما جزئیات
+                        // مرجوعی را ندارند؛ cache مرجوعیِ کاملِ GET /invoices نباید پاک شود.
+                        val entity = preserveInvoiceReturns(remote, payload)
+                        catalogDao.upsertServerInvoices(listOf(entity))
+                    }
                 }
                 // Backend قلم‌های موجودی را با نام رسمی inventory_item منتشر می‌کند.
                 // نسخه‌های قدیمی‌ترِ قرارداد نام inventory را داشتند، بنابراین هر دو
@@ -341,6 +346,28 @@ class SyncRepository(
                 }
             }
         }
+    }
+
+    /**
+     * فقط پاسخ list/detail، returnedTotal یا آرایهٔ returns را برمی‌گرداند. هنگام
+     * دریافت یک sync snapshot مختصر، تاریخچهٔ مرجوعی قبلی را نگه می‌داریم.
+     */
+    private suspend fun preserveInvoiceReturns(
+        remote: com.hydro.salimvand.data.local.ServerInvoiceEntity,
+        payload: JsonObject
+    ): com.hydro.salimvand.data.local.ServerInvoiceEntity {
+        val hasReturnData = payload.containsKey("returnedTotal") || payload.containsKey("returns")
+        if (hasReturnData) return remote
+        val cached = catalogDao.serverInvoice(remote.id) ?: return remote
+        val cachedHasReturnDetails = cached.returnedTotal > 0L || cached.returnsJson != "[]"
+        return remote.copy(
+            returnedTotal = cached.returnedTotal,
+            returnsJson = cached.returnsJson,
+            // payload مختصر Sync، returnedQuantity هر ردیف را ندارد؛ جایگزین کردن
+            // itemsJson آن را صفر می‌کرد و سقف مرجوعیِ نمایش‌داده‌شده غلط می‌شد.
+            // وقتی تاریخچه داریم، نسخهٔ کامل cache را تا GET بعدی نگه می‌داریم.
+            itemsJson = if (cachedHasReturnDetails) cached.itemsJson else remote.itemsJson
+        )
     }
 
     /**
@@ -1286,6 +1313,31 @@ class SyncRepository(
             storePhone = pick("storePhone"),
             storeLogoUrl = pick("storeLogoUrl")
         )
+    }
+
+    /**
+     * مرجوعی یک ردیف فاکتور با endpoint تراکنشی پنل. سرور برای این عملیات هنوز
+     * Sync command/idempotency منتشر نکرده است؛ بنابراین فقط آنلاین ثبت می‌شود و
+     * پس از پاسخ موفق، فاکتور و موجودی از منبع حقیقت تازه می‌شوند.
+     */
+    suspend fun returnInvoiceItem(
+        invoiceId: String,
+        invoiceItemId: String,
+        quantity: Int,
+        reason: String,
+        restock: Boolean
+    ): com.hydro.salimvand.data.local.ServerInvoiceEntity? {
+        // تنها فراخوانی تعیین‌کنندهٔ موفقیت مالی همین POST اتمی است. GETهای بعدی
+        // صرفاً برای تازه‌سازی cache هستند؛ شکست‌شان نباید یک مرجوعی ثبت‌شده را
+        // در UI «ناموفق» جلوه دهد یا کاربر را به تکرار یک عملیات غیر-idempotent سوق دهد.
+        api.returnInvoiceItem(invoiceId, invoiceItemId, quantity, reason, restock)
+        val refreshed = serverInvoice(invoiceId)
+        // هم موجودی (در حالت restock) و هم summary/invoice cache در بهترین حالت تازه می‌شوند.
+        runCatching { syncInventory() }
+            .onFailure { Log.w(TAG, "تازه‌سازی موجودی بعد از مرجوعی ناموفق بود", it) }
+        runCatching { syncInvoices() }
+            .onFailure { Log.w(TAG, "تازه‌سازی فهرست فاکتورها بعد از مرجوعی ناموفق بود", it) }
+        return refreshed
     }
 
     /** جزئیات یک فاکتور صادرشده: کش + تلاش آنلاین برای نسخهٔ کامل */
