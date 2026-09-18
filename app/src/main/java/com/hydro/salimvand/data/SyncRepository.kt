@@ -384,22 +384,22 @@ class SyncRepository(
     }
 
     /**
-     * دریافت فاکتورهای صادرشده از GET /invoices و کش آن‌ها.
-     * شکست این مرحله کل همگام‌سازی را متوقف نمی‌کند.
+     * به‌روزرسانی فاکتورهای صادرشده از طریق pull sync.
+     *
+     * طبق قرارداد جدید سرور:
+     * - GET /invoices خلاصه و paginated است و برای مصرف دائمی اپ مناسب نیست.
+     * - منبع حقیقت فاکتورها کانال pull/sync_changes است (که همان payload کامل تریگر
+     *   می‌دهد و توسط applyChanges از قبل هندل می‌شود).
+     * این متد فقط pull() را یک بار (بهترین تلاش) صدا می‌زند تا تغییرات اخیر
+     * به cache برسد. اگر آفلاین باشیم یا خطا بخورد، به کش موجود اکتفا می‌شود.
      */
     suspend fun syncInvoices(): Boolean {
         if (!store.isLoggedIn()) return false
         return try {
-            val rows = api.invoices()
-            val now = System.currentTimeMillis()
-            val entities = rows.map { EntityMapper.serverInvoice(it, now) }
-                .filter { it.id.isNotBlank() }
-            if (entities.isNotEmpty()) {
-                db.withTransaction { catalogDao.upsertServerInvoices(entities) }
-            }
+            pull(maxPages = 3)
             true
         } catch (e: Exception) {
-            Log.w(TAG, "دریافت فاکتورهای صادرشده ناموفق بود", e)
+            Log.w(TAG, "به‌روزرسانی فاکتورها از pull ناموفق بود", e)
             false
         }
     }
