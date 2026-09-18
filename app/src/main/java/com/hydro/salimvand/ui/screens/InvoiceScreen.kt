@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
@@ -29,9 +30,11 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.CreditCard
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Receipt
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -96,7 +99,7 @@ private enum class InvoicePage(val label: String) {
 fun InvoiceScreen(state: AppState, listState: LazyListState) {
     var page by rememberSaveable { mutableStateOf(InvoicePage.CREATE) }
     val colors = LocalAppColors.current
-    val invoiceListState = remember { androidx.compose.foundation.lazy.rememberLazyListState() }
+    val invoiceListState = rememberLazyListState()
 
     Column(
         modifier = Modifier
@@ -462,7 +465,7 @@ private fun InvoiceListContent(state: AppState, listState: androidx.compose.foun
                 },
                 action = {
                     SquareIconButton(
-                        icon = androidx.compose.material.icons.Icons.Outlined.Refresh,
+                        icon = Icons.Outlined.Refresh,
                         onClick = { state.refreshInvoices() },
                         contentDescription = "به‌روزرسانی فاکتورها",
                         size = 34.dp,
@@ -811,7 +814,7 @@ private fun DraftsSection(state: AppState) {
         if (drafts.isEmpty()) {
             AppCard(modifier = Modifier.fillMaxWidth()) {
                 EmptyState(
-                    icon = androidx.compose.material.icons.Icons.Outlined.Edit,
+                    icon = Icons.Outlined.Edit,
                     message = "پیش‌نویسی وجود ندارد.",
                     hint = "فاکتورهای ثبت‌شدهٔ آفلاین اینجا می‌مانند تا به سرور برسند."
                 )
