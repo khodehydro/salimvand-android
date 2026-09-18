@@ -199,9 +199,12 @@ class AppState(private val scope: CoroutineScope) {
     // ---------- فاکتور ----------
     val cart = mutableStateListOf<CartLine>()
     var customer by mutableStateOf<Customer?>(null)
-    /** آدرس تحویل/مشتری snapshot شده روی همین فاکتور (روی پروفایل دائمی اعمال نمی‌شود) */
+    /**
+     * آدرس تحویل/مشتری snapshot شده روی همین فاکتور (روی پروفایل دائمی اعمال نمی‌شود).
+     * public نوشتاری است تا UI بتواند مستقیماً مقدارش را تغییر دهد (بدون setter مجزا
+     * که با JVM signature پراپرتی تداخل کند).
+     */
     var customerAddress by mutableStateOf("")
-        private set
     var paymentMethod by mutableStateOf(PaymentMethod.CASH)
     var invoiceNotes by mutableStateOf("")
     var draftNumber by mutableStateOf<String?>(null)
@@ -682,10 +685,6 @@ class AppState(private val scope: CoroutineScope) {
         this.customerAddress = customer.address
         closeSheet()
         showToast("مشتری «${customer.name}» انتخاب شد.")
-    }
-
-    fun setCustomerAddress(value: String) {
-        customerAddress = value
     }
 
     /**

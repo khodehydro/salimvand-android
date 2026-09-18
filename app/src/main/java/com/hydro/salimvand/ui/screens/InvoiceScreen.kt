@@ -310,7 +310,7 @@ fun InvoiceScreen(state: AppState, listState: LazyListState) {
                 Spacer(modifier = Modifier.height(10.dp))
                 AppTextField(
                     value = state.customerAddress,
-                    onValueChange = { state.setCustomerAddress(it) },
+                    onValueChange = { state.customerAddress = it },
                     placeholder = "آدرس تحویل (اختیاری)",
                     maxLines = 3
                 )
