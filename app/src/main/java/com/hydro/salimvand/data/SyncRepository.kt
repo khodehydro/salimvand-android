@@ -762,10 +762,11 @@ class SyncRepository(
             // لاگ ساختاریافتهٔ همگام‌سازی: شناسه/نوع/وضعیت/شمارهٔ تلاش — هرگز توکن و رمز
             Log.i(
                 TAG,
-                "ارسال عملیات type=${item.type} id=${item.operationId} " +
+                "▶ ارسال عملیات type=${item.type} id=${item.operationId} " +
                     "device=${item.deviceId} وضعیت=${item.status} تلاش=${item.attempts} " +
                     "url=${ApiConfig.url(ApiConfig.SYNC_OPERATIONS)}"
             )
+            println("SalimvandSync ▶ SEND ${item.type} ${item.operationId} attempt=${item.attempts}")
             syncDao.update(item.copy(status = ApiConfig.STATUS_SENDING, updatedAt = System.currentTimeMillis()))
             try {
                 val payload = runCatching { json.parseToJsonElement(item.payloadJson).jsonObject }
@@ -806,7 +807,8 @@ class SyncRepository(
                                     updatedAt = System.currentTimeMillis()
                                 )
                             )
-                            Log.i(TAG, "پاسخ ${item.operationId}: ${ack.status ?: "applied"} تکراری=${ack.duplicate}")
+                            Log.i(TAG, "✓ پاسخ ${item.operationId}: ${ack.status ?: "applied"} تکراری=${ack.duplicate}")
+                            println("SalimvandSync ✓ OK ${item.type} ${item.operationId} status=${ack.status ?: "applied"} dup=${ack.duplicate}")
                             onApplied(item, ack.serverId, ack.result)
                         }
                     }
@@ -832,6 +834,8 @@ class SyncRepository(
                     else -> scheduleRetry(item, e.message)
                 }
             } catch (e: Exception) {
+                Log.e(TAG, "✗ خطای شبکه/ناشناخته در ${item.type} ${item.operationId}: ${e.message}", e)
+                println("SalimvandSync ✗ EXCEPTION ${item.type} ${item.operationId}: ${e.message}")
                 scheduleRetry(item, e.message ?: "خطای شبکه")
             }
         }
@@ -1042,6 +1046,9 @@ class SyncRepository(
                 updatedAt = System.currentTimeMillis()
             )
         )
+        // برای اینکه بدون نیاز به باز کردن Logcat هم خطای سرور در کنسول دیده شود
+        Log.e(TAG, "✗ عملیات ناموفق ${item.type} ${item.operationId}: $message")
+        println("SalimvandSync ✗ FAILED ${item.type} ${item.operationId}: $message")
     }
 
     private suspend fun scheduleRetry(item: SyncQueueEntity, message: String) {
