@@ -780,7 +780,8 @@ class SyncRepository(
                     )
                 )
                 if (ack.duplicate) {
-                    Log.i(TAG, "عملیات ${item.operationId} تکراری بود؛ سرور قبلاً اعمال کرده است")
+                    Log.i(TAG, "عملیات ${item.operationId} تکراری بود؛ استعلام وضعیت واقعی از سرور…")
+                    println("SalimvandSync ↻ DUPLICATE ${item.type} ${item.operationId} ack.status=${ack.status}")
                 }
                 when (ack.status?.lowercase()) {
                     // سرور می‌تواند تضاد را داخل ack اعلام کند، نه فقط با 409
@@ -788,20 +789,25 @@ class SyncRepository(
                         markConflict(item, ack.conflictId ?: "تضاد اعلام‌شده در پاسخ سرور")
                         refreshConflicts()
                     }
+                    // برای تکراری‌ها همیشه از /operations/status وضعیت قطعی را بپرسیم،
+                    // چون ack دوبلیکیت برای رکوردهای failed پیام خطا را در خود ندارد.
                     "failed", "rejected", "error" -> {
-                        val errorMsg = ack.error?.takeIf { it.isNotBlank() }
-                            ?: "سرور عملیات را رد کرد"
-                        val fullAck = runCatching { json.encodeToString(ack) }.getOrNull() ?: ack.toString()
-                        Log.e(TAG, "✗ عملیات ${item.operationId} توسط سرور رد شد: $errorMsg | ack=$fullAck | payload=${item.payloadJson.take(800)}")
-                        println("SalimvandSync ✗ SERVER-REJECTED ${item.type} ${item.operationId}: $errorMsg")
-                        println("SalimvandSync ✗ ACK-DUMP: $fullAck")
-                        markFailed(item, errorMsg)
+                        if (ack.duplicate) {
+                            resolveDuplicateStatus(item)
+                        } else {
+                            val errorMsg = ack.error?.takeIf { it.isNotBlank() } ?: "سرور عملیات را رد کرد"
+                            val fullAck = runCatching { json.encodeToString(ack) }.getOrNull() ?: ack.toString()
+                            Log.e(TAG, "✗ عملیات ${item.operationId} توسط سرور رد شد: $errorMsg | ack=$fullAck")
+                            println("SalimvandSync ✗ SERVER-REJECTED ${item.type} ${item.operationId}: $errorMsg")
+                            println("SalimvandSync ✗ ACK-DUMP: $fullAck")
+                            markFailed(item, errorMsg)
+                        }
                     }
                     // applied / success / خالی (پاسخ قدیمی) → ثبت موفقیت
                     else -> {
                         val resultObj = ack.result?.jsonObjectOrNull()
+                        // تکراری با result خالی (یا ack اصلاً result نداشته) باید استعلام شود
                         if (ack.duplicate && (resultObj == null || resultObj.isEmpty())) {
-                            // قرارداد بک‌اند: duplicate با result خالی → استعلام وضعیت واقعی از سرور
                             resolveDuplicateStatus(item)
                         } else {
                             val resultJson = runCatching { json.encodeToString(ack) }.getOrNull()
@@ -1217,6 +1223,10 @@ class SyncRepository(
     private suspend fun resolveDuplicateStatus(item: SyncQueueEntity) {
         try {
             val remote = api.operationStatuses(listOf(item.operationId)).firstOrNull()
+            val remoteErr = remote?.error?.takeIf { it.isNotBlank() }
+            if (remote != null) {
+                println("SalimvandSync ↻ STATUS ${item.type} ${item.operationId}: status=${remote.status} error=${remote.error}")
+            }
             when (remote?.status?.lowercase()) {
                 "applied", "success", "done", "completed" -> {
                     syncDao.update(
@@ -1228,14 +1238,17 @@ class SyncRepository(
                         )
                     )
                     Log.i(TAG, "استعلام وضعیت ${item.operationId}: applied")
+                    println("SalimvandSync ✓ APPLIED(resolved) ${item.type} ${item.operationId}")
                     onApplied(item, null, remote?.result)
                 }
-                "conflict", "conflicted" -> markConflict(item, "تضاد اعلام‌شده در استعلام وضعیت")
-                "failed", "rejected", "error" -> markFailed(item, "سرور عملیات را رد کرد (استعلام وضعیت)")
+                "conflict", "conflicted" -> markConflict(item, remoteErr ?: "تضاد اعلام‌شده در استعلام وضعیت")
+                "failed", "rejected", "error" -> {
+                    val errorMsg = remoteErr ?: "سرور عملیات را رد کرد"
+                    Log.e(TAG, "✗ استعلام وضعیت ${item.operationId}: failed — $errorMsg")
+                    println("SalimvandSync ✗ FAILED(resolved) ${item.type} ${item.operationId}: $errorMsg")
+                    markFailed(item, errorMsg)
+                }
                 "pending", "sending", "processing" -> {
-                    // سرور هنوز در حال apply است یا عملیات در حالت half-applied گیر کرده.
-                    // به exponential backoff معمولی می‌سپاریم اما روی تلاش‌های بالا
-                    // عملیات را failed می‌کنیم تا در حلقهٔ بی‌پایان نیفتیم.
                     if (item.attempts >= 6) {
                         markFailed(item, "عملیات در سرور بلاتکلیف مانده است؛ لطفاً وضعیت را از پنل بررسی کنید.")
                     } else {
@@ -1245,7 +1258,7 @@ class SyncRepository(
                 else -> {
                     Log.w(TAG, "وضعیت ناشناخته برای ${item.operationId}: status=${remote?.status} result=${remote?.result}")
                     if (item.attempts >= 6) {
-                        markFailed(item, "وضعیت عملیات در سرور نامشخص است")
+                        markFailed(item, remoteErr ?: "وضعیت عملیات در سرور نامشخص است")
                     } else {
                         scheduleRetry(item, "وضعیت عملیات در سرور مشخص نشد؛ تلاش مجدد")
                     }

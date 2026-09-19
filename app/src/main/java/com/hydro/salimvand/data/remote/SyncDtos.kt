@@ -239,7 +239,8 @@ data class StatusRequest(val operationIds: List<String>)
 data class OperationStatusDto(
     val operationId: String = "",
     val status: String? = null,
-    val result: JsonElement? = null
+    val result: JsonElement? = null,
+    val error: String? = null
 )
 
 // ---------- تضادها ----------
