@@ -39,7 +39,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -92,25 +92,41 @@ fun CreateProductScreen(state: AppState, listState: LazyListState) {
     var status by rememberSaveable { mutableStateOf(ProductStatus.ACTIVE) }
 
     // لیست چند برند (چند قلم) — پیش‌فرض یک خط خالی
-    var lines by rememberSaveable(saver = listSaver(
-        save = { it.map { l -> listOf(l.brandId, l.brandName, l.barcode, l.buyPrice, l.sellPrice, l.stock, l.minStock, l.shelfId, l.shelfLabel) } },
-        restore = { flat ->
-            flat.map { row ->
-                @Suppress("UNCHECKED_CAST")
+    val lineSaver = Saver<MutableList<InventoryLineDraft>, List<Map<String, String>>>(
+        save = { state ->
+            state.map { l ->
+                mapOf(
+                    "brandId" to l.brandId,
+                    "brandName" to l.brandName,
+                    "barcode" to l.barcode,
+                    "buyPrice" to l.buyPrice,
+                    "sellPrice" to l.sellPrice,
+                    "stock" to l.stock,
+                    "minStock" to l.minStock,
+                    "shelfId" to l.shelfId,
+                    "shelfLabel" to l.shelfLabel
+                )
+            }
+        },
+        restore = { saved ->
+            saved.map { m ->
                 InventoryLineDraft(
-                    brandId = row[0] as? String ?: "",
-                    brandName = row[1] as? String ?: "",
-                    barcode = row[2] as? String ?: "",
-                    buyPrice = row[3] as? String ?: "",
-                    sellPrice = row[4] as? String ?: "",
-                    stock = row[5] as? String ?: "",
-                    minStock = row[6] as? String ?: "3",
-                    shelfId = row[7] as? String ?: "",
-                    shelfLabel = row[8] as? String ?: ""
+                    brandId = m["brandId"].orEmpty(),
+                    brandName = m["brandName"].orEmpty(),
+                    barcode = m["barcode"].orEmpty(),
+                    buyPrice = m["buyPrice"].orEmpty(),
+                    sellPrice = m["sellPrice"].orEmpty(),
+                    stock = m["stock"].orEmpty(),
+                    minStock = m["minStock"].orEmpty().ifBlank { "3" },
+                    shelfId = m["shelfId"].orEmpty(),
+                    shelfLabel = m["shelfLabel"].orEmpty()
                 )
             }.toMutableList()
         }
-    )) { mutableStateOf(mutableListOf(InventoryLineDraft(minStock = "3"))) }
+    )
+    var lines by rememberSaveable(stateSaver = lineSaver) {
+        mutableStateOf(mutableListOf(InventoryLineDraft(minStock = "3")))
+    }
 
     var submitted by rememberSaveable { mutableStateOf(false) }
     var creating by rememberSaveable { mutableStateOf(false) }
