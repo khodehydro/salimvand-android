@@ -71,8 +71,11 @@ import com.hydro.salimvand.ui.components.bouncyClick
 import com.hydro.salimvand.ui.icons.categoryIcon
 import com.hydro.salimvand.ui.theme.Dimens
 import com.hydro.salimvand.ui.theme.LocalAppColors
+import com.hydro.salimvand.util.moneyInputFa
 import com.hydro.salimvand.util.moneyRial
+import com.hydro.salimvand.util.normalizeDigits
 import com.hydro.salimvand.util.num
+import com.hydro.salimvand.util.numInputFa
 import java.security.SecureRandom
 
 /** تب ۳: ایجاد محصول — کاتالوگ + چندین برند/قیمت/قفسه/موجودی */
@@ -117,7 +120,7 @@ fun CreateProductScreen(state: AppState, listState: LazyListState) {
                     buyPrice = m["buyPrice"].orEmpty(),
                     sellPrice = m["sellPrice"].orEmpty(),
                     stock = m["stock"].orEmpty(),
-                    minStock = m["minStock"].orEmpty().ifBlank { "3" },
+                    minStock = m["minStock"].orEmpty().ifBlank { "۳" },
                     shelfId = m["shelfId"].orEmpty(),
                     shelfLabel = m["shelfLabel"].orEmpty()
                 )
@@ -125,7 +128,7 @@ fun CreateProductScreen(state: AppState, listState: LazyListState) {
         }
     )
     var lines by rememberSaveable(stateSaver = lineSaver) {
-        mutableStateOf(mutableListOf(InventoryLineDraft(minStock = "3")))
+        mutableStateOf(mutableListOf(InventoryLineDraft(minStock = "۳")))
     }
 
     var submitted by rememberSaveable { mutableStateOf(false) }
@@ -151,7 +154,7 @@ fun CreateProductScreen(state: AppState, listState: LazyListState) {
 
     fun resetForm() {
         name = ""; partNumber = ""; description = ""; imagePath = ""
-        lines = mutableListOf(InventoryLineDraft(minStock = "3"))
+        lines = mutableListOf(InventoryLineDraft(minStock = "۳"))
         submitted = false
     }
 
@@ -344,8 +347,11 @@ fun CreateProductScreen(state: AppState, listState: LazyListState) {
                         AppTextField(
                             value = line.barcode,
                             onValueChange = { v ->
+                                // بارکد شناسه است نه مبلغ: با رقم لاتین نگه داشته می‌شود
+                                // (سرور فقط \d لاتین می‌پذیرد) اما تایپ با صفحه‌کلید فارسی
+                                // هم با normalizeDigits پشتیبانی می‌شود.
                                 lines = lines.toMutableList().apply {
-                                    this[index] = this[index].copy(barcode = v.filter(Char::isDigit).take(20))
+                                    this[index] = this[index].copy(barcode = v.normalizeDigits().filter(Char::isDigit).take(20))
                                 }
                             },
                             placeholder = "مثال: 6261234567890",
@@ -369,11 +375,11 @@ fun CreateProductScreen(state: AppState, listState: LazyListState) {
                             value = line.sellPrice,
                             onValueChange = { v ->
                                 lines = lines.toMutableList().apply {
-                                    this[index] = this[index].copy(sellPrice = v.filter(Char::isDigit))
+                                    this[index] = this[index].copy(sellPrice = v.moneyInputFa())
                                 }
                             },
                             label = "قیمت فروش (تومان)",
-                            placeholder = "0",
+                            placeholder = "۰",
                             keyboardType = KeyboardType.Number
                         )
                     }
@@ -382,11 +388,11 @@ fun CreateProductScreen(state: AppState, listState: LazyListState) {
                             value = line.buyPrice,
                             onValueChange = { v ->
                                 lines = lines.toMutableList().apply {
-                                    this[index] = this[index].copy(buyPrice = v.filter(Char::isDigit))
+                                    this[index] = this[index].copy(buyPrice = v.moneyInputFa())
                                 }
                             },
                             label = "قیمت خرید (تومان)",
-                            placeholder = "0",
+                            placeholder = "۰",
                             keyboardType = KeyboardType.Number
                         )
                     }
@@ -400,11 +406,11 @@ fun CreateProductScreen(state: AppState, listState: LazyListState) {
                             value = line.stock,
                             onValueChange = { v ->
                                 lines = lines.toMutableList().apply {
-                                    this[index] = this[index].copy(stock = v.filter(Char::isDigit))
+                                    this[index] = this[index].copy(stock = v.numInputFa())
                                 }
                             },
                             label = "موجودی اولیه",
-                            placeholder = "0",
+                            placeholder = "۰",
                             keyboardType = KeyboardType.Number
                         )
                     }
@@ -413,11 +419,11 @@ fun CreateProductScreen(state: AppState, listState: LazyListState) {
                             value = line.minStock,
                             onValueChange = { v ->
                                 lines = lines.toMutableList().apply {
-                                    this[index] = this[index].copy(minStock = v.filter(Char::isDigit).ifBlank { "0" })
+                                    this[index] = this[index].copy(minStock = v.numInputFa().ifBlank { "۰" })
                                 }
                             },
                             label = "حداقل موجودی",
-                            placeholder = "3",
+                            placeholder = "۳",
                             keyboardType = KeyboardType.Number
                         )
                     }
@@ -458,7 +464,7 @@ fun CreateProductScreen(state: AppState, listState: LazyListState) {
                     lines = lines.toMutableList().apply {
                         add(
                             InventoryLineDraft(
-                                minStock = "3",
+                                minStock = "۳",
                                 shelfId = defaultShelf.first,
                                 shelfLabel = defaultShelf.second
                             )

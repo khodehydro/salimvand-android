@@ -55,6 +55,12 @@ fun String.moneyInputFa(): String {
     return grouped.fa()
 }
 
+/**
+ * ورودی عددیِ تعداد (موجودی، حداقل موجودی و…): فقط رقم را می‌پذیرد و با
+ * ارقام فارسی برمی‌گرداند — بدون جداکنندهٔ هزارگان چون تعداد است نه مبلغ.
+ */
+fun String.numInputFa(): String = normalizeDigits().filter(Char::isDigit).fa()
+
 /** نمایش مبلغ با واحد پول */
 fun Long.price(): String = "${money()} تومان"
 
