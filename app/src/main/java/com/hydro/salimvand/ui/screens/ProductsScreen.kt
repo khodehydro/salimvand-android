@@ -759,10 +759,13 @@ private fun ProductThumb(product: Product, category: Category?) {
     val colors = LocalAppColors.current
     // بسیاری از محصولات تصویر ندارند. برای آن‌ها ساخت painter و request مربوط به
     // Coil بی‌فایده بود؛ آیکون دسته هم placeholder سبک‌تر و خواناتری است.
-    // فاز ۳ (سرور da76fb2): فهرست‌ها فقط thumbUrl سبک (۴۰۰px) را بار می‌کنند؛
-    // imageUrl کامل مخصوص صفحهٔ جزئیات است (migration 11→12 کش قدیمی را با
-    // همان قاعدهٔ سرور backfill می‌کند). pendingImagePath فایل محلی draft است.
-    val imageModel = product.thumbUrl.ifBlank { product.pendingImagePath }
+    // فاز ۳ (سرور da76fb2): فهرست‌ها اول thumbUrl سبک (۴۰۰px) را بار می‌کنند.
+    // تصاویر آپلودشده قبل از 9668c28 سرور small.webp ندارند (404)؛ در آن صورت
+    // خودکار به imageUrl کامل برمی‌گردیم تا هیچ تصویری در فهرست گم نشود.
+    val thumb = product.thumbUrl.ifBlank { product.pendingImagePath }
+    var imageModel by remember(product.id, product.thumbUrl, product.imageUrl) {
+        mutableStateOf(thumb)
+    }
     Box(
         modifier = Modifier
             .size(56.dp)
@@ -789,7 +792,13 @@ private fun ProductThumb(product: Product, category: Category?) {
                 ),
                 error = androidx.compose.ui.res.painterResource(
                     com.hydro.salimvand.R.drawable.product_placeholder
-                )
+                ),
+                onError = {
+                    // thumb روی سرور نبود (تصویر قدیمی بدون small.webp) → تصویر کامل
+                    if (imageModel != product.imageUrl && product.imageUrl.isNotBlank()) {
+                        imageModel = product.imageUrl
+                    }
+                }
             )
         }
     }

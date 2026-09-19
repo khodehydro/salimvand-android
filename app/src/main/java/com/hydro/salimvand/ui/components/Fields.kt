@@ -248,9 +248,13 @@ fun ProductImageThumbnail(
     fallbackIcon: ImageVector = Icons.Outlined.Image
 ) {
     val colors = LocalAppColors.current
-    // فاز ۳: فهرست/گرید فقط نسخهٔ ۴۰۰px (thumbUrl) را بار می‌کند؛ imageUrl کامل
-    // مخصوص صفحهٔ جزئیات است. pendingImagePath فایل محلی draft است.
-    val imageModel = product.thumbUrl.ifBlank { product.pendingImagePath }
+    // فاز ۳: فهرست/گرید اول نسخهٔ ۴۰۰px (thumbUrl) را بار می‌کند؛ اگر thumb روی
+    // سرور نبود (تصویر قدیمی بدون small.webp → 404) خودکار به imageUrl کامل
+    // برمی‌گردیم. pendingImagePath فایل محلی draft است.
+    val thumb = product.thumbUrl.ifBlank { product.pendingImagePath }
+    var imageModel by remember(product.id, product.thumbUrl, product.imageUrl) {
+        mutableStateOf(thumb)
+    }
     val shape = RoundedCornerShape(Dimens.RadiusThumb)
 
     Box(
@@ -275,7 +279,13 @@ fun ProductImageThumbnail(
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop,
                 placeholder = painterResource(R.drawable.product_placeholder),
-                error = painterResource(R.drawable.product_placeholder)
+                error = painterResource(R.drawable.product_placeholder),
+                onError = {
+                    // thumb روی سرور نبود (تصویر قدیمی بدون small.webp) → تصویر کامل
+                    if (imageModel != product.imageUrl && product.imageUrl.isNotBlank()) {
+                        imageModel = product.imageUrl
+                    }
+                }
             )
         }
     }
