@@ -100,17 +100,35 @@ class ApiService(private val store: SecureStore) {
         method: String,
         body: String?,
         retryAuthentication: Boolean = true
-    ): RawResponse = executeAuthenticated(retryAuthentication) { token ->
-        val builder = requestBuilder(url, token)
-        if (method == "GET") builder.get()
-        else builder.post((body ?: "{}").toRequestBody(JSON_MEDIA))
-        builder.build()
-    }.let { response ->
+    ): RawResponse {
+        val startedAt = System.nanoTime()
+        val response = executeAuthenticated(retryAuthentication) { token ->
+            val builder = requestBuilder(url, token)
+            if (method == "GET") builder.get()
+            else builder.post((body ?: "{}").toRequestBody(JSON_MEDIA))
+            builder.build()
+        }
         // بلافاصله بدنه را در IO می‌خوانیم تا هیچ‌کس روی Main به .body.string() دست نزند.
         val (code, raw) = withContext(Dispatchers.IO) {
             response.use { resp -> resp.code to resp.body?.string().orEmpty() }
         }
-        RawResponse(code, raw, response.request.method, response.request.url.toString())
+        val totalMs = (System.nanoTime() - startedAt) / 1_000_000
+        // فاز ۱ بهینه‌سازی سرور: هدر X-Response-Time زمان پردازش سمت سرور است؛
+        // «کل − سرور» تقریب تأخیر شبکه (DNS/TLS/RTT/دانلود) می‌شود تا کندی‌ها
+        // همیشه تفکیک‌شده در لاگ ثبت شوند (شبکه یا سرور؟).
+        val serverMs = parseServerTimeMs(response.header("X-Response-Time"))
+        logTiming(response.request.method, response.request.url.encodedPath, code, totalMs, serverMs, raw.length)
+        return RawResponse(code, raw, response.request.method, response.request.url.toString())
+    }
+
+    private fun logTiming(method: String, path: String, code: Int, totalMs: Long, serverMs: Long?, bodyBytes: Int) {
+        val network = serverMs?.let { (totalMs - it).coerceAtLeast(0) }
+        val detail = if (serverMs != null) "total=${totalMs}ms server=${serverMs}ms network=${network}ms"
+        else "total=${totalMs}ms server=? network=?"
+        val line = "SalimvandNet ⏱ $method $path -> $code $detail size=${bodyBytes}B"
+        println(line)
+        // درخواست‌های واقعاً کند جداگانه هم به Logcat سطح Warning می‌روند
+        if (totalMs >= 3000) Log.w(TAG, line)
     }
 
     /** بدنه را کامل می‌خواند و برای همهٔ endpointها خطای HTTP یک‌شکل می‌سازد. */
@@ -397,6 +415,7 @@ class ApiService(private val store: SecureStore) {
                 alt?.trim()?.takeIf { it.isNotBlank() }?.let { addFormDataPart("alt", it) }
             }
             .build()
+        val startedAt = System.nanoTime()
         val raw = withContext(Dispatchers.IO) {
             val resp = executeAuthenticated { token ->
                 requestBuilder(ApiConfig.url(ApiConfig.productImageUpload(productId)), token)
@@ -406,6 +425,15 @@ class ApiService(private val store: SecureStore) {
             resp.use { r ->
                 val code = r.code
                 val bodyStr = r.body?.string().orEmpty()
+                val totalMs = (System.nanoTime() - startedAt) / 1_000_000
+                logTiming(
+                    r.request.method,
+                    r.request.url.encodedPath,
+                    code,
+                    totalMs,
+                    parseServerTimeMs(r.header("X-Response-Time")),
+                    bodyStr.length
+                )
                 if (code !in 200..299) {
                     Log.w(TAG, "HTTP $code ${r.request.method} ${r.request.url}: ${bodyStr.take(400)}")
                     throw ApiException(code, bodyStr)

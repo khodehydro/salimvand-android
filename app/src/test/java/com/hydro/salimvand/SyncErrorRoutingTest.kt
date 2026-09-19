@@ -2,10 +2,12 @@ package com.hydro.salimvand
 
 import com.hydro.salimvand.data.remote.ApiException
 import com.hydro.salimvand.data.remote.SyncErrorRoute
+import com.hydro.salimvand.data.remote.parseServerTimeMs
 import com.hydro.salimvand.data.remote.routeForApiError
 import com.hydro.salimvand.data.remote.serverCode
 import com.hydro.salimvand.data.remote.serverMessage
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 /**
@@ -102,5 +104,25 @@ class SyncErrorRoutingTest {
         val e = ApiException(500, "Internal Server Error")
         assertEquals("", e.serverMessage())
         assertEquals("", e.serverCode())
+    }
+
+    // ---- هدر X-Response-Time (فاز ۱ بهینه‌سازی سرور: تفکیک زمان سرور از شبکه) ----
+
+    @Test
+    fun `قالب‌های رایج X-Response-Time به میلی‌ثانیه پارس می‌شوند`() {
+        assertEquals(12L, parseServerTimeMs("12ms"))
+        assertEquals(12L, parseServerTimeMs("12.5 ms"))
+        assertEquals(12L, parseServerTimeMs("0.012s"))
+        assertEquals(12L, parseServerTimeMs("12"))
+        assertEquals(1500L, parseServerTimeMs("1.5s"))
+        assertEquals(340L, parseServerTimeMs("340.7ms"))
+    }
+
+    @Test
+    fun `هدر غایب یا نامعتبر X-Response-Time به‌جای crash مقدار null می‌دهد`() {
+        assertNull(parseServerTimeMs(null))
+        assertNull(parseServerTimeMs(""))
+        assertNull(parseServerTimeMs("   "))
+        assertNull(parseServerTimeMs("fast"))
     }
 }

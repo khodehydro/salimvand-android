@@ -42,6 +42,18 @@ fun ApiException.serverCode(): String {
     return obj.text("code").ifBlank { nested?.text("code").orEmpty() }
 }
 
+/**
+ * پارس هدر X-Response-Time سرور (فاز ۱ بهینه‌سازی): زمان پردازش سمت سرور.
+ * قالب‌های رایج پشتیبانی می‌شوند: «12ms»، «12.5 ms»، «0.012s»، «12».
+ * مقدار برگشتی میلی‌ثانیه است؛ هدر غایب/نامعتبر → null.
+ */
+fun parseServerTimeMs(header: String?): Long? {
+    val text = header?.trim().takeUnless { it.isNullOrEmpty() } ?: return null
+    val number = Regex("""[\d.]+""").find(text)?.value?.toDoubleOrNull() ?: return null
+    val isSeconds = text.endsWith("s", ignoreCase = true) && !text.endsWith("ms", ignoreCase = true)
+    return if (isSeconds) (number * 1000).toLong() else number.toLong()
+}
+
 /** مقصد نهایی یک خطای HTTP در صف سینک */
 enum class SyncErrorRoute { WAITING_AUTH, RETRY, CONFLICT, FAILED }
 
