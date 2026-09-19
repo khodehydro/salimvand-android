@@ -833,12 +833,16 @@ class SyncRepository(
                 when (e.statusCode) {
                     401 -> markWaitingAuth(item, e.message)
                     408, 429 -> scheduleRetry(item, serverMsg)
-                    409 -> markConflict(item, serverMsg)
-                    in 400..499 -> if (serverMsg.contains("INSUFFICIENT_STOCK")) {
+                    // 409 دو معنی دارد:
+                    //  - INSUFFICIENT_STOCK / ویرایش هم‌زمان: به پنل conflict هدایت شود
+                    //  - P2002 (مقدار تکراری: slug/barcode/code): خطای کاربری است،
+                    //    به‌عنوان fail عادی ذخیره شود تا Toast با متن فارسی سرور نمایش داده شود
+                    409 -> if (serverMsg.contains("INSUFFICIENT_STOCK", ignoreCase = true)) {
                         markConflict(item, serverMsg)
                     } else {
-                        markFailed(item, serverMsg)
+                        markFailed(item, serverMsg.ifBlank { "مقدار تکراری است؛ رکوردی با این مشخصات قبلاً ثبت شده" })
                     }
+                    in 400..499 -> markFailed(item, serverMsg)
                     else -> scheduleRetry(item, serverMsg)
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
