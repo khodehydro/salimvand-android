@@ -100,10 +100,9 @@ fun CreateProductScreen(state: AppState, listState: LazyListState) {
     var submitted by rememberSaveable { mutableStateOf(false) }
     var creating by rememberSaveable { mutableStateOf(false) }
 
-    // وقتی لیست برندها/قفسه‌ها از سرور رسید؛ اگر هنوز انتخاب نکرده‌ایم، مورد اول را پیش‌انتخاب کن
-    LaunchedEffect(state.brands) {
-        if (brandId.isEmpty() && state.brands.isNotEmpty()) brandId = state.brands.first().id
-    }
+    // وقتی لیست برندها/قفسه‌ها از سرور رسید؛ پیش‌انتخاب نمی‌کنیم — کاربر باید صریحاً
+    // برند را انتخاب کند یا «بدون برند» را بگذارد.
+    LaunchedEffect(state.brands) { /* no-op */ }
     LaunchedEffect(state.shelves) {
         if (shelfId.isEmpty() && state.shelves.isNotEmpty()) shelfId = state.shelves.first().id
     }
@@ -121,7 +120,8 @@ fun CreateProductScreen(state: AppState, listState: LazyListState) {
     fun resetForm() {
         name = ""; partNumber = ""; description = ""; imagePath = ""
         barcode = ""; buyPrice = ""; sellPrice = ""; stock = ""; minStock = "3"
-        // برند/دسته/قفسه ریست نمی‌شوند تا سرعت ثبت بعدی بیشتر باشد
+        brandId = ""
+        // دسته/قفسه ریست نمی‌شوند تا سرعت ثبت بعدی بیشتر باشد
         submitted = false
     }
 
@@ -289,25 +289,24 @@ fun CreateProductScreen(state: AppState, listState: LazyListState) {
                 Spacer(modifier = Modifier.height(12.dp))
 
                 // برند
-                Label(label = "برند")
+                Label(label = "برند (اختیاری — برای محصولات بدون برند «بدون برند» را انتخاب کنید)")
                 PickerField(
-                    value = selectedBrand?.name ?: "برند را انتخاب کنید",
-                    placeholder = true,
+                    value = when {
+                        brandId.isBlank() -> "بدون برند"
+                        else -> selectedBrand?.name ?: "بدون برند"
+                    },
+                    placeholder = brandId.isBlank(),
                     onClick = { /* منوی زیر باز می‌شود */ }
                 ) { dismiss ->
-                    if (state.brands.isEmpty()) {
+                    DropdownMenuItem(
+                        text = { Text("— بدون برند —") },
+                        onClick = { brandId = ""; dismiss() }
+                    )
+                    state.brands.forEach { brand ->
                         DropdownMenuItem(
-                            text = { Text("هنوز برندی از سرور دریافت نشده") },
-                            onClick = { dismiss() },
-                            enabled = false
+                            text = { Text(brand.name) },
+                            onClick = { brandId = brand.id; dismiss() }
                         )
-                    } else {
-                        state.brands.forEach { brand ->
-                            DropdownMenuItem(
-                                text = { Text(brand.name) },
-                                onClick = { brandId = brand.id; dismiss() }
-                            )
-                        }
                     }
                 }
                 Spacer(modifier = Modifier.height(10.dp))
