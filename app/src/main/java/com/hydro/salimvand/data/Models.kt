@@ -265,24 +265,28 @@ enum class ConflictDecision(val label: String, val apiValue: String) {
 }
 
 /** فرم ایجاد محصول (قیمت‌های ورودی کاربر به تومان‌اند و هنگام ارسال به ریال می‌روند) */
-data class ProductDraft(
-    val name: String = "",
-    val categoryId: String = "",
-    val brand: String = "",
-    /** شناسهٔ برند برای ارسال در inventory.brandId (هنگام ثبت از لیست برندها پیدا می‌شود) */
+/** یک خط برند+قیمت+قفسه+بارکد+موجودی در فرم ساخت محصول */
+data class InventoryLineDraft(
     val brandId: String = "",
-    val partNumber: String = "",
+    val brandName: String = "",
     val barcode: String = "",
     val buyPrice: String = "",
     val sellPrice: String = "",
     val stock: String = "",
     val minStock: String = "3",
-    val shelf: String = "",
-    /** شناسهٔ قفسه (locationId) برای ارسال در inventory.locationId */
     val shelfId: String = "",
+    val shelfLabel: String = ""
+)
+
+data class ProductDraft(
+    val name: String = "",
+    val categoryId: String = "",
+    val partNumber: String = "",
     val status: ProductStatus = ProductStatus.ACTIVE,
     val description: String = "",
     /** مسیر فایل محلی تصویر انتخاب‌شده (در کش برنامه) برای آپلود پس از ثبت */
     val imagePath: String = "",
-    val unit: String = "عدد"
+    val unit: String = "عدد",
+    /** چندین قلم (چند برند) برای محصول — حداقل یک قلم */
+    val items: List<InventoryLineDraft> = listOf(InventoryLineDraft())
 )

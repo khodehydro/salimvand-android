@@ -472,32 +472,43 @@ class AppState(private val scope: CoroutineScope) {
     fun createProduct(draft: ProductDraft): Boolean {
         val id = "local-${System.currentTimeMillis()}"
         val codeNumber = 1000 + products.size + 1
-        val brandName = draft.brand.trim().ifBlank { "بدون برند" }
-        // پیدا کردن brandId از لیست برندهای سرور (اگر کاربر از لیست انتخاب کرده باشد)
-        val resolvedBrandId = draft.brandId.ifBlank {
-            brands.firstOrNull { it.name == draft.brand.trim() }?.id.orEmpty()
+
+        // اعتبارسنجی سمت UI: حداقل یک قلم، برندهای تکراری نداشته باشد
+        val lines = draft.items.ifEmpty { listOf(com.hydro.salimvand.data.InventoryLineDraft()) }
+        val seenBrands = HashSet<String>()
+        for ((i, line) in lines.withIndex()) {
+            val key = line.brandId.ifBlank { "__no_brand__" }
+            if (key in seenBrands) {
+                showToast("برند در قلم ${i + 1} تکراری است؛ هر برند فقط یک قلم می‌تواند داشته باشد.")
+                return false
+            }
+            seenBrands.add(key)
         }
-        val resolvedShelfCode = draft.shelf.ifBlank { shelves.firstOrNull()?.code.orEmpty() }
-        val resolvedShelfId = draft.shelfId.ifBlank {
-            shelves.firstOrNull { it.code == draft.shelf || it.name == draft.shelf }?.id.orEmpty()
-        }
-        val buyPriceRial = EntityMapper.tomanToRial(draft.buyPrice.normDigits().filter(Char::isDigit).toLongOrNull() ?: 0L)
-        val sellPriceRial = EntityMapper.tomanToRial(draft.sellPrice.normDigits().filter(Char::isDigit).toLongOrNull() ?: 0L)
-        val stockQty = draft.stock.normDigits().filter(Char::isDigit).toIntOrNull() ?: 0
-        val minStockVal = draft.minStock.normDigits().filter(Char::isDigit).toIntOrNull() ?: 0
+
+        // برای نمایش در لیست «در صف ارسال» از اولین قلم به‌عنوان نماینده استفاده می‌کنیم
+        val first = lines.first()
+        val firstBrand = brands.firstOrNull { it.id == first.brandId }?.name
+            ?: first.brandName.ifBlank { "بدون برند" }
+        val firstShelf = first.shelfLabel.ifBlank { shelves.firstOrNull()?.code.orEmpty() }
+        val firstSellPrice = EntityMapper.tomanToRial(first.sellPrice.normDigits().filter(Char::isDigit).toLongOrNull() ?: 0L)
+        val firstBuyPrice = EntityMapper.tomanToRial(first.buyPrice.normDigits().filter(Char::isDigit).toLongOrNull() ?: 0L)
+        val firstStock = first.stock.normDigits().filter(Char::isDigit).toIntOrNull() ?: 0
+        val firstMinStock = first.minStock.normDigits().filter(Char::isDigit).toIntOrNull() ?: 0
+        val firstShelfId = first.shelfId
+
         val product = Product(
             id = id,
             name = draft.name.trim(),
             code = "PRD-$codeNumber",
             partNumber = draft.partNumber.trim().ifBlank { "—" },
-            barcode = draft.barcode.trim().ifBlank { "" }, // خالی = سرور EAN-13 تولید می‌کند
+            barcode = first.barcode.trim(), // پس از sync با snapshot authoritative جایگزین می‌شود
             categoryId = draft.categoryId,
-            brand = brandName,
-            shelf = resolvedShelfCode,
-            buyPrice = buyPriceRial,
-            sellPrice = sellPriceRial,
-            stock = stockQty,
-            minStock = minStockVal,
+            brand = if (lines.size > 1) "$firstBrand +${lines.size - 1}" else firstBrand,
+            shelf = firstShelf,
+            buyPrice = firstBuyPrice,
+            sellPrice = firstSellPrice,
+            stock = firstStock,
+            minStock = firstMinStock,
             unit = draft.unit.ifBlank { "عدد" },
             status = draft.status,
             syncStatus = SyncStatus.PENDING,
@@ -512,6 +523,25 @@ class AppState(private val scope: CoroutineScope) {
         }
         products = listOf(product) + products
 
+        // تبدیل خط‌های فرم به InventoryDraft های سرور
+        val itemsPayload = lines.map { line ->
+            val brandIdResolved = line.brandId.ifBlank { null }
+            val locationIdResolved = line.shelfId.ifBlank { null }
+            val buyRial = EntityMapper.tomanToRial(line.buyPrice.normDigits().filter(Char::isDigit).toLongOrNull() ?: 0L)
+            val sellRial = EntityMapper.tomanToRial(line.sellPrice.normDigits().filter(Char::isDigit).toLongOrNull() ?: 0L)
+            val stockQty = line.stock.normDigits().filter(Char::isDigit).toIntOrNull() ?: 0
+            val minS = line.minStock.normDigits().filter(Char::isDigit).toIntOrNull() ?: 0
+            OperationPayloads.InventoryDraft(
+                brandId = brandIdResolved,
+                barcode = line.barcode.trim().ifBlank { null },
+                purchasePrice = buyRial.takeIf { it > 0 },
+                salePrice = sellRial.takeIf { it > 0 },
+                minStock = minS.takeIf { it > 0 },
+                locationId = locationIdResolved,
+                initialQuantity = stockQty
+            )
+        }
+
         if (repository == null) {
             enqueue("product.create", "ایجاد محصول ${product.name}") {
                 updateProduct(id) { it.copy(isLocalDraft = false, syncStatus = SyncStatus.APPLIED) }
@@ -522,22 +552,6 @@ class AppState(private val scope: CoroutineScope) {
             return true
         }
 
-        // ارسال inventory فقط وقتی که حداقل یکی از فیلدهای موجودی توسط کاربر پر شده باشد
-        val hasInventoryData = resolvedBrandId.isNotBlank() ||
-            draft.barcode.isNotBlank() || buyPriceRial > 0 || sellPriceRial > 0 ||
-            resolvedShelfId.isNotBlank() || stockQty > 0 || minStockVal > 0
-        val inventoryDraft = if (hasInventoryData) {
-            OperationPayloads.InventoryDraft(
-                brandId = resolvedBrandId.ifBlank { null },
-                barcode = draft.barcode.trim().ifBlank { null },
-                purchasePrice = buyPriceRial.takeIf { it > 0 },
-                salePrice = sellPriceRial.takeIf { it > 0 },
-                minStock = minStockVal.takeIf { it > 0 },
-                locationId = resolvedShelfId.ifBlank { null },
-                initialQuantity = stockQty
-            )
-        } else null
-
         scope.launch {
             try {
                 repository.enqueueProductCreate(
@@ -547,7 +561,7 @@ class AppState(private val scope: CoroutineScope) {
                         partNumber = product.partNumber.takeIf { it.isNotBlank() && it != "—" },
                         description = product.description.takeIf { it.isNotBlank() },
                         status = product.status.name.lowercase(),
-                        inventory = inventoryDraft
+                        items = itemsPayload
                     ),
                     title = "ایجاد محصول ${product.name}",
                     localProduct = ProductEntity(
@@ -565,14 +579,14 @@ class AppState(private val scope: CoroutineScope) {
                         minStock = product.minStock,
                         unit = product.unit,
                         status = product.status.name.lowercase(),
-                        locationId = resolvedShelfId,
+                        locationId = firstShelfId,
                         pendingImagePath = product.pendingImagePath,
                         description = product.description,
                         updatedAt = System.currentTimeMillis(),
                         isLocalDraft = true
                     )
                 )
-                showToast("محصول جدید با مشخصات انبار در صف ارسال قرار گرفت.")
+                showToast("محصول جدید با ${lines.size} قلم (برند) در صف ارسال قرار گرفت.")
                 repository.pushNow()
             } catch (e: Exception) {
                 updateProduct(id) { it.copy(syncStatus = SyncStatus.FAILED) }

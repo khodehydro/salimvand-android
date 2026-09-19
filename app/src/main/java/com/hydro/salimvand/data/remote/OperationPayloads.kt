@@ -3,8 +3,10 @@ package com.hydro.salimvand.data.remote
 import com.hydro.salimvand.util.normalizeDigits
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 
 /**
@@ -49,10 +51,10 @@ object OperationPayloads {
     /**
      * تصویر جزو create نیست و بعد از applied شدن محصول آپلود می‌شود.
      *
-     * از نسخهٔ جدید CatalogAdminService، آبجکت تودرتوی `inventory` شامل
-     * brandId/barcode/prices/locationId/initialQuantity در همان تراکنش اعمال
-     * می‌شود، پس یک product.create می‌تواند هم کاتالوگ و هم قلم انبار را بسازد.
-     * اگر barcode خالی بماند سرور خودش EAN-13 معتبر تولید می‌کند.
+     * از نسخهٔ جدید سرور (commit e65ee40) آرایهٔ `items` می‌پذیرد؛ هر عضو یک
+     * قلم موجودی (برند/بارکد/قیمت/قفسه/موجودی) است و همه اتمیک در یک تراکنش
+     * ساخته می‌شوند. اگر brandId تکراری باشد یا inventory و items همزمان
+     * فرستاده شود سرور 400 می‌دهد. barcode خالی = تولید خودکار EAN-13.
      */
     fun productCreate(
         name: String,
@@ -60,33 +62,37 @@ object OperationPayloads {
         partNumber: String?,
         description: String?,
         status: String? = null,
-        inventory: InventoryDraft? = null
+        items: List<InventoryDraft> = emptyList()
     ): JsonObject = buildJsonObject {
         put("name", name.trim())
         if (!categoryId.isNullOrBlank()) put("categoryId", categoryId)
         if (!partNumber.isNullOrBlank()) put("partNumber", partNumber.trim())
         if (!description.isNullOrBlank()) put("description", description.trim())
         if (!status.isNullOrBlank()) put("status", status)
-        if (inventory != null) {
-            putJsonObject("inventory") {
-                if (!inventory.brandId.isNullOrBlank()) put("brandId", inventory.brandId)
-                if (!inventory.barcode.isNullOrBlank()) {
-                    val digits = inventory.barcode.filter(Char::isDigit)
-                    if (digits.length in 4..20) put("barcode", digits)
+        if (items.isNotEmpty()) {
+            putJsonArray("items") {
+                items.forEach { inv ->
+                    addJsonObject {
+                        if (!inv.brandId.isNullOrBlank()) put("brandId", inv.brandId)
+                        if (!inv.barcode.isNullOrBlank()) {
+                            val digits = inv.barcode.filter(Char::isDigit)
+                            if (digits.length in 4..20) put("barcode", digits)
+                        }
+                        if (inv.purchasePrice != null && inv.purchasePrice > 0)
+                            put("purchasePrice", inv.purchasePrice.toString())
+                        if (inv.salePrice != null && inv.salePrice > 0)
+                            put("salePrice", inv.salePrice.toString())
+                        if (inv.minStock != null && inv.minStock >= 0)
+                            put("minStock", inv.minStock)
+                        if (!inv.locationId.isNullOrBlank()) put("locationId", inv.locationId)
+                        put("initialQuantity", inv.initialQuantity ?: 0)
+                    }
                 }
-                if (inventory.purchasePrice != null && inventory.purchasePrice > 0)
-                    put("purchasePrice", inventory.purchasePrice.toString())
-                if (inventory.salePrice != null && inventory.salePrice > 0)
-                    put("salePrice", inventory.salePrice.toString())
-                if (inventory.minStock != null && inventory.minStock >= 0)
-                    put("minStock", inventory.minStock)
-                if (!inventory.locationId.isNullOrBlank()) put("locationId", inventory.locationId)
-                put("initialQuantity", inventory.initialQuantity ?: 0)
             }
         }
     }
 
-    /** مشخصات اولین قلم موجودی که همراه با product.create ارسال می‌شود. */
+    /** یک ردیف موجودی (برند/بارکد/قیمت/قفسه/موجودی) در آرایه items برای product.create. */
     data class InventoryDraft(
         val brandId: String? = null,
         val barcode: String? = null,
