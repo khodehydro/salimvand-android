@@ -245,6 +245,46 @@ class EntityMapperTest {
         assertEquals("مشتری تعمیرگاه", entity.notes)
     }
 
+    // ---------------------------------------------------------------- فاز ۳: thumbUrl
+
+    @Test
+    fun `thumbUrl از payload محصول نگاشت می‌شود و نسبی مطلق می‌شود`() {
+        val raw = buildJsonObject {
+            put("id", "p-1")
+            put("name", "روغن موتور")
+            put("imageUrl", "/uploads/products/p-1/large.webp")
+            put("thumbUrl", "/uploads/products/p-1/small.webp")
+        }
+        val entity = EntityMapper.product(raw, emptyMap(), emptyMap(), emptyMap(), 0L)
+        assertTrue(entity.imageUrl.endsWith("/uploads/products/p-1/large.webp"))
+        assertTrue(entity.thumbUrl.endsWith("/uploads/products/p-1/small.webp"))
+        assertTrue(entity.thumbUrl.startsWith("http"))
+    }
+
+    @Test
+    fun `بدون thumbUrl در payload، فیلد خالی می‌ماند (بدون تصویر در فهرست)`() {
+        val raw = buildJsonObject {
+            put("id", "p-2")
+            put("name", "فیلتر هوا")
+        }
+        val entity = EntityMapper.product(raw, emptyMap(), emptyMap(), emptyMap(), 0L)
+        assertEquals("", entity.thumbUrl)
+    }
+
+    @Test
+    fun `مشتق‌کردن thumb از imageUrl با قاعدهٔ سرور (large به small)`() {
+        assertEquals(
+            "https://cdn.example.com/x/small.webp",
+            EntityMapper.thumbFromImageUrl("https://cdn.example.com/x/large.webp")
+        )
+        // URL بدون الگوی large.webp دست‌نخورده برمی‌گردد (رفتار productThumbUrl سرور)
+        assertEquals(
+            "https://other.example.com/photo.jpg",
+            EntityMapper.thumbFromImageUrl("https://other.example.com/photo.jpg")
+        )
+        assertEquals("", EntityMapper.thumbFromImageUrl(""))
+    }
+
     @Test
     fun `تراکنش موجودی با برچسب فارسی`() {
         val raw = buildJsonObject {

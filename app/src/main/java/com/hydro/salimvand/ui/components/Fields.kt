@@ -248,7 +248,9 @@ fun ProductImageThumbnail(
     fallbackIcon: ImageVector = Icons.Outlined.Image
 ) {
     val colors = LocalAppColors.current
-    val imageModel = product.imageUrl.ifBlank { product.pendingImagePath }
+    // فاز ۳: فهرست/گرید فقط نسخهٔ ۴۰۰px (thumbUrl) را بار می‌کند؛ imageUrl کامل
+    // مخصوص صفحهٔ جزئیات است. pendingImagePath فایل محلی draft است.
+    val imageModel = product.thumbUrl.ifBlank { product.pendingImagePath }
     val shape = RoundedCornerShape(Dimens.RadiusThumb)
 
     Box(

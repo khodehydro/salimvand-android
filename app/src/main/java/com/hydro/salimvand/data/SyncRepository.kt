@@ -72,6 +72,13 @@ class SyncRepository(
     /** UI، Worker و polling ممکن است هم‌زمان push را درخواست کنند؛ صف فقط یک مصرف‌کننده دارد. */
     private val pushMutex = Mutex()
 
+    /**
+     * فاز ۳: اگر سرور /operations/batch را نداشت (404)، تا پایان عمر پروسه به
+     * مسیر تکی برمی‌گردیم؛ راه‌اندازی بعدی اپ دوباره batch را امتحان می‌کند.
+     */
+    @Volatile
+    private var batchSupported = true
+
     // ------------------------------------------------------------------ مشاهده (برای UI)
 
     fun observeQueue(): Flow<List<SyncQueueEntity>> = syncDao.observeQueue()
@@ -309,6 +316,7 @@ class SyncRepository(
                 val name = product?.let { JsonPick.text(it, "name", "title") }.orEmpty()
                 val code = product?.let { JsonPick.text(it, "code") }.orEmpty()
                 val imageUrl = product?.let { JsonPick.text(it, "imageUrl", "image") }.orEmpty()
+                val thumbUrl = product?.let { JsonPick.text(it, "thumbUrl", "thumb_url") }.orEmpty()
                 val brandName = brand?.let { JsonPick.text(it, "name") }.orEmpty()
                 val shelfName = location?.let { JsonPick.text(it, "name") }
                     ?: location?.let { JsonPick.text(it, "code") }.orEmpty()
@@ -337,6 +345,7 @@ class SyncRepository(
                     itemId = itemId,
                     locationId = locationId.ifBlank { existing?.locationId ?: "" },
                     imageUrl = imageUrl.ifBlank { existing?.imageUrl ?: "" },
+                    thumbUrl = thumbUrl.ifBlank { existing?.thumbUrl ?: "" },
                     pendingImagePath = existing?.pendingImagePath ?: "",
                     description = existing?.description ?: "",
                     updatedAt = now,
@@ -761,108 +770,200 @@ class SyncRepository(
     private suspend fun pushPendingLocked(limit: Int) {
         val now = System.currentTimeMillis()
         val items = syncDao.dueOperations(now, limit)
+        if (items.isEmpty()) return
+        // فاز ۳ (سرور da76fb2): صف چندتایی در یک RTT با /operations/batch تخلیه
+        // می‌شود؛ تک‌آیتم همان مسیر تک‌عملیاتی می‌ماند. اگر سرور قدیمی بود (404)،
+        // برای این نصب به مسیر تک‌به‌تک برمی‌گردیم.
+        if (items.size > 1 && batchSupported) {
+            if (pushBatch(items)) return
+        }
         for (item in items) {
-            // لاگ ساختاریافتهٔ همگام‌سازی: شناسه/نوع/وضعیت/شمارهٔ تلاش — هرگز توکن و رمز
-            Log.i(
-                TAG,
-                "▶ ارسال عملیات type=${item.type} id=${item.operationId} " +
-                    "device=${item.deviceId} وضعیت=${item.status} تلاش=${item.attempts} " +
-                    "url=${ApiConfig.url(ApiConfig.SYNC_OPERATIONS)}"
-            )
-            println("SalimvandSync ▶ SEND ${item.type} ${item.operationId} attempt=${item.attempts}")
+            sendSingle(item)
+        }
+    }
+
+    /**
+     * ارسال دسته‌ای (فاز ۳): ترتیب results همان ترتیب ارسال است و هر آیتم ack
+     * کامل خودش (شامل changes/cursor فاز ۲) را می‌گیرد؛ آیتم خراب فقط خودش
+     * failed می‌شود. برگشت false یعنی مسیر batch در دسترس نیست و باید
+     * تک‌به‌تک ارسال شود.
+     */
+    private suspend fun pushBatch(items: List<SyncQueueEntity>): Boolean {
+        val chunk = items.take(ApiConfig.SYNC_BATCH_LIMIT)
+        chunk.forEach { item ->
+            println("SalimvandSync ▶ SEND(batch) ${item.type} ${item.operationId} attempt=${item.attempts}")
             syncDao.update(item.copy(status = ApiConfig.STATUS_SENDING, updatedAt = System.currentTimeMillis()))
-            try {
-                val payload = runCatching { json.parseToJsonElement(item.payloadJson).jsonObject }
+        }
+        Log.i(TAG, "▶ ارسال دسته‌ای ${chunk.size} عملیات url=${ApiConfig.url(ApiConfig.SYNC_OPERATIONS_BATCH)}")
+        val requests = chunk.map { item ->
+            OperationRequest(
+                operationId = item.operationId,
+                deviceId = item.deviceId,
+                type = item.type,
+                payload = runCatching { json.parseToJsonElement(item.payloadJson).jsonObject }
                     .getOrElse { JsonObject(emptyMap()) }
-                val ack = api.sendOperation(
-                    OperationRequest(
-                        operationId = item.operationId,
-                        deviceId = item.deviceId,
-                        type = item.type,
-                        payload = payload
-                    )
-                )
-                if (ack.duplicate) {
-                    Log.i(TAG, "عملیات ${item.operationId} تکراری بود؛ استعلام وضعیت واقعی از سرور…")
-                    println("SalimvandSync ↻ DUPLICATE ${item.type} ${item.operationId} ack.status=${ack.status}")
-                }
-                when (ack.status?.lowercase()) {
-                    // سرور می‌تواند تضاد را داخل ack اعلام کند، نه فقط با 409
-                    "conflict", "conflicted" -> {
-                        markConflict(item, ack.conflictId ?: "تضاد اعلام‌شده در پاسخ سرور")
-                        refreshConflicts()
-                    }
-                    // برای تکراری‌ها همیشه از /operations/status وضعیت قطعی را بپرسیم،
-                    // چون ack دوبلیکیت برای رکوردهای failed پیام خطا را در خود ندارد.
-                    "failed", "rejected", "error" -> {
-                        if (ack.duplicate) {
-                            resolveDuplicateStatus(item)
-                        } else {
-                            val errorMsg = ack.error?.takeIf { it.isNotBlank() } ?: "سرور عملیات را رد کرد"
-                            val fullAck = runCatching { json.encodeToString(ack) }.getOrNull() ?: ack.toString()
-                            Log.e(TAG, "✗ عملیات ${item.operationId} توسط سرور رد شد: $errorMsg | ack=$fullAck")
-                            println("SalimvandSync ✗ SERVER-REJECTED ${item.type} ${item.operationId}: $errorMsg")
-                            println("SalimvandSync ✗ ACK-DUMP: $fullAck")
-                            markFailed(item, errorMsg)
-                        }
-                    }
-                    // applied / success / خالی (پاسخ قدیمی) → ثبت موفقیت
-                    else -> {
-                        val resultObj = ack.result?.jsonObjectOrNull()
-                        // تکراری با result خالی (یا ack اصلاً result نداشته) باید استعلام شود
-                        if (ack.duplicate && (resultObj == null || resultObj.isEmpty())) {
-                            resolveDuplicateStatus(item)
-                        } else {
-                            val resultJson = runCatching { json.encodeToString(ack) }.getOrNull()
-                            syncDao.update(
-                                item.copy(
-                                    status = ApiConfig.STATUS_APPLIED,
-                                    resultJson = resultJson,
-                                    lastError = null,
-                                    updatedAt = System.currentTimeMillis()
-                                )
-                            )
-                            Log.i(TAG, "✓ پاسخ ${item.operationId}: ${ack.status ?: "applied"} تکراری=${ack.duplicate}")
-                            println("SalimvandSync ✓ OK ${item.type} ${item.operationId} status=${ack.status ?: "applied"} dup=${ack.duplicate} changes=${ack.changes.size} cursor=${ack.cursor ?: "-"}")
-                            // فاز ۲: ack غنی‌شده — اول onApplied شناسه‌ها را جابه‌جا می‌کند
-                            // (draft → server id)، سپس changes های ack روی کش اعمال می‌شوند
-                            // تا snapshot authoritative سرور حرفِ آخر را بزند و cursor فقط
-                            // بعد از اعمال موفق جلو برود؛ دیگر pull/refetch کامل لازم نیست.
-                            onApplied(item, ack.serverId, ack.result, ackChangesApplied = ack.changes.isNotEmpty())
-                            applyAckChanges(ack)
-                        }
-                    }
-                }
-            } catch (e: ApiException) {
-                // کد وضعیت HTTP + پیام خوانای سرور — بدون بدنهٔ کامل و بدون دادهٔ حساس
-                Log.e(TAG, "✗ HTTP ${e.statusCode} برای ${item.operationId}: ${e.message.take(400)}")
-                val serverMsg = e.serverMessage().ifBlank { e.message.take(300) }
-                println("SalimvandSync ✗ HTTP-${e.statusCode} ${item.type} ${item.operationId}: ${serverMsg.take(600)}")
-                // سیاست مسیریابی خطا در routeForApiError (ApiError.kt) متمرکز است و
-                // تست‌های JVM همان مسیر production را پوشش می‌دهند:
-                //  401→WAITING_AUTH، 408/429/5xx→RETRY،
-                //  409 INSUFFICIENT_STOCK→CONFLICT، 409 دیگر (P2002 تکراری) و سایر 4xx→FAILED
-                when (routeForApiError(e.statusCode, e.message)) {
-                    SyncErrorRoute.WAITING_AUTH -> markWaitingAuth(item, e.message)
-                    SyncErrorRoute.RETRY -> scheduleRetry(item, serverMsg)
-                    SyncErrorRoute.CONFLICT -> markConflict(item, serverMsg)
-                    SyncErrorRoute.FAILED -> markFailed(
-                        item,
-                        serverMsg.ifBlank {
-                            if (e.statusCode == 409) "مقدار تکراری است؛ رکوردی با این مشخصات قبلاً ثبت شده"
-                            else "سرور درخواست را نپذیرفت (HTTP ${e.statusCode})"
-                        }
-                    )
-                }
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                println("SalimvandSync ⚠ CANCELLED ${item.type} ${item.operationId}")
-                throw e
-            } catch (e: Exception) {
-                Log.e(TAG, "✗ خطای شبکه/ناشناخته در ${item.type} ${item.operationId}: ${e.message}", e)
-                println("SalimvandSync ✗ EXCEPTION ${item.type} ${item.operationId}: ${e.javaClass.simpleName} ${e.message}")
-                e.stackTraceToString().lineSequence().take(10).forEach { println("SalimvandSync   at $it") }
-                scheduleRetry(item, e.message ?: "خطای شبکه")
+            )
+        }
+        val results = try {
+            api.sendOperationsBatch(requests)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: ApiException) {
+            if (e.statusCode == 404) {
+                // سرور هنوز فاز ۳ را ندارد؛ تا پایان عمر این پروسه تک‌به‌تک بفرست
+                batchSupported = false
+                Log.w(TAG, "batch endpoint در سرور نیست (404)؛ بازگشت به ارسال تکی")
+                return false
             }
+            println("SalimvandSync ✗ BATCH HTTP-${e.statusCode}: ${e.serverMessage().take(300)}")
+            return when (routeForApiError(e.statusCode, e.message)) {
+                // نشست نامعتبر یا خطای گذرا: یک تصمیم برای کل دسته کافی و درست است
+                SyncErrorRoute.WAITING_AUTH -> { chunk.forEach { markWaitingAuth(it, e.message) }; true }
+                SyncErrorRoute.RETRY -> { chunk.forEach { scheduleRetry(it, e.serverMessage().ifBlank { e.message.take(300) }) }; true }
+                // 4xx در سطح envelope دسته (نه آیتم): حکم قطعی fail/conflict برای
+                // تک‌تک آیتم‌ها ناعادلانه است؛ ارسال تکی به هر آیتم حکم دقیق خودش
+                // را می‌دهد (idempotent، پس ارسال دوباره امن است).
+                else -> false
+            }
+        } catch (e: Exception) {
+            println("SalimvandSync ✗ BATCH EXCEPTION ${e.javaClass.simpleName}: ${e.message}")
+            chunk.forEach { item -> scheduleRetry(item, e.message ?: "خطای شبکه") }
+            return true
+        }
+        // تطبیق نتیجه‌ها: اول با operationId، بعد به‌عنوان پشتیبان با اندیس (ترتیب تضمین‌شده)
+        val byId = results.associateBy { it.operationId }
+        chunk.forEachIndexed { index, item ->
+            val ack = byId[item.operationId] ?: results.getOrNull(index)
+            if (ack == null) {
+                // سرور برای این آیتم نتیجه نداد؛ ارسال دوباره امن است (idempotent)
+                scheduleRetry(item, "پاسخ دسته‌ای نتیجهٔ این عملیات را نداشت")
+            } else {
+                try {
+                    handleAck(item, ack)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w(TAG, "پردازش ack دسته‌ای ${item.operationId} ناموفق بود", e)
+                    scheduleRetry(item, e.message ?: "خطای پردازش پاسخ")
+                }
+            }
+        }
+        return true
+    }
+
+    private suspend fun sendSingle(item: SyncQueueEntity) {
+        // لاگ ساختاریافتهٔ همگام‌سازی: شناسه/نوع/وضعیت/شمارهٔ تلاش — هرگز توکن و رمز
+        Log.i(
+            TAG,
+            "▶ ارسال عملیات type=${item.type} id=${item.operationId} " +
+                "device=${item.deviceId} وضعیت=${item.status} تلاش=${item.attempts} " +
+                "url=${ApiConfig.url(ApiConfig.SYNC_OPERATIONS)}"
+        )
+        println("SalimvandSync ▶ SEND ${item.type} ${item.operationId} attempt=${item.attempts}")
+        syncDao.update(item.copy(status = ApiConfig.STATUS_SENDING, updatedAt = System.currentTimeMillis()))
+        try {
+            val payload = runCatching { json.parseToJsonElement(item.payloadJson).jsonObject }
+                .getOrElse { JsonObject(emptyMap()) }
+            val ack = api.sendOperation(
+                OperationRequest(
+                    operationId = item.operationId,
+                    deviceId = item.deviceId,
+                    type = item.type,
+                    payload = payload
+                )
+            )
+            handleAck(item, ack)
+        } catch (e: ApiException) {
+            routeSendException(item, e)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            println("SalimvandSync ⚠ CANCELLED ${item.type} ${item.operationId}")
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "✗ خطای شبکه/ناشناخته در ${item.type} ${item.operationId}: ${e.message}", e)
+            println("SalimvandSync ✗ EXCEPTION ${item.type} ${item.operationId}: ${e.javaClass.simpleName} ${e.message}")
+            e.stackTraceToString().lineSequence().take(10).forEach { println("SalimvandSync   at $it") }
+            scheduleRetry(item, e.message ?: "خطای شبکه")
+        }
+    }
+
+    /** پردازش ack یک عملیات — مشترک بین مسیر تکی و دسته‌ای (فاز ۳) */
+    private suspend fun handleAck(item: SyncQueueEntity, ack: OperationAck) {
+        if (ack.duplicate) {
+            Log.i(TAG, "عملیات ${item.operationId} تکراری بود؛ استعلام وضعیت واقعی از سرور…")
+            println("SalimvandSync ↻ DUPLICATE ${item.type} ${item.operationId} ack.status=${ack.status}")
+        }
+        when (ack.status?.lowercase()) {
+            // سرور می‌تواند تضاد را داخل ack اعلام کند، نه فقط با 409
+            "conflict", "conflicted" -> {
+                markConflict(item, ack.conflictId ?: "تضاد اعلام‌شده در پاسخ سرور")
+                refreshConflicts()
+            }
+            // برای تکراری‌ها همیشه از /operations/status وضعیت قطعی را بپرسیم،
+            // چون ack دوبلیکیت برای رکوردهای failed پیام خطا را در خود ندارد.
+            "failed", "rejected", "error" -> {
+                if (ack.duplicate) {
+                    resolveDuplicateStatus(item)
+                } else {
+                    val errorMsg = ack.error?.takeIf { it.isNotBlank() } ?: "سرور عملیات را رد کرد"
+                    val fullAck = runCatching { json.encodeToString(ack) }.getOrNull() ?: ack.toString()
+                    Log.e(TAG, "✗ عملیات ${item.operationId} توسط سرور رد شد: $errorMsg | ack=$fullAck")
+                    println("SalimvandSync ✗ SERVER-REJECTED ${item.type} ${item.operationId}: $errorMsg")
+                    println("SalimvandSync ✗ ACK-DUMP: $fullAck")
+                    markFailed(item, errorMsg)
+                }
+            }
+            // applied / success / خالی (پاسخ قدیمی) → ثبت موفقیت
+            else -> {
+                val resultObj = ack.result?.jsonObjectOrNull()
+                // تکراری با result خالی (یا ack اصلاً result نداشته) باید استعلام شود
+                if (ack.duplicate && (resultObj == null || resultObj.isEmpty())) {
+                    resolveDuplicateStatus(item)
+                } else {
+                    val resultJson = runCatching { json.encodeToString(ack) }.getOrNull()
+                    syncDao.update(
+                        item.copy(
+                            status = ApiConfig.STATUS_APPLIED,
+                            resultJson = resultJson,
+                            lastError = null,
+                            updatedAt = System.currentTimeMillis()
+                        )
+                    )
+                    Log.i(TAG, "✓ پاسخ ${item.operationId}: ${ack.status ?: "applied"} تکراری=${ack.duplicate}")
+                    println("SalimvandSync ✓ OK ${item.type} ${item.operationId} status=${ack.status ?: "applied"} dup=${ack.duplicate} changes=${ack.changes.size} cursor=${ack.cursor ?: "-"}")
+                    // فاز ۲: ack غنی‌شده — اول onApplied شناسه‌ها را جابه‌جا می‌کند
+                    // (draft → server id)، سپس changes های ack روی کش اعمال می‌شوند
+                    // تا snapshot authoritative سرور حرفِ آخر را بزند و cursor فقط
+                    // بعد از اعمال موفق جلو برود؛ دیگر pull/refetch کامل لازم نیست.
+                    onApplied(item, ack.serverId, ack.result, ackChangesApplied = ack.changes.isNotEmpty())
+                    applyAckChanges(ack)
+                }
+            }
+        }
+    }
+
+    /**
+     * سیاست مسیریابی خطاهای HTTP — مشترک بین ارسال تکی و دسته‌ای (فاز ۳).
+     * منطق در routeForApiError (ApiError.kt) متمرکز است و تست‌های JVM همان
+     * مسیر production را پوشش می‌دهند:
+     *  401→WAITING_AUTH، 408/429/5xx→RETRY،
+     *  409 INSUFFICIENT_STOCK→CONFLICT، 409 دیگر (P2002 تکراری) و سایر 4xx→FAILED
+     */
+    private suspend fun routeSendException(item: SyncQueueEntity, e: ApiException) {
+        // کد وضعیت HTTP + پیام خوانای سرور — بدون بدنهٔ کامل و بدون دادهٔ حساس
+        Log.e(TAG, "✗ HTTP ${e.statusCode} برای ${item.operationId}: ${e.message.take(400)}")
+        val serverMsg = e.serverMessage().ifBlank { e.message.take(300) }
+        println("SalimvandSync ✗ HTTP-${e.statusCode} ${item.type} ${item.operationId}: ${serverMsg.take(600)}")
+        when (routeForApiError(e.statusCode, e.message)) {
+            SyncErrorRoute.WAITING_AUTH -> markWaitingAuth(item, e.message)
+            SyncErrorRoute.RETRY -> scheduleRetry(item, serverMsg)
+            SyncErrorRoute.CONFLICT -> markConflict(item, serverMsg)
+            SyncErrorRoute.FAILED -> markFailed(
+                item,
+                serverMsg.ifBlank {
+                    if (e.statusCode == 409) "مقدار تکراری است؛ رکوردی با این مشخصات قبلاً ثبت شده"
+                    else "سرور درخواست را نپذیرفت (HTTP ${e.statusCode})"
+                }
+            )
         }
     }
 
@@ -1073,6 +1174,9 @@ class SyncRepository(
             listOf(
                 entity.copy(
                     imageUrl = imageUrl.ifBlank { entity.imageUrl },
+                    // فاز ۳: بلافاصله پس از آپلود، thumb با همان قاعدهٔ سرور مشتق
+                    // می‌شود تا فهرست‌ها بدون منتظر ماندن برای pull بعدی سبک بمانند
+                    thumbUrl = EntityMapper.thumbFromImageUrl(imageUrl.ifBlank { entity.imageUrl }),
                     pendingImagePath = "",
                     updatedAt = System.currentTimeMillis()
                 )
@@ -1705,7 +1809,9 @@ class SyncRepository(
                 )
                 "status" -> updated.copy(status = value)
                 "description" -> updated.copy(description = value)
-                "imageUrl" -> updated.copy(imageUrl = value)
+                // فاز ۳: فهرست‌ها thumbUrl را می‌خوانند؛ برای ویرایش محلی همان
+                // مقدار (مشتق‌شده با قاعدهٔ سرور) در هر دو فیلد می‌نشیند
+                "imageUrl" -> updated.copy(imageUrl = value, thumbUrl = EntityMapper.thumbFromImageUrl(value))
                 "unit" -> updated.copy(unit = value)
                 else -> updated
             }
@@ -1812,6 +1918,7 @@ private fun ProductDto.toEntity(now: Long, serverStock: Int? = null, itemId: Str
         itemId = itemId,
         locationId = locationId.orEmpty(),
         imageUrl = imageUrl ?: image.orEmpty(),
+        thumbUrl = thumbUrl.orEmpty(),
         updatedAt = now,
         deletedAt = if (deletedAt.isNullOrBlank()) null else now,
         isLocalDraft = false

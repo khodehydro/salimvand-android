@@ -117,6 +117,8 @@ object EntityMapper {
             val arr = (scope as? JsonObject)?.let { JsonPick.child(it, "images", "photos", "pictures") } as? JsonArray
             arr?.firstOrNull()?.let { JsonPick.text(it, "url", "path", "src", "image", "thumbnail") }
         }
+        // فاز ۳ (سرور da76fb2): نسخهٔ ۴۰۰px برای فهرست/گرید — null یعنی بدون تصویر
+        val thumb = pickText(scopes, "thumbUrl", "thumb_url")
 
         return ProductEntity(
             id = id,
@@ -140,6 +142,7 @@ object EntityMapper {
             locationId = JsonPick.text(raw, "locationId", "location_id").orEmpty()
                 .ifBlank { idOf(locationNode) },
             imageUrl = absImageUrl(directImage ?: arrayImage),
+            thumbUrl = absImageUrl(thumb),
             description = pickText(scopes, "description", "desc", "details", "comment").orEmpty(),
             updatedAt = now,
             deletedAt = deletedAt(raw, now),
@@ -478,6 +481,18 @@ object EntityMapper {
         if (value.isBlank()) return ""
         if (value.startsWith("http://") || value.startsWith("https://")) return value
         return if (value.startsWith("/")) ApiConfig.WEB_BASE + value else ApiConfig.WEB_BASE + "/" + value
+    }
+
+    /**
+     * فاز ۳: مشتق‌کردن آدرس thumb از imageUrl با همان قاعدهٔ سرور
+     * (productThumbUrl): سرویس مدیا کنار هر large.webp یک small.webp (۴۰۰px)
+     * می‌سازد. اگر الگو نخورد (URL خارجی/legacy) همان آدرس اصلی برمی‌گردد.
+     */
+    fun thumbFromImageUrl(imageUrl: String): String {
+        if (imageUrl.isBlank()) return ""
+        return if (imageUrl.endsWith("/large.webp")) {
+            imageUrl.removeSuffix("/large.webp") + "/small.webp"
+        } else imageUrl
     }
 
     /** ردیف + اشیاء تو در توی محصول */

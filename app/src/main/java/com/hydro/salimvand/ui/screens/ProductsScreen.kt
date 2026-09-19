@@ -759,7 +759,10 @@ private fun ProductThumb(product: Product, category: Category?) {
     val colors = LocalAppColors.current
     // بسیاری از محصولات تصویر ندارند. برای آن‌ها ساخت painter و request مربوط به
     // Coil بی‌فایده بود؛ آیکون دسته هم placeholder سبک‌تر و خواناتری است.
-    val imageModel = product.imageUrl.ifBlank { product.pendingImagePath }
+    // فاز ۳ (سرور da76fb2): فهرست‌ها فقط thumbUrl سبک (۴۰۰px) را بار می‌کنند؛
+    // imageUrl کامل مخصوص صفحهٔ جزئیات است (migration 11→12 کش قدیمی را با
+    // همان قاعدهٔ سرور backfill می‌کند). pendingImagePath فایل محلی draft است.
+    val imageModel = product.thumbUrl.ifBlank { product.pendingImagePath }
     Box(
         modifier = Modifier
             .size(56.dp)

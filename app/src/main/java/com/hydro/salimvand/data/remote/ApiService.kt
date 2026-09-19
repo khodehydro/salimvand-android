@@ -173,7 +173,7 @@ class ApiService(private val store: SecureStore) {
     private suspend inline fun <reified T, reified B : Any> post(path: String, body: B): T {
         val payload = json.encodeToString<B>(body)
         val url = ApiConfig.url(path)
-        val isSyncOp = path == ApiConfig.SYNC_OPERATIONS
+        val isSyncOp = path == ApiConfig.SYNC_OPERATIONS || path == ApiConfig.SYNC_OPERATIONS_BATCH
         if (isSyncOp) {
             println("SalimvandSync → HTTP POST $url payload=${payload.take(800)}")
         }
@@ -460,6 +460,17 @@ class ApiService(private val store: SecureStore) {
         get(ApiConfig.SYNC_PULL, mapOf("cursor" to cursor, "limit" to limit.toString()))
 
     suspend fun sendOperation(request: OperationRequest): OperationAck = post(ApiConfig.SYNC_OPERATIONS, request)
+
+    /**
+     * فاز ۳ (سرور da76fb2): ارسال دسته‌ای صف — یک RTT برای چند عملیات.
+     * ترتیب results همان ترتیب operations است و هر عضو ack کامل خودش را دارد؛
+     * آیتم خراب فقط خودش failed می‌شود، نه کل دسته.
+     */
+    suspend fun sendOperationsBatch(requests: List<OperationRequest>): List<OperationAck> =
+        post<BatchOperationsResponse, BatchOperationsRequest>(
+            ApiConfig.SYNC_OPERATIONS_BATCH,
+            BatchOperationsRequest(requests)
+        ).results
 
     suspend fun operationStatuses(operationIds: List<String>): List<OperationStatusDto> {
         val raw = responseBodyOrThrow(

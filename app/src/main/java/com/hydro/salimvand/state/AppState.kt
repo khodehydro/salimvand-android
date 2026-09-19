@@ -2149,6 +2149,7 @@ private fun ProductEntity.toProduct(): Product = Product(
     },
     isLocalDraft = isLocalDraft,
     imageUrl = imageUrl,
+    thumbUrl = thumbUrl,
     pendingImagePath = pendingImagePath,
     description = description,
     priceUpdatedAtJalali = priceUpdatedAtJalali

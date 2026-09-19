@@ -97,6 +97,12 @@ data class ProductEntity(
     val itemId: String = "",
     val locationId: String = "",
     val imageUrl: String = "",
+    /**
+     * فاز ۳ (سرور da76fb2): نسخهٔ ۴۰۰ پیکسلی تصویر (small.webp) برای فهرست/گرید.
+     * خالی یعنی سرور thumb نداده (بدون تصویر یا کش قدیمی)؛ imageUrl فقط برای
+     * صفحهٔ جزئیات است.
+     */
+    val thumbUrl: String = "",
     /** مسیر فایل محلی تصویرِ در انتظار آپلود */
     val pendingImagePath: String = "",
     val description: String = "",

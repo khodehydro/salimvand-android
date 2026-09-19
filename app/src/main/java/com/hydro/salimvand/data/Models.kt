@@ -84,6 +84,11 @@ data class Product(
     val itemId: String = "",
     /** آدرس مستقیم تصویر (قابل استفاده در Coil)؛ خالی یعنی بدون تصویر */
     val imageUrl: String = "",
+    /**
+     * فاز ۳: نسخهٔ ۴۰۰px تصویر (small.webp) مخصوص فهرست/گرید؛ خالی یعنی سرور
+     * thumb نداده. صفحهٔ جزئیات همچنان imageUrl کامل را بارگذاری می‌کند.
+     */
+    val thumbUrl: String = "",
     /** مسیر فایل محلی تصویرِ در انتظار آپلود (پس از applied شدن آپلود می‌شود) */
     val pendingImagePath: String = "",
     val description: String = "",

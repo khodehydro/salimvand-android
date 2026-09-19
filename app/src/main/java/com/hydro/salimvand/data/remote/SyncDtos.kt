@@ -152,6 +152,8 @@ data class ProductDto(
     val price: JsonElement? = null,
     val imageUrl: String? = null,
     val image: String? = null,
+    /** فاز ۳ (سرور da76fb2): نسخهٔ ۴۰۰px تصویر برای فهرست/گرید؛ null = بدون تصویر */
+    val thumbUrl: String? = null,
     val unit: String? = null,
     val status: String? = null,
     val updatedAt: String? = null,
@@ -242,6 +244,17 @@ data class OperationAck(
 
 @Serializable
 data class StatusRequest(val operationIds: List<String>)
+
+/**
+ * فاز ۳ (سرور da76fb2): تخلیهٔ صف در یک رفت‌وبرگشت.
+ * POST /sync/operations/batch — حداکثر ۵۰ عملیات، ترتیب حفظ می‌شود و هر آیتم
+ * همان ack تک‌عملیاتی (شامل changes/cursor فاز ۲) را در results می‌گیرد.
+ */
+@Serializable
+data class BatchOperationsRequest(val operations: List<OperationRequest>)
+
+@Serializable
+data class BatchOperationsResponse(val results: List<OperationAck> = emptyList())
 
 @Serializable
 data class OperationStatusDto(

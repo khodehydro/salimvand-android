@@ -20,7 +20,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         DraftInvoiceEntity::class,
         ServerInvoiceEntity::class
     ],
-    version = 11,
+    version = 12,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -112,6 +112,26 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * فاز ۳ سرور (da76fb2): ستون thumbUrl — نسخهٔ ۴۰۰px تصویر محصول برای
+         * فهرست/گرید. مقدار اولیه خالی است و با اولین bootstrap/pull پر می‌شود.
+         */
+        private val MIGRATION_11_12 = object : Migration(11, 12) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE products ADD COLUMN thumbUrl TEXT NOT NULL DEFAULT ''")
+                // Backfill کش قدیمی با همان قاعدهٔ productThumbUrl سرور:
+                // مدیا کنار هر large.webp یک small.webp (۴۰۰px) دارد؛
+                // URLهای دیگر (خارجی/legacy) همان imageUrl می‌مانند.
+                db.execSQL(
+                    "UPDATE products SET thumbUrl = CASE " +
+                        "WHEN imageUrl LIKE '%/large.webp' " +
+                        "THEN substr(imageUrl, 1, length(imageUrl) - length('large.webp')) || 'small.webp' " +
+                        "ELSE imageUrl END " +
+                        "WHERE imageUrl != ''"
+                )
+            }
+        }
+
         fun build(context: Context): AppDatabase =
             Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, DB_NAME)
                 .addMigrations(
@@ -119,7 +139,8 @@ abstract class AppDatabase : RoomDatabase() {
                     MIGRATION_7_8,
                     MIGRATION_8_9,
                     MIGRATION_9_10,
-                    MIGRATION_10_11
+                    MIGRATION_10_11,
+                    MIGRATION_11_12
                 )
                 .fallbackToDestructiveMigration()
                 .build()

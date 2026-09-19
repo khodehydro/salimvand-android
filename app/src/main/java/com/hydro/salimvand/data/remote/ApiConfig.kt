@@ -31,6 +31,10 @@ object ApiConfig {
     const val SYNC_BOOTSTRAP = "/sync/bootstrap"
     const val SYNC_PULL = "/sync/pull"
     const val SYNC_OPERATIONS = "/sync/operations"
+    /** فاز ۳: تخلیهٔ صف در یک رفت‌وبرگشت (حداکثر ۵۰ عملیات، FIFO تضمین‌شده) */
+    const val SYNC_OPERATIONS_BATCH = "/sync/operations/batch"
+    /** سقف رسمی سرور برای اندازهٔ هر دسته */
+    const val SYNC_BATCH_LIMIT = 50
     const val SYNC_OPERATIONS_STATUS = "/sync/operations/status"
     const val SYNC_CONFLICTS = "/sync/conflicts"
     // ممنوع (قرارداد 5d71ef4): GET /sync/operations وجود ندارد و
