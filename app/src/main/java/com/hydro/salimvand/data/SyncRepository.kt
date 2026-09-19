@@ -789,7 +789,13 @@ class SyncRepository(
                         refreshConflicts()
                     }
                     "failed", "rejected", "error" -> {
-                        markFailed(item, "سرور عملیات را رد کرد")
+                        val errorMsg = ack.error?.takeIf { it.isNotBlank() }
+                            ?: "سرور عملیات را رد کرد"
+                        val fullAck = runCatching { json.encodeToString(ack) }.getOrNull() ?: ack.toString()
+                        Log.e(TAG, "✗ عملیات ${item.operationId} توسط سرور رد شد: $errorMsg | ack=$fullAck | payload=${item.payloadJson.take(800)}")
+                        println("SalimvandSync ✗ SERVER-REJECTED ${item.type} ${item.operationId}: $errorMsg")
+                        println("SalimvandSync ✗ ACK-DUMP: $fullAck")
+                        markFailed(item, errorMsg)
                     }
                     // applied / success / خالی (پاسخ قدیمی) → ثبت موفقیت
                     else -> {

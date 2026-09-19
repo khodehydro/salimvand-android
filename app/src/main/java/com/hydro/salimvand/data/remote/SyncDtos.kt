@@ -227,7 +227,9 @@ data class OperationAck(
     val result: JsonElement? = null,
     val conflictId: String? = null,
     /** اگر true باشد یعنی همین operationId قبلاً اعمال شده (تکرار امن) */
-    val duplicate: Boolean = false
+    val duplicate: Boolean = false,
+    /** پیام خطای سرور در صورت failed/rejected/error */
+    val error: String? = null
 )
 
 @Serializable
