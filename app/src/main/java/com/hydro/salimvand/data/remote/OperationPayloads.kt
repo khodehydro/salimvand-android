@@ -48,24 +48,53 @@ object OperationPayloads {
     /**
      * تصویر جزو create نیست و بعد از applied شدن محصول آپلود می‌شود.
      *
-     * قرارداد فعلی Sync برای `product.create` فقط اطلاعات Catalog را persist
-     * می‌کند. فیلدهای InventoryItem مانند بارکد، برند، قیمت، حداقل موجودی، قفسه
-     * و موجودی اولیه در این Command توسط Backend اعمال نمی‌شوند؛ عمداً اینجا
-     * فرستاده نمی‌شوند تا برنامه ثبت دادهٔ نادیده‌گرفته‌شده را موفق اعلام نکند.
+     * از نسخهٔ جدید CatalogAdminService، آبجکت تودرتوی `inventory` شامل
+     * brandId/barcode/prices/locationId/initialQuantity در همان تراکنش اعمال
+     * می‌شود، پس یک product.create می‌تواند هم کاتالوگ و هم قلم انبار را بسازد.
+     * اگر barcode خالی بماند سرور خودش EAN-13 معتبر تولید می‌کند.
      */
     fun productCreate(
         name: String,
         categoryId: String?,
         partNumber: String?,
         description: String?,
-        status: String? = null
+        status: String? = null,
+        inventory: InventoryDraft? = null
     ): JsonObject = buildJsonObject {
         put("name", name.trim())
         if (!categoryId.isNullOrBlank()) put("categoryId", categoryId)
         if (!partNumber.isNullOrBlank()) put("partNumber", partNumber.trim())
         if (!description.isNullOrBlank()) put("description", description.trim())
         if (!status.isNullOrBlank()) put("status", status)
+        if (inventory != null) {
+            putJsonObject("inventory") {
+                if (!inventory.brandId.isNullOrBlank()) put("brandId", inventory.brandId)
+                if (!inventory.barcode.isNullOrBlank()) {
+                    val digits = inventory.barcode.filter(Char::isDigit)
+                    if (digits.length in 4..20) put("barcode", digits)
+                }
+                if (inventory.purchasePrice != null && inventory.purchasePrice > 0)
+                    put("purchasePrice", inventory.purchasePrice.toString())
+                if (inventory.salePrice != null && inventory.salePrice > 0)
+                    put("salePrice", inventory.salePrice.toString())
+                if (inventory.minStock != null && inventory.minStock >= 0)
+                    put("minStock", inventory.minStock)
+                if (!inventory.locationId.isNullOrBlank()) put("locationId", inventory.locationId)
+                put("initialQuantity", inventory.initialQuantity ?: 0)
+            }
+        }
     }
+
+    /** مشخصات اولین قلم موجودی که همراه با product.create ارسال می‌شود. */
+    data class InventoryDraft(
+        val brandId: String? = null,
+        val barcode: String? = null,
+        val purchasePrice: Long? = null,
+        val salePrice: Long? = null,
+        val minStock: Int? = null,
+        val locationId: String? = null,
+        val initialQuantity: Int? = 0
+    )
 
     /** فیلدهایی که CatalogAdminService در `product.update` واقعاً persist می‌کند. */
     private val PRODUCT_UPDATE_KEYS = setOf("name", "description", "partNumber", "categoryId", "status")

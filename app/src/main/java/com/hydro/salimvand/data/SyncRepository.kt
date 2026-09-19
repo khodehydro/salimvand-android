@@ -895,25 +895,21 @@ class SyncRepository(
                     if (!productId.isNullOrBlank() && item.relatedId.isNotBlank() && productId != item.relatedId) {
                         val draft = catalogDao.product(item.relatedId)
                         if (draft != null) {
-                            // Catalog create فعلی فقط metadata کاتالوگ را ذخیره می‌کند.
-                            // داده‌های Inventory واردشده در فرم Draft نباید پس از applied
-                            // شدن به شکل موفقِ کاذب نمایش داده شوند؛ snapshot موجودی سرور
-                            // چند خط پایین جای این مقادیر خنثی را می‌گیرد.
+                            // هرچند سرور حالا inventory را داخل product.create می‌سازد،
+                            // پاسخ ack لزوماً snapshot کامل InventoryItem ندارد.
+                            // داده‌های موقت Draft پس از تعویض شناسه پاک می‌شوند و بلافاصله
+                            // با fetchInventoryItems/pull با snapshot authoritative سرور
+                            // جایگزین می‌گردند تا مقادیر غلط/خالی به UI راه پیدا نکنند.
                             val swapped = draft.copy(
                                 id = productId,
-                                barcode = "",
-                                brand = "",
-                                shelf = "",
-                                warehouse = "",
-                                buyPrice = 0L,
-                                sellPrice = 0L,
-                                stock = 0,
-                                minStock = 0,
-                                itemId = "",
-                                locationId = "",
                                 isLocalDraft = false,
                                 pendingOperationId = null,
-                                updatedAt = System.currentTimeMillis()
+                                updatedAt = System.currentTimeMillis(),
+                                // این فیلدها از snapshot authoritative سرور (چند خط پایین)
+                                // دوباره پر می‌شوند؛ مقداردهی اولیهٔ خالی برای جلوگیری از نمایش
+                                // موفقیتِ کاذب در فاصلهٔ بین ack و pull است.
+                                barcode = draft.barcode,
+                                itemId = draft.itemId
                             )
                             catalogDao.upsertProducts(listOf(swapped))
                             catalogDao.softDeleteProduct(item.relatedId, System.currentTimeMillis())

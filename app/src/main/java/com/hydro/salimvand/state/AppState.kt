@@ -472,20 +472,32 @@ class AppState(private val scope: CoroutineScope) {
     fun createProduct(draft: ProductDraft): Boolean {
         val id = "local-${System.currentTimeMillis()}"
         val codeNumber = 1000 + products.size + 1
+        val brandName = draft.brand.trim().ifBlank { "بدون برند" }
+        // پیدا کردن brandId از لیست برندهای سرور (اگر کاربر از لیست انتخاب کرده باشد)
+        val resolvedBrandId = draft.brandId.ifBlank {
+            brands.firstOrNull { it.name == draft.brand.trim() }?.id.orEmpty()
+        }
+        val resolvedShelfCode = draft.shelf.ifBlank { shelves.firstOrNull()?.code.orEmpty() }
+        val resolvedShelfId = draft.shelfId.ifBlank {
+            shelves.firstOrNull { it.code == draft.shelf || it.name == draft.shelf }?.id.orEmpty()
+        }
+        val buyPriceRial = EntityMapper.tomanToRial(draft.buyPrice.normDigits().filter(Char::isDigit).toLongOrNull() ?: 0L)
+        val sellPriceRial = EntityMapper.tomanToRial(draft.sellPrice.normDigits().filter(Char::isDigit).toLongOrNull() ?: 0L)
+        val stockQty = draft.stock.normDigits().filter(Char::isDigit).toIntOrNull() ?: 0
+        val minStockVal = draft.minStock.normDigits().filter(Char::isDigit).toIntOrNull() ?: 0
         val product = Product(
             id = id,
             name = draft.name.trim(),
             code = "PRD-$codeNumber",
             partNumber = draft.partNumber.trim().ifBlank { "—" },
-            barcode = draft.barcode.trim().ifBlank { generateBarcode() },
+            barcode = draft.barcode.trim().ifBlank { "" }, // خالی = سرور EAN-13 تولید می‌کند
             categoryId = draft.categoryId,
-            brand = draft.brand.trim().ifBlank { "بدون برند" },
-            shelf = draft.shelf.ifBlank { shelves.firstOrNull()?.code.orEmpty() },
-            // ورودی کاربر تومان است (حتی با ارقام فارسی)؛ دامین ریال نگه می‌دارد (قرارداد 5d71ef4)
-            buyPrice = EntityMapper.tomanToRial(draft.buyPrice.normDigits().filter(Char::isDigit).toLongOrNull() ?: 0L),
-            sellPrice = EntityMapper.tomanToRial(draft.sellPrice.normDigits().filter(Char::isDigit).toLongOrNull() ?: 0L),
-            stock = draft.stock.normDigits().filter(Char::isDigit).toIntOrNull() ?: 0,
-            minStock = draft.minStock.normDigits().filter(Char::isDigit).toIntOrNull() ?: 0,
+            brand = brandName,
+            shelf = resolvedShelfCode,
+            buyPrice = buyPriceRial,
+            sellPrice = sellPriceRial,
+            stock = stockQty,
+            minStock = minStockVal,
             unit = draft.unit.ifBlank { "عدد" },
             status = draft.status,
             syncStatus = SyncStatus.PENDING,
@@ -495,14 +507,12 @@ class AppState(private val scope: CoroutineScope) {
         )
         val repository = repositoryOrNull
         if (repository != null && (!categoriesFromServer || draft.categoryId.isBlank())) {
-            // CatalogAdminService سمت سرور categoryId معتبر را برای product.create الزامی می‌داند.
             showToast("برای ثبت محصول، ابتدا دسته‌بندی‌های سرور را دریافت و یک دسته انتخاب کنید.")
             return false
         }
         products = listOf(product) + products
 
         if (repository == null) {
-            // حالت نمونه (بدون اتصال به سرور)
             enqueue("product.create", "ایجاد محصول ${product.name}") {
                 updateProduct(id) { it.copy(isLocalDraft = false, syncStatus = SyncStatus.APPLIED) }
                 showToast("محصول «${product.name}» در سرور ثبت شد.")
@@ -512,19 +522,32 @@ class AppState(private val scope: CoroutineScope) {
             return true
         }
 
+        // ارسال inventory فقط وقتی که حداقل یکی از فیلدهای موجودی توسط کاربر پر شده باشد
+        val hasInventoryData = resolvedBrandId.isNotBlank() ||
+            draft.barcode.isNotBlank() || buyPriceRial > 0 || sellPriceRial > 0 ||
+            resolvedShelfId.isNotBlank() || stockQty > 0 || minStockVal > 0
+        val inventoryDraft = if (hasInventoryData) {
+            OperationPayloads.InventoryDraft(
+                brandId = resolvedBrandId.ifBlank { null },
+                barcode = draft.barcode.trim().ifBlank { null },
+                purchasePrice = buyPriceRial.takeIf { it > 0 },
+                salePrice = sellPriceRial.takeIf { it > 0 },
+                minStock = minStockVal.takeIf { it > 0 },
+                locationId = resolvedShelfId.ifBlank { null },
+                initialQuantity = stockQty
+            )
+        } else null
+
         scope.launch {
             try {
-                // Draft و Command در یک تراکنش Room ثبت می‌شوند تا Worker نتواند
-                // پیش از ذخیرهٔ Draft، پاسخ applied را دریافت کند.
                 repository.enqueueProductCreate(
                     payload = OperationPayloads.productCreate(
                         name = product.name,
-                        // شناسهٔ نمونه هرگز به سرور فرستاده نمی‌شود.
-                        // categoryId در قرارداد Catalog اجباری است.
                         categoryId = product.categoryId.takeIf { categoriesFromServer && it.isNotBlank() },
                         partNumber = product.partNumber.takeIf { it.isNotBlank() && it != "—" },
                         description = product.description.takeIf { it.isNotBlank() },
-                        status = product.status.name.lowercase()
+                        status = product.status.name.lowercase(),
+                        inventory = inventoryDraft
                     ),
                     title = "ایجاد محصول ${product.name}",
                     localProduct = ProductEntity(
@@ -542,16 +565,14 @@ class AppState(private val scope: CoroutineScope) {
                         minStock = product.minStock,
                         unit = product.unit,
                         status = product.status.name.lowercase(),
+                        locationId = resolvedShelfId,
                         pendingImagePath = product.pendingImagePath,
                         description = product.description,
                         updatedAt = System.currentTimeMillis(),
                         isLocalDraft = true
                     )
                 )
-                showToast(
-                    "محصول کاتالوگ در صف ارسال قرار گرفت. برای ثبت قیمت و مشخصات موجودی، " +
-                        "ابتدا باید قلم موجودی آن در سرور ایجاد شود."
-                )
+                showToast("محصول جدید با مشخصات انبار در صف ارسال قرار گرفت.")
                 repository.pushNow()
             } catch (e: Exception) {
                 updateProduct(id) { it.copy(syncStatus = SyncStatus.FAILED) }

@@ -269,6 +269,8 @@ data class ProductDraft(
     val name: String = "",
     val categoryId: String = "",
     val brand: String = "",
+    /** شناسهٔ برند برای ارسال در inventory.brandId (هنگام ثبت از لیست برندها پیدا می‌شود) */
+    val brandId: String = "",
     val partNumber: String = "",
     val barcode: String = "",
     val buyPrice: String = "",
@@ -276,6 +278,8 @@ data class ProductDraft(
     val stock: String = "",
     val minStock: String = "3",
     val shelf: String = "",
+    /** شناسهٔ قفسه (locationId) برای ارسال در inventory.locationId */
+    val shelfId: String = "",
     val status: ProductStatus = ProductStatus.ACTIVE,
     val description: String = "",
     /** مسیر فایل محلی تصویر انتخاب‌شده (در کش برنامه) برای آپلود پس از ثبت */

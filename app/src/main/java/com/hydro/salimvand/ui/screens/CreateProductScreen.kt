@@ -1,6 +1,7 @@
 package com.hydro.salimvand.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,11 +19,18 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CameraAlt
+import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material.icons.outlined.QrCode2
 import androidx.compose.material.icons.outlined.Save
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -35,16 +43,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.hydro.salimvand.data.Brand
 import com.hydro.salimvand.data.CategoryIcon
 import com.hydro.salimvand.data.Product
 import com.hydro.salimvand.data.ProductDraft
 import com.hydro.salimvand.data.ProductStatus
+import com.hydro.salimvand.data.Shelf
 import com.hydro.salimvand.state.AppSheetState
 import com.hydro.salimvand.state.AppState
 import com.hydro.salimvand.ui.components.AppButton
+import com.hydro.salimvand.ui.components.AppButtonVariant
 import com.hydro.salimvand.ui.components.AppCard
 import com.hydro.salimvand.ui.components.AppFilterChip
 import com.hydro.salimvand.ui.components.AppSegmented
@@ -58,8 +70,9 @@ import com.hydro.salimvand.ui.theme.LocalAppColors
 import com.hydro.salimvand.util.money
 import com.hydro.salimvand.util.moneyRial
 import com.hydro.salimvand.util.num
+import java.security.SecureRandom
 
-/** تب ۳: ایجاد محصول */
+/** تب ۳: ایجاد محصول — هم کاتالوگ و هم موجودی/قیمت/برند/قفسه در یک فرم */
 @Composable
 fun CreateProductScreen(state: AppState, listState: LazyListState) {
     val colors = LocalAppColors.current
@@ -68,28 +81,49 @@ fun CreateProductScreen(state: AppState, listState: LazyListState) {
     var categoryId by rememberSaveable { mutableStateOf("") }
     var partNumber by rememberSaveable { mutableStateOf("") }
     var description by rememberSaveable { mutableStateOf("") }
-    // تصویر: فایل محلی در کش (پس از ثبت محصول در سرور آپلود می‌شود — قرارداد 5d71ef4 §۷)
     var imagePath by rememberSaveable { mutableStateOf("") }
     val context = androidx.compose.ui.platform.LocalContext.current
     val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         imagePath = if (uri == null) "" else copyPickedImageToCache(context, uri).orEmpty()
     }
     var status by rememberSaveable { mutableStateOf(ProductStatus.ACTIVE) }
+
+    // فیلدهای انبار/قیمت/برند/قفسه
+    var brandId by rememberSaveable { mutableStateOf("") }
+    var barcode by rememberSaveable { mutableStateOf("") }
+    var buyPrice by rememberSaveable { mutableStateOf("") }
+    var sellPrice by rememberSaveable { mutableStateOf("") }
+    var stock by rememberSaveable { mutableStateOf("") }
+    var minStock by rememberSaveable { mutableStateOf("3") }
+    var shelfId by rememberSaveable { mutableStateOf("") }
+
     var submitted by rememberSaveable { mutableStateOf(false) }
-    // قفل «یک عملیات در هر کلیک»: تا پایان ثبت، کلیک دوباره عملیات جدید نمی‌سازد
     var creating by rememberSaveable { mutableStateOf(false) }
 
-    // پیش‌انتخاب دسته از دادهٔ واقعی سرور (نه شناسهٔ نمایشی)
+    // وقتی لیست برندها/قفسه‌ها از سرور رسید؛ اگر هنوز انتخاب نکرده‌ایم، مورد اول را پیش‌انتخاب کن
+    LaunchedEffect(state.brands) {
+        if (brandId.isEmpty() && state.brands.isNotEmpty()) brandId = state.brands.first().id
+    }
+    LaunchedEffect(state.shelves) {
+        if (shelfId.isEmpty() && state.shelves.isNotEmpty()) shelfId = state.shelves.first().id
+    }
     LaunchedEffect(state.categories) {
-        if (categoryId.isEmpty()) {
-            state.categories.firstOrNull { it.id != "all" }?.let { categoryId = it.id }
-        }
+        if (categoryId.isEmpty()) state.categories.firstOrNull { it.id != "all" }?.let { categoryId = it.id }
     }
 
     val nameError = submitted && name.trim().length < 3
     val categoryError = submitted && (categoryId.isBlank() || !state.categoriesFromServer)
+    val selectedBrand: Brand? = state.brands.firstOrNull { it.id == brandId }
+    val selectedShelf: Shelf? = state.shelves.firstOrNull { it.id == shelfId }
 
     val recentLocal = state.products.filter { it.isLocalDraft || it.syncStatus != com.hydro.salimvand.data.SyncStatus.NONE }
+
+    fun resetForm() {
+        name = ""; partNumber = ""; description = ""; imagePath = ""
+        barcode = ""; buyPrice = ""; sellPrice = ""; stock = ""; minStock = "3"
+        // برند/دسته/قفسه ریست نمی‌شوند تا سرعت ثبت بعدی بیشتر باشد
+        submitted = false
+    }
 
     LazyColumn(
         state = listState,
@@ -106,12 +140,13 @@ fun CreateProductScreen(state: AppState, listState: LazyListState) {
     ) {
         item {
             ScreenHeading(
-                eyebrow = "کاتالوگ",
+                eyebrow = "کاتالوگ + انبار",
                 title = "محصول جدید",
-                subtitle = "ثبت سریع کالا در انبار و کاتالوگ"
+                subtitle = "ثبت همزمان در کاتالوگ و لیست موجودی انبار"
             )
         }
 
+        // ========== اطلاعات پایه ==========
         item {
             AppCard(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(14.dp)) {
                 Text(
@@ -132,7 +167,7 @@ fun CreateProductScreen(state: AppState, listState: LazyListState) {
                 AppTextField(
                     value = partNumber,
                     onValueChange = { partNumber = it },
-                    label = "شماره قطعه (اختیاری)",
+                    label = "کد قطعه (Part Number)",
                     placeholder = "LP-206F"
                 )
                 Spacer(modifier = Modifier.height(12.dp))
@@ -143,7 +178,7 @@ fun CreateProductScreen(state: AppState, listState: LazyListState) {
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    state.categories.filter { it.id != "all" }.chunked(4).forEach { row ->
+                    state.categories.filter { it.id != "all" }.chunked(3).forEach { row ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -164,7 +199,7 @@ fun CreateProductScreen(state: AppState, listState: LazyListState) {
                 if (categoryError) {
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = "برای ثبت، ابتدا دسته‌بندی واقعی سرور را دریافت و انتخاب کنید.",
+                        text = "برای ثبت، ابتدا دسته‌بندی‌های سرور را دریافت و یک دسته انتخاب کنید.",
                         style = MaterialTheme.typography.labelSmall,
                         color = colors.danger
                     )
@@ -194,12 +229,18 @@ fun CreateProductScreen(state: AppState, listState: LazyListState) {
                     singleLine = false,
                     maxLines = 3
                 )
-                Spacer(modifier = Modifier.height(10.dp))
-                // تصویر جزو product.create نیست؛ بعد از ثبت در سرور آپلود می‌شود (§۷)
+                Spacer(modifier = Modifier.height(12.dp))
+                // ====== تصویر ======
+                Text(
+                    text = "تصویر محصول",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colors.text2
+                )
+                Spacer(modifier = Modifier.height(6.dp))
                 AppButton(
                     text = if (imagePath.isBlank()) "انتخاب تصویر (اختیاری)" else "تغییر تصویر",
                     onClick = { imagePicker.launch("image/*") },
-                    variant = com.hydro.salimvand.ui.components.AppButtonVariant.Soft,
+                    variant = AppButtonVariant.Soft,
                     icon = Icons.Outlined.CameraAlt,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -210,8 +251,8 @@ fun CreateProductScreen(state: AppState, listState: LazyListState) {
                         contentDescription = "پیش‌نمایش تصویر",
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(150.dp)
-                            .clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp)),
+                            .height(160.dp)
+                            .clip(RoundedCornerShape(12.dp)),
                         contentScale = ContentScale.Crop,
                         placeholder = androidx.compose.ui.res.painterResource(
                             com.hydro.salimvand.R.drawable.product_placeholder
@@ -224,42 +265,176 @@ fun CreateProductScreen(state: AppState, listState: LazyListState) {
                     AppButton(
                         text = "حذف تصویر",
                         onClick = { imagePath = "" },
-                        variant = com.hydro.salimvand.ui.components.AppButtonVariant.Ghost,
+                        variant = AppButtonVariant.Ghost,
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
             }
         }
 
+        // ========== انبار / قیمت / برند / قفسه ==========
         item {
             AppCard(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(14.dp)) {
                 Text(
-                    text = "موجودی و قیمت‌گذاری",
+                    text = "موجودی، قیمت و قفسه",
                     style = MaterialTheme.typography.titleSmall,
                     color = colors.text
                 )
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(10.dp))
                 Text(
-                    text = "در API فعلی، ساخت محصول فقط مشخصات کاتالوگ را ثبت می‌کند. " +
-                        "پس از تأیید محصول، موجودی را با «دریافت/اصلاح»، و محل را با «انتقال» ثبت کنید. " +
-                        "پس از ایجاد قلم موجودی برای محصول در سرور، قیمت و مشخصات موجودی از جزئیات کالا قابل ویرایش هستند.",
+                    text = "این اطلاعات همزمان با ساخت محصول، در قلم موجودی انبار ثبت می‌شوند و در کاتالوگ هم نمایش داده می‌شوند.",
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.text2
                 )
+                Spacer(modifier = Modifier.height(12.dp))
+
+                // برند
+                Label(label = "برند")
+                PickerField(
+                    value = selectedBrand?.name ?: "برند را انتخاب کنید",
+                    placeholder = true,
+                    onClick = { /* منوی زیر باز می‌شود */ }
+                ) { dismiss ->
+                    if (state.brands.isEmpty()) {
+                        DropdownMenuItem(
+                            text = { Text("هنوز برندی از سرور دریافت نشده") },
+                            onClick = { dismiss() },
+                            enabled = false
+                        )
+                    } else {
+                        state.brands.forEach { brand ->
+                            DropdownMenuItem(
+                                text = { Text(brand.name) },
+                                onClick = { brandId = brand.id; dismiss() }
+                            )
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+
+                // بارکد + دکمه تولید
+                Label(label = "بارکد (اختیاری — اگر خالی باشد خودکار تولید می‌شود)")
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(modifier = Modifier.weight(1f)) {
+                        AppTextField(
+                            value = barcode,
+                            onValueChange = { barcode = it.filter(Char::isDigit).take(20) },
+                            placeholder = "مثال: 6261234567890",
+                            keyboardType = KeyboardType.Number
+                        )
+                    }
+                    IconButton(
+                        onClick = { barcode = generateEan13() }
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.QrCode2,
+                            contentDescription = "تولید بارکد",
+                            tint = colors.primary
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+
+                // قیمت خرید / فروش
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Box(modifier = Modifier.weight(1f)) {
+                        AppTextField(
+                            value = sellPrice,
+                            onValueChange = { sellPrice = it.filter(Char::isDigit) },
+                            label = "قیمت فروش (تومان)",
+                            placeholder = "0",
+                            keyboardType = KeyboardType.Number
+                        )
+                    }
+                    Box(modifier = Modifier.weight(1f)) {
+                        AppTextField(
+                            value = buyPrice,
+                            onValueChange = { buyPrice = it.filter(Char::isDigit) },
+                            label = "قیمت خرید (تومان)",
+                            placeholder = "0",
+                            keyboardType = KeyboardType.Number
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+
+                // موجودی و حداقل موجودی
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Box(modifier = Modifier.weight(1f)) {
+                        AppTextField(
+                            value = stock,
+                            onValueChange = { stock = it.filter(Char::isDigit) },
+                            label = "موجودی اولیه",
+                            placeholder = "0",
+                            keyboardType = KeyboardType.Number
+                        )
+                    }
+                    Box(modifier = Modifier.weight(1f)) {
+                        AppTextField(
+                            value = minStock,
+                            onValueChange = { minStock = it.filter(Char::isDigit) },
+                            label = "حداقل موجودی",
+                            placeholder = "3",
+                            keyboardType = KeyboardType.Number
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+
+                // قفسه
+                Label(label = "قفسه / مکان انبار")
+                PickerField(
+                    value = selectedShelf?.let { shelfLabel(it) } ?: "قفسه را انتخاب کنید",
+                    placeholder = true,
+                    onClick = {}
+                ) { dismiss ->
+                    if (state.shelves.isEmpty()) {
+                        DropdownMenuItem(
+                            text = { Text("هنوز قفسه‌ای از سرور دریافت نشده") },
+                            onClick = { dismiss() },
+                            enabled = false
+                        )
+                    } else {
+                        state.shelves.forEach { shelf ->
+                            DropdownMenuItem(
+                                text = { Text(shelfLabel(shelf)) },
+                                onClick = { shelfId = shelf.id; dismiss() }
+                            )
+                        }
+                    }
+                }
+                if (state.brands.isEmpty() || state.shelves.isEmpty()) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = "در صورت خالی بودن لیست برند/قفسه، پس از یک‌بار همگام‌سازی کامل با سرور این لیست‌ها پر می‌شوند.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.text3
+                    )
+                }
             }
         }
 
+        // ========== دکمه ثبت ==========
         item {
             AppButton(
-                text = "ثبت محصول",
+                text = "ثبت محصول در انبار و کاتالوگ",
                 onClick = {
-                    // یک عملیات در هر کلیک: اگر ثبت قبلی هنوز تمام نشده، کلیک نادیده گرفته می‌شود
                     if (creating) return@AppButton
                     submitted = true
                     val valid = name.trim().length >= 3 &&
                         categoryId.isNotBlank() && state.categoriesFromServer
                     if (!valid) {
-                        state.showToast("فیلدهای الزامی را کامل کنید.")
+                        state.showToast("فیلدهای الزامی (نام و دسته‌بندی) را کامل کنید.")
                         return@AppButton
                     }
                     creating = true
@@ -267,19 +442,22 @@ fun CreateProductScreen(state: AppState, listState: LazyListState) {
                         ProductDraft(
                             name = name,
                             categoryId = categoryId,
+                            brand = selectedBrand?.name.orEmpty(),
+                            brandId = brandId,
                             partNumber = partNumber,
+                            barcode = barcode,
+                            buyPrice = buyPrice,
+                            sellPrice = sellPrice,
+                            stock = stock,
+                            minStock = minStock,
+                            shelf = selectedShelf?.let(::shelfLabel).orEmpty(),
+                            shelfId = shelfId,
                             status = status,
                             description = description,
                             imagePath = imagePath
                         )
                     )
-                    if (created) {
-                        name = ""
-                        partNumber = ""
-                        description = ""
-                        imagePath = ""
-                        submitted = false
-                    }
+                    if (created) resetForm()
                     creating = false
                 },
                 icon = Icons.Outlined.Save,
@@ -288,12 +466,13 @@ fun CreateProductScreen(state: AppState, listState: LazyListState) {
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "محصول ابتدا به‌صورت پیش‌نویس محلی ذخیره و سپس با عملیات product.create همگام‌سازی می‌شود.",
+                text = "محصول ابتدا به‌صورت پیش‌نویس محلی ذخیره و سپس با عملیات product.create همگام‌سازی می‌شود. تصویر پس از تأیید نهایی سرور آپلود خواهد شد.",
                 style = MaterialTheme.typography.labelSmall,
                 color = colors.text3
             )
         }
 
+        // ========== لیست در صف ==========
         if (recentLocal.isNotEmpty()) {
             item {
                 Text(
@@ -320,6 +499,80 @@ fun CreateProductScreen(state: AppState, listState: LazyListState) {
     }
 }
 
+// ---------- ابزارهای کوچک UI ----------
+
+@Composable
+private fun Label(label: String) {
+    Text(
+        text = label,
+        style = MaterialTheme.typography.labelMedium,
+        color = LocalAppColors.current.text2
+    )
+    Spacer(modifier = Modifier.height(6.dp))
+}
+
+@Composable
+private fun PickerField(
+    value: String,
+    placeholder: Boolean,
+    onClick: () -> Unit,
+    menu: @Composable (dismiss: () -> Unit) -> Unit
+) {
+    val colors = LocalAppColors.current
+    var expanded by remember { mutableStateOf(false) }
+    Box(modifier = Modifier.fillMaxWidth()) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { expanded = true; onClick() },
+            shape = RoundedCornerShape(12.dp),
+            color = colors.surface2,
+            contentColor = if (placeholder) colors.text3 else colors.text
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp)
+            ) {
+                Text(
+                    text = value,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Icon(
+                    imageVector = Icons.Outlined.ExpandMore,
+                    contentDescription = null,
+                    tint = colors.text3,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            modifier = Modifier.background(colors.surface)
+        ) {
+            menu { expanded = false }
+        }
+    }
+}
+
+private fun shelfLabel(shelf: Shelf): String =
+    if (shelf.name.isNotBlank() && shelf.code.isNotBlank() && shelf.name != shelf.code)
+        "${shelf.name} (${shelf.code})"
+    else shelf.name.ifBlank { shelf.code }
+
+/** تولید EAN-13 محلی (بدون check-digit دقیق، سرور هم در صورت خالی بودن خودش تولید می‌کند). */
+private fun generateEan13(): String {
+    val rand = SecureRandom()
+    val base = buildString {
+        // 12 رقم اول تصادفی؛ رقم سیزدهم بعداً توسط سرور بر اساس الگوریتم EAN-13 محاسبه می‌شود
+        repeat(12) { append(rand.nextInt(0, 10)) }
+    }
+    return base
+}
+
 @Composable
 private fun LocalProductRow(product: Product, categoryName: String, onClick: () -> Unit) {
     val colors = LocalAppColors.current
@@ -330,7 +583,7 @@ private fun LocalProductRow(product: Product, categoryName: String, onClick: () 
             Box(
                 modifier = Modifier
                     .size(38.dp)
-                    .background(colors.tileBg, androidx.compose.foundation.shape.RoundedCornerShape(12.dp)),
+                    .background(colors.tileBg, RoundedCornerShape(12.dp)),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
@@ -350,7 +603,7 @@ private fun LocalProductRow(product: Product, categoryName: String, onClick: () 
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = "$categoryName • موجودی ${product.stock.num()} • ${product.sellPrice.moneyRial()} تومان",
+                    text = "$categoryName • ${product.brand} • موجودی ${product.stock.num()} • ${product.sellPrice.moneyRial()} تومان",
                     style = MaterialTheme.typography.labelSmall,
                     color = colors.text3,
                     maxLines = 1,
@@ -362,11 +615,6 @@ private fun LocalProductRow(product: Product, categoryName: String, onClick: () 
     }
 }
 
-/**
- * کپی تصویر انتخاب‌شده از گالری به کش برنامه.
- * خروجی: مسیر فایل محلی که بعد از ثبت محصول در سرور آپلود می‌شود.
- * برای GetContent نیازی به مجوز حافظه نیست.
- */
 private fun copyPickedImageToCache(context: android.content.Context, uri: android.net.Uri): String? {
     return try {
         val dir = java.io.File(context.cacheDir, "product_images").apply { mkdirs() }
