@@ -1,0 +1,102 @@
+#!/usr/bin/env bash
+# اجرای تست‌های JVM (بدون شبیه‌ساز و بدون Gradle) در محیط‌های بدون دسترسی به
+# Maven Central. پیش‌نیازها:
+#   - JDK 17  (pip install --user --break-system-packages jdk4py==17.0.9.2)
+#   - kotlinc (npm pack kotlin-compiler و extract در /tmp/kotlinc)
+#   - kotlinx-serialization-json-jvm + core (از wheel «kotlin-jupyter-kernel»
+#     روی PyPI قابل استخراج است) در /tmp/testlibs
+# در محیط عادی توسعه همان `./gradlew testDebugUnitTest` کافی است؛ این اسکریپت
+# فقط برای sandbox/CI بدون اینترنت آزاد است.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+SRC="$ROOT/app/src/main/java/com/hydro/salimvand"
+TESTS="$ROOT/app/src/test/java/com/hydro/salimvand"
+KOTLINC="${KOTLINC:-/tmp/kotlinc/bin/kotlinc}"
+LIBS="${TESTLIBS:-/tmp/testlibs}"
+OUT="$(mktemp -d)"
+CP="$LIBS/kotlinx-serialization-json-jvm-1.9.0.jar:$LIBS/kotlinx-serialization-core-jvm-1.9.0.jar"
+
+mkdir -p "$OUT/stubs/org/junit" "$OUT/stubs/androidx/room" "$OUT/runner"
+
+# استاب‌های سبک junit/room — فقط برای کامپایل سورس‌های خالص JVM
+cat > "$OUT/stubs/org/junit/Junit.kt" <<'EOF'
+package org.junit
+@Target(AnnotationTarget.FUNCTION)
+@Retention(AnnotationRetention.RUNTIME)
+annotation class Test
+object Assert {
+    @JvmStatic fun assertEquals(expected: Any?, actual: Any?) {
+        if (expected != actual) throw AssertionError("expected=<$expected> actual=<$actual>")
+    }
+    @JvmStatic fun assertEquals(message: String, expected: Any?, actual: Any?) {
+        if (expected != actual) throw AssertionError("$message: expected=<$expected> actual=<$actual>")
+    }
+    @JvmStatic fun assertTrue(condition: Boolean) { if (!condition) throw AssertionError("expected true") }
+    @JvmStatic fun assertTrue(message: String, condition: Boolean) { if (!condition) throw AssertionError(message) }
+    @JvmStatic fun assertFalse(condition: Boolean) { if (condition) throw AssertionError("expected false") }
+    @JvmStatic fun assertNull(obj: Any?) { if (obj != null) throw AssertionError("expected null, was <$obj>") }
+    @JvmStatic fun assertNotNull(obj: Any?) { if (obj == null) throw AssertionError("expected non-null") }
+}
+EOF
+cat > "$OUT/stubs/androidx/room/Room.kt" <<'EOF'
+package androidx.room
+@Target(AnnotationTarget.CLASS)
+@Retention(AnnotationRetention.BINARY)
+annotation class Entity(val tableName: String = "", val indices: Array<Index> = [], val primaryKeys: Array<String> = [])
+@Target()
+@Retention(AnnotationRetention.BINARY)
+annotation class Index(val value: Array<String> = [], val unique: Boolean = false)
+@Target(AnnotationTarget.FIELD, AnnotationTarget.PROPERTY, AnnotationTarget.VALUE_PARAMETER)
+@Retention(AnnotationRetention.BINARY)
+annotation class PrimaryKey(val autoGenerate: Boolean = false)
+EOF
+cat > "$OUT/runner/Runner.kt" <<'EOF'
+import java.lang.reflect.InvocationTargetException
+import org.junit.Test
+fun main(args: Array<String>) {
+    var passed = 0; var failed = 0
+    val failures = mutableListOf<String>()
+    for (className in args) {
+        val cls = Class.forName(className)
+        for (m in cls.declaredMethods.sortedBy { it.name }) {
+            if (m.getAnnotation(Test::class.java) == null) continue
+            val label = "${cls.simpleName}.${m.name}"
+            try { m.invoke(cls.getDeclaredConstructor().newInstance()); println("PASS  $label"); passed++ }
+            catch (e: InvocationTargetException) {
+                val cause = e.cause ?: e
+                println("FAIL  $label -> ${cause.javaClass.simpleName}: ${cause.message}")
+                failures.add(label); failed++
+            }
+        }
+    }
+    println(); println("========== $passed passed, $failed failed ==========")
+    if (failed > 0) { failures.forEach { println("  x $it") }; kotlin.system.exitProcess(1) }
+}
+EOF
+
+echo "— کامپایل سورس‌های اصلی…"
+"$KOTLINC" -nowarn -cp "$CP" -d "$OUT/main" \
+  "$OUT/stubs/org/junit/Junit.kt" "$OUT/stubs/androidx/room/Room.kt" \
+  "$SRC/util/Format.kt" "$SRC/data/Models.kt" "$SRC/data/local/SyncEntities.kt" \
+  "$SRC/data/remote/ApiConfig.kt" "$SRC/data/remote/ApiError.kt" "$SRC/data/remote/JsonPick.kt" \
+  "$SRC/data/remote/OperationPayloads.kt" "$SRC/data/remote/EntityMapper.kt"
+
+echo "— کامپایل تست‌ها…"
+mkdir -p "$OUT/testsrc"
+cp "$TESTS/SyncErrorRoutingTest.kt" "$TESTS/ApiErrorTest.kt" "$TESTS/FormatTest.kt" \
+   "$TESTS/JsonPickTest.kt" "$TESTS/OperationPayloadsTest.kt" "$TESTS/EntityMapperTest.kt" "$OUT/testsrc/"
+sed 's/import org.junit.Assert.\*/import org.junit.Assert.assertEquals/' \
+  "$TESTS/ExampleUnitTest.kt" > "$OUT/testsrc/ExampleUnitTest.kt"
+"$KOTLINC" -nowarn -cp "$CP:$OUT/main" -d "$OUT/test" "$OUT/testsrc/"*.kt "$OUT/runner/Runner.kt"
+
+echo "— اجرا…"
+java -Dfile.encoding=UTF-8 \
+  -cp "$CP:$OUT/main:$OUT/test:$(dirname "$KOTLINC")/../lib/kotlin-stdlib.jar" RunnerKt \
+  com.hydro.salimvand.SyncErrorRoutingTest \
+  com.hydro.salimvand.ApiErrorTest \
+  com.hydro.salimvand.FormatTest \
+  com.hydro.salimvand.JsonPickTest \
+  com.hydro.salimvand.OperationPayloadsTest \
+  com.hydro.salimvand.EntityMapperTest \
+  com.hydro.salimvand.ExampleUnitTest
