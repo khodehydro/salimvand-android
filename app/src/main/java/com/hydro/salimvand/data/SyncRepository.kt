@@ -827,27 +827,27 @@ class SyncRepository(
                 }
             } catch (e: ApiException) {
                 // کد وضعیت HTTP + پیام خوانای سرور — بدون بدنهٔ کامل و بدون دادهٔ حساس
-                Log.w(TAG, "خطای ${item.operationId}: HTTP ${e.statusCode} ${e.serverMessage()}")
+                Log.e(TAG, "✗ HTTP ${e.statusCode} برای ${item.operationId}: ${e.message.take(400)}")
+                val serverMsg = e.serverMessage().ifBlank { e.message.take(300) }
+                println("SalimvandSync ✗ HTTP-${e.statusCode} ${item.type} ${item.operationId}: ${serverMsg.take(600)}")
                 when (e.statusCode) {
                     401 -> markWaitingAuth(item, e.message)
-                    408, 429 -> scheduleRetry(item, e.message)
-                    409 -> markConflict(item, e.message)
-                    // قرارداد: کمبود موجودی (INSUFFICIENT_STOCK) حتی با 400، تضاد است نه شکست؛
-                    // خطای ذخیره‌شده، پیام خوانای سرور است تا عیناً به کاربر نشان داده شود
-                    in 400..499 -> if (e.message.contains("INSUFFICIENT_STOCK")) {
-                        markConflict(item, e.message)
+                    408, 429 -> scheduleRetry(item, serverMsg)
+                    409 -> markConflict(item, serverMsg)
+                    in 400..499 -> if (serverMsg.contains("INSUFFICIENT_STOCK")) {
+                        markConflict(item, serverMsg)
                     } else {
-                        // خطای نقش/اعتبارسنجی سمت سرور (مثلاً «نقش کاربر اجازهٔ اجرای
-                        // این عملیات را ندارد») فِیل قطعی است، نه Retable — در غیر این
-                        // صورت تا اصفهان راه دور می‌مانیم روی همان operationId.
-                        Log.e(TAG, "عملیات ${item.operationId} رد شد (HTTP ${e.statusCode}): ${e.serverMessage()}")
-                        markFailed(item, e.serverMessage().ifBlank { e.message.take(300) })
+                        markFailed(item, serverMsg)
                     }
-                    else -> scheduleRetry(item, e.message)
+                    else -> scheduleRetry(item, serverMsg)
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                println("SalimvandSync ⚠ CANCELLED ${item.type} ${item.operationId}")
+                throw e
             } catch (e: Exception) {
                 Log.e(TAG, "✗ خطای شبکه/ناشناخته در ${item.type} ${item.operationId}: ${e.message}", e)
-                println("SalimvandSync ✗ EXCEPTION ${item.type} ${item.operationId}: ${e.message}")
+                println("SalimvandSync ✗ EXCEPTION ${item.type} ${item.operationId}: ${e.javaClass.simpleName} ${e.message}")
+                e.stackTraceToString().lineSequence().take(10).forEach { println("SalimvandSync   at $it") }
                 scheduleRetry(item, e.message ?: "خطای شبکه")
             }
         }
@@ -1076,6 +1076,7 @@ class SyncRepository(
             )
         )
         Log.i(TAG, "تکرار بعدی ${item.operationId}: تلاش=$attempts بعد از حدود ${delayMs / 1000} ثانیه")
+        println("SalimvandSync ↻ RETRY ${item.type} ${item.operationId} attempt=$attempts in ${delayMs/1000}s reason=${message.take(200)}")
     }
 
     private suspend fun markConflict(item: SyncQueueEntity, message: String) {

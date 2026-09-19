@@ -169,7 +169,29 @@ class ApiService(private val store: SecureStore) {
 
     private suspend inline fun <reified T, reified B : Any> post(path: String, body: B): T {
         val payload = json.encodeToString<B>(body)
-        return parse<T>(call(ApiConfig.url(path), "POST", payload))
+        val url = ApiConfig.url(path)
+        val isSyncOp = path == ApiConfig.SYNC_OPERATIONS
+        if (isSyncOp) {
+            println("SalimvandSync → HTTP POST $url payload=${payload.take(800)}")
+        }
+        val raw: RawResponse = try {
+            call(url, "POST", payload)
+        } catch (e: ApiException) {
+            if (isSyncOp) {
+                println("SalimvandSync → HTTP-EX ApiException status=${e.statusCode} body=${e.message.take(800)}")
+            }
+            throw e
+        } catch (e: Exception) {
+            if (isSyncOp) {
+                println("SalimvandSync → HTTP-EX ${e.javaClass.simpleName}: ${e.message}")
+                e.printStackTrace()
+            }
+            throw e
+        }
+        if (isSyncOp) {
+            println("SalimvandSync ← HTTP ${raw.code} ${raw.method} ${raw.url} body=${raw.body.take(1500)}")
+        }
+        return parse<T>(raw)
     }
 
     /** استخراج فهرست ردیف‌ها از پاسخ‌های لیستی (فاکتورها، تراکنش‌ها، مشتریان و…) */
