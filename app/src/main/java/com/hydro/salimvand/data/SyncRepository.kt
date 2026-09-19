@@ -29,6 +29,7 @@ import com.hydro.salimvand.data.remote.EntityMapper
 import com.hydro.salimvand.data.remote.InventoryDto
 import com.hydro.salimvand.data.remote.InvoiceOptions
 import com.hydro.salimvand.data.remote.JsonPick
+import com.hydro.salimvand.data.remote.OperationAck
 import com.hydro.salimvand.data.remote.OperationRequest
 import com.hydro.salimvand.data.remote.ProductDto
 import com.hydro.salimvand.data.remote.asIntOrNull
@@ -822,8 +823,13 @@ class SyncRepository(
                                 )
                             )
                             Log.i(TAG, "✓ پاسخ ${item.operationId}: ${ack.status ?: "applied"} تکراری=${ack.duplicate}")
-                            println("SalimvandSync ✓ OK ${item.type} ${item.operationId} status=${ack.status ?: "applied"} dup=${ack.duplicate}")
-                            onApplied(item, ack.serverId, ack.result)
+                            println("SalimvandSync ✓ OK ${item.type} ${item.operationId} status=${ack.status ?: "applied"} dup=${ack.duplicate} changes=${ack.changes.size} cursor=${ack.cursor ?: "-"}")
+                            // فاز ۲: ack غنی‌شده — اول onApplied شناسه‌ها را جابه‌جا می‌کند
+                            // (draft → server id)، سپس changes های ack روی کش اعمال می‌شوند
+                            // تا snapshot authoritative سرور حرفِ آخر را بزند و cursor فقط
+                            // بعد از اعمال موفق جلو برود؛ دیگر pull/refetch کامل لازم نیست.
+                            onApplied(item, ack.serverId, ack.result, ackChangesApplied = ack.changes.isNotEmpty())
+                            applyAckChanges(ack)
                         }
                     }
                 }
@@ -860,11 +866,39 @@ class SyncRepository(
         }
     }
 
+    /**
+     * فاز ۲ (سرور 3fef116): اعمال changes های ack غنی‌شده روی کش — همان parser
+     * مسیر pull. برمی‌گرداند آیا تغییری واقعاً اعمال شد (برای تصمیم refetch).
+     * cursor محلی فقط با سیاست پیوستگی AckCursorPolicy جلو می‌رود تا تغییرات
+     * میانی دستگاه‌های دیگر از قلم نیفتد.
+     */
+    private suspend fun applyAckChanges(ack: OperationAck): Boolean {
+        if (ack.changes.isEmpty() && ack.cursor == null) return false
+        return try {
+            db.withTransaction {
+                if (ack.changes.isNotEmpty()) applyChanges(ack.changes)
+                val next = com.hydro.salimvand.data.remote.AckCursorPolicy.nextCursor(
+                    localCursor = syncDao.state(KEY_CURSOR)?.stateValue,
+                    changeRevisions = ack.changes.map { it.revision },
+                    ackCursor = ack.cursor
+                )
+                if (next != null) syncDao.upsertState(SyncStateEntity(KEY_CURSOR, next))
+                Log.i(TAG, "ack-changes اعمال شد: n=${ack.changes.size} cursor=${next ?: "بدون تغییر"}")
+            }
+            ack.changes.isNotEmpty()
+        } catch (e: Exception) {
+            // شکست اعمال ack نباید عملیات applied را خراب کند؛ pull بعدی جبران می‌کند
+            Log.w(TAG, "اعمال changes های ack ناموفق بود؛ به pull بعدی موکول شد", e)
+            false
+        }
+    }
+
     /** پس از تأیید سرور: پیش‌نویس مرتبط به‌روزرسانی و بخشی از نتیجه در کش اعمال می‌شود */
     private suspend fun onApplied(
         item: SyncQueueEntity,
         ackServerId: String?,
-        result: kotlinx.serialization.json.JsonElement?
+        result: kotlinx.serialization.json.JsonElement?,
+        ackChangesApplied: Boolean = false
     ) {
         try {
             val node = result?.jsonObjectOrNull()
@@ -949,9 +983,13 @@ class SyncRepository(
                             if (swapped.pendingImagePath.isNotBlank()) {
                                 runCatching { uploadSingleImage(swapped) }
                             }
-                            // پاسخ product.create لزوماً InventoryItem را ندارد؛ محصول
-                            // واقعی تازه‌ساخته‌شده را از endpoint authoritative می‌گیریم.
-                            runCatching { fetchInventoryItems(emptyMap()) }
+                            // فاز ۲: اگر ack غنی‌شده changes داشت، snapshot کامل محصول و
+                            // قلم‌های موجودی همین‌جا روی کش اعمال شده — refetch کامل انبار
+                            // (رفت‌وبرگشت سنگین بعد از هر ثبت) دیگر لازم نیست. فقط برای
+                            // سرورهای قدیمی بدون changes به مسیر قبلی برمی‌گردیم.
+                            if (!ackChangesApplied) {
+                                runCatching { fetchInventoryItems(emptyMap()) }
+                            }
                         }
                     }
                 }

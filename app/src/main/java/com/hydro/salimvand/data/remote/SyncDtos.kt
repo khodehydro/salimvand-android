@@ -229,7 +229,15 @@ data class OperationAck(
     /** اگر true باشد یعنی همین operationId قبلاً اعمال شده (تکرار امن) */
     val duplicate: Boolean = false,
     /** پیام خطای سرور در صورت failed/rejected/error */
-    val error: String? = null
+    val error: String? = null,
+    /**
+     * فاز ۲ بهینه‌سازی (سرور 3fef116): ack غنی‌شده — تغییراتی که همین عملیات
+     * منتشر کرده، دقیقاً به شکل GET /sync/pull. با اعمال این‌ها روی کش، دیگر
+     * pull یا refetch کامل بعد از هر عملیات لازم نیست.
+     */
+    val changes: List<ChangeDto> = emptyList(),
+    /** آخرین revision منتشرشده توسط این عملیات؛ فقط بعد از اعمال موفق changes ذخیره شود */
+    val cursor: String? = null
 )
 
 @Serializable
