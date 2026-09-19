@@ -823,6 +823,10 @@ class SyncRepository(
                     in 400..499 -> if (e.message.contains("INSUFFICIENT_STOCK")) {
                         markConflict(item, e.message)
                     } else {
+                        // خطای نقش/اعتبارسنجی سمت سرور (مثلاً «نقش کاربر اجازهٔ اجرای
+                        // این عملیات را ندارد») فِیل قطعی است، نه Retable — در غیر این
+                        // صورت تا اصفهان راه دور می‌مانیم روی همان operationId.
+                        Log.e(TAG, "عملیات ${item.operationId} رد شد (HTTP ${e.statusCode}): ${e.serverMessage()}")
                         markFailed(item, e.serverMessage().ifBlank { e.message.take(300) })
                     }
                     else -> scheduleRetry(item, e.message)
@@ -1215,9 +1219,27 @@ class SyncRepository(
                 }
                 "conflict", "conflicted" -> markConflict(item, "تضاد اعلام‌شده در استعلام وضعیت")
                 "failed", "rejected", "error" -> markFailed(item, "سرور عملیات را رد کرد (استعلام وضعیت)")
-                else -> scheduleRetry(item, "وضعیت عملیات در سرور مشخص نشد؛ تلاش مجدد")
+                "pending", "sending", "processing" -> {
+                    // سرور هنوز در حال apply است یا عملیات در حالت half-applied گیر کرده.
+                    // به exponential backoff معمولی می‌سپاریم اما روی تلاش‌های بالا
+                    // عملیات را failed می‌کنیم تا در حلقهٔ بی‌پایان نیفتیم.
+                    if (item.attempts >= 6) {
+                        markFailed(item, "عملیات در سرور بلاتکلیف مانده است؛ لطفاً وضعیت را از پنل بررسی کنید.")
+                    } else {
+                        scheduleRetry(item, "عملیات در سرور در حال پردازش است")
+                    }
+                }
+                else -> {
+                    Log.w(TAG, "وضعیت ناشناخته برای ${item.operationId}: status=${remote?.status} result=${remote?.result}")
+                    if (item.attempts >= 6) {
+                        markFailed(item, "وضعیت عملیات در سرور نامشخص است")
+                    } else {
+                        scheduleRetry(item, "وضعیت عملیات در سرور مشخص نشد؛ تلاش مجدد")
+                    }
+                }
             }
         } catch (e: Exception) {
+            Log.w(TAG, "استعلام وضعیت ${item.operationId} ناموفق بود", e)
             scheduleRetry(item, e.message ?: "خطا در استعلام وضعیت عملیات")
         }
     }
