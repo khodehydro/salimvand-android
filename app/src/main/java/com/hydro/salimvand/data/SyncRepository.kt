@@ -14,6 +14,8 @@ import com.hydro.salimvand.data.local.SyncQueueEntity
 import com.hydro.salimvand.data.local.SyncStateEntity
 import com.hydro.salimvand.data.remote.ApiConfig
 import com.hydro.salimvand.data.remote.ApiException
+import com.hydro.salimvand.data.remote.SyncErrorRoute
+import com.hydro.salimvand.data.remote.routeForApiError
 import com.hydro.salimvand.data.remote.serverMessage
 import com.hydro.salimvand.data.remote.ApiService
 import com.hydro.salimvand.data.CartLine
@@ -830,20 +832,21 @@ class SyncRepository(
                 Log.e(TAG, "✗ HTTP ${e.statusCode} برای ${item.operationId}: ${e.message.take(400)}")
                 val serverMsg = e.serverMessage().ifBlank { e.message.take(300) }
                 println("SalimvandSync ✗ HTTP-${e.statusCode} ${item.type} ${item.operationId}: ${serverMsg.take(600)}")
-                when (e.statusCode) {
-                    401 -> markWaitingAuth(item, e.message)
-                    408, 429 -> scheduleRetry(item, serverMsg)
-                    // 409 دو معنی دارد:
-                    //  - INSUFFICIENT_STOCK / ویرایش هم‌زمان: به پنل conflict هدایت شود
-                    //  - P2002 (مقدار تکراری: slug/barcode/code): خطای کاربری است،
-                    //    به‌عنوان fail عادی ذخیره شود تا Toast با متن فارسی سرور نمایش داده شود
-                    409 -> if (serverMsg.contains("INSUFFICIENT_STOCK", ignoreCase = true)) {
-                        markConflict(item, serverMsg)
-                    } else {
-                        markFailed(item, serverMsg.ifBlank { "مقدار تکراری است؛ رکوردی با این مشخصات قبلاً ثبت شده" })
-                    }
-                    in 400..499 -> markFailed(item, serverMsg)
-                    else -> scheduleRetry(item, serverMsg)
+                // سیاست مسیریابی خطا در routeForApiError (ApiError.kt) متمرکز است و
+                // تست‌های JVM همان مسیر production را پوشش می‌دهند:
+                //  401→WAITING_AUTH، 408/429/5xx→RETRY،
+                //  409 INSUFFICIENT_STOCK→CONFLICT، 409 دیگر (P2002 تکراری) و سایر 4xx→FAILED
+                when (routeForApiError(e.statusCode, e.message)) {
+                    SyncErrorRoute.WAITING_AUTH -> markWaitingAuth(item, e.message)
+                    SyncErrorRoute.RETRY -> scheduleRetry(item, serverMsg)
+                    SyncErrorRoute.CONFLICT -> markConflict(item, serverMsg)
+                    SyncErrorRoute.FAILED -> markFailed(
+                        item,
+                        serverMsg.ifBlank {
+                            if (e.statusCode == 409) "مقدار تکراری است؛ رکوردی با این مشخصات قبلاً ثبت شده"
+                            else "سرور درخواست را نپذیرفت (HTTP ${e.statusCode})"
+                        }
+                    )
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 println("SalimvandSync ⚠ CANCELLED ${item.type} ${item.operationId}")

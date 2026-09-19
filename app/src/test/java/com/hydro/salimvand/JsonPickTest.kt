@@ -21,7 +21,9 @@ class JsonPickTest {
             put("title", "لنت ترمز")
             put("name", "نام دیگر")
         }
-        assertEquals("لنت ترمز", JsonPick.text(obj, "name", "title"))
+        // ترتیب اولویت با «نام‌های داده‌شده» است نه ترتیب کلیدها در JSON
+        assertEquals("نام دیگر", JsonPick.text(obj, "name", "title"))
+        assertEquals("لنت ترمز", JsonPick.text(obj, "title", "name"))
         assertEquals("نام دیگر", JsonPick.text(obj, "missing", "name"))
         assertNull(JsonPick.text(obj, "missing"))
     }

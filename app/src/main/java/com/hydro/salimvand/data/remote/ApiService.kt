@@ -24,23 +24,8 @@ import okhttp3.Response
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 
-class ApiException(val statusCode: Int, override val message: String) : Exception(message)
-
-/**
- * استخراج پیام خوانای سرور از بدنهٔ خطا.
- * شکل رسمی خطا: {"statusCode":400,"message":"...","error":"..."} — اگر بدنه JSON
- * نباشد رشتهٔ خالی برمی‌گردد تا فراخواننده از پیام پیش‌فرض فارسی استفاده کند.
- */
-fun ApiException.serverMessage(): String {
-    val raw = message.trim()
-    if (raw.isEmpty()) return ""
-    return runCatching {
-        val obj = Json.parseToJsonElement(raw) as? JsonObject ?: return ""
-        fun pick(key: String): String =
-            (obj[key] as? JsonPrimitive)?.content.orEmpty()
-        pick("message").ifBlank { pick("error") }
-    }.getOrDefault("")
-}
+// ApiException و serverMessage()/serverCode()/routeForApiError() در ApiError.kt تعریف شده‌اند
+// (فایل خالص بدون وابستگی اندروید تا در تست‌های JVM قابل استفاده باشد).
 
 /**
  * لایهٔ ارتباط با سرور.
