@@ -3,6 +3,7 @@ package com.hydro.salimvand.ui.sheets
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -94,15 +95,16 @@ fun ProductDetailContent(state: AppState, productId: String) {
         Spacer(modifier = Modifier.height(12.dp))
 
         // تصویر با سه وضعیت loaded / placeholder / error (قرارداد 5d71ef4 §۷)
+        // کادر مربع ۱:۱ و ContentScale.Fit تا تصویر محصول کامل و بدون برش دیده شود
         AsyncImage(
             model = product.imageUrl.ifBlank { product.pendingImagePath }.ifBlank { null },
             contentDescription = product.name,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(170.dp)
+                .aspectRatio(1f)
                 .clip(RoundedCornerShape(16.dp))
                 .background(colors.surface2),
-            contentScale = ContentScale.Crop,
+            contentScale = ContentScale.Fit,
             placeholder = androidx.compose.ui.res.painterResource(
                 com.hydro.salimvand.R.drawable.product_placeholder
             ),
