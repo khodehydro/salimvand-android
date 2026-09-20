@@ -1,6 +1,7 @@
 package com.hydro.salimvand.ui.sheets
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
@@ -39,6 +40,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
 import coil.compose.AsyncImage
 import com.hydro.salimvand.data.ProductStatus
 import com.hydro.salimvand.data.StockMode
@@ -94,26 +96,6 @@ fun ProductDetailContent(state: AppState, productId: String) {
 
         Spacer(modifier = Modifier.height(12.dp))
 
-        // تصویر با سه وضعیت loaded / placeholder / error (قرارداد 5d71ef4 §۷)
-        // کادر مربع ۱:۱ و ContentScale.Fit تا تصویر محصول کامل و بدون برش دیده شود
-        AsyncImage(
-            model = product.imageUrl.ifBlank { product.pendingImagePath }.ifBlank { null },
-            contentDescription = product.name,
-            modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(1f)
-                .clip(RoundedCornerShape(16.dp))
-                .background(colors.surface2),
-            contentScale = ContentScale.Fit,
-            placeholder = androidx.compose.ui.res.painterResource(
-                com.hydro.salimvand.R.drawable.product_placeholder
-            ),
-            error = androidx.compose.ui.res.painterResource(
-                com.hydro.salimvand.R.drawable.product_placeholder
-            )
-        )
-        Spacer(modifier = Modifier.height(12.dp))
-
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -138,15 +120,65 @@ fun ProductDetailContent(state: AppState, productId: String) {
 
         Spacer(modifier = Modifier.height(12.dp))
 
-        AppCard(modifier = Modifier.fillMaxWidth()) {
-            DetailRow(label = "شماره قطعه", value = product.partNumber.ifEmpty { "—" })
-            DetailRow(label = "بارکد", value = product.barcode.ifEmpty { "—" })
-            DetailRow(label = "قفسه", value = product.shelf.fa().ifEmpty { "—" })
-            if (product.warehouse.isNotBlank()) {
-                DetailRow(label = "انبار", value = product.warehouse.fa())
+        // تصویر کوچک کنار کارت مشخصات؛ لمس تصویر → پیش‌نمایش بزرگ در پاپ‌آپ
+        var showImagePreview by remember { mutableStateOf(false) }
+        val detailImage = product.imageUrl.ifBlank { product.pendingImagePath }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            AppCard(modifier = Modifier.weight(1f)) {
+                DetailRow(label = "شماره قطعه", value = product.partNumber.ifEmpty { "—" })
+                DetailRow(label = "بارکد", value = product.barcode.ifEmpty { "—" })
+                DetailRow(label = "قفسه", value = product.shelf.fa().ifEmpty { "—" })
+                if (product.warehouse.isNotBlank()) {
+                    DetailRow(label = "انبار", value = product.warehouse.fa())
+                }
+                DetailRow(label = "واحد", value = product.unit)
+                DetailRow(label = "برند", value = product.brand.ifEmpty { "—" }, last = true)
             }
-            DetailRow(label = "واحد", value = product.unit)
-            DetailRow(label = "برند", value = product.brand.ifEmpty { "—" }, last = true)
+            if (detailImage.isNotBlank()) {
+                AsyncImage(
+                    // پیش‌نمایش کوچک: thumb سبک کافی است؛ نسخهٔ کامل در پاپ‌آپ
+                    model = product.thumbUrl.ifBlank { detailImage },
+                    contentDescription = product.name,
+                    modifier = Modifier
+                        .size(96.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(colors.surface2)
+                        .clickable { showImagePreview = true },
+                    contentScale = ContentScale.Crop,
+                    placeholder = androidx.compose.ui.res.painterResource(
+                        com.hydro.salimvand.R.drawable.product_placeholder
+                    ),
+                    error = androidx.compose.ui.res.painterResource(
+                        com.hydro.salimvand.R.drawable.product_placeholder
+                    )
+                )
+            }
+        }
+
+        // پاپ‌آپ تصویر بزرگ: تمام‌عرض، ۱:۱، بدون برش؛ لمس هرجا = بستن
+        if (showImagePreview) {
+            Dialog(onDismissRequest = { showImagePreview = false }) {
+                AsyncImage(
+                    model = detailImage,
+                    contentDescription = product.name,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(1f)
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(colors.surface2)
+                        .clickable { showImagePreview = false },
+                    contentScale = ContentScale.Fit,
+                    placeholder = androidx.compose.ui.res.painterResource(
+                        com.hydro.salimvand.R.drawable.product_placeholder
+                    ),
+                    error = androidx.compose.ui.res.painterResource(
+                        com.hydro.salimvand.R.drawable.product_placeholder
+                    )
+                )
+            }
         }
 
         Spacer(modifier = Modifier.height(8.dp))

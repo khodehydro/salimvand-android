@@ -272,6 +272,19 @@ class EntityMapperTest {
     }
 
     @Test
+    fun `payload بدون thumbUrl ولی با imageUrl، thumb با قاعدهٔ سرور مشتق می‌شود`() {
+        // endpointهای غیر sync (مثل GET /inventory/items) هنوز thumbUrl نمی‌دهند؛
+        // فهرست نباید بی‌تصویر بماند
+        val raw = buildJsonObject {
+            put("id", "p-3")
+            put("name", "لنت ترمز")
+            put("imageUrl", "/uploads/products/p-3/large.webp")
+        }
+        val entity = EntityMapper.product(raw, emptyMap(), emptyMap(), emptyMap(), 0L)
+        assertTrue(entity.thumbUrl.endsWith("/uploads/products/p-3/small.webp"))
+    }
+
+    @Test
     fun `مشتق‌کردن thumb از imageUrl با قاعدهٔ سرور (large به small)`() {
         assertEquals(
             "https://cdn.example.com/x/small.webp",

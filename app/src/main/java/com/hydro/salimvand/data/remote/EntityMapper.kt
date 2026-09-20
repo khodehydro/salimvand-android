@@ -142,7 +142,11 @@ object EntityMapper {
             locationId = JsonPick.text(raw, "locationId", "location_id").orEmpty()
                 .ifBlank { idOf(locationNode) },
             imageUrl = absImageUrl(directImage ?: arrayImage),
-            thumbUrl = absImageUrl(thumb),
+            // اگر سرور thumbUrl نداد (endpoint های قدیمی/غیر sync)، خودمان با
+            // همان قاعدهٔ سرور از imageUrl مشتق می‌کنیم تا فهرست هرگز بی‌تصویر نماند
+            thumbUrl = absImageUrl(thumb).ifBlank {
+                thumbFromImageUrl(absImageUrl(directImage ?: arrayImage))
+            },
             description = pickText(scopes, "description", "desc", "details", "comment").orEmpty(),
             updatedAt = now,
             deletedAt = deletedAt(raw, now),

@@ -345,7 +345,11 @@ class SyncRepository(
                     itemId = itemId,
                     locationId = locationId.ifBlank { existing?.locationId ?: "" },
                     imageUrl = imageUrl.ifBlank { existing?.imageUrl ?: "" },
-                    thumbUrl = thumbUrl.ifBlank { existing?.thumbUrl ?: "" },
+                    // GET /inventory/items هنوز thumbUrl نمی‌دهد؛ خالی ماندنش تصویر
+                    // فهرست را می‌پراند — با قاعدهٔ سرور از imageUrl مشتق می‌شود
+                    thumbUrl = thumbUrl
+                        .ifBlank { existing?.thumbUrl ?: "" }
+                        .ifBlank { EntityMapper.thumbFromImageUrl(imageUrl.ifBlank { existing?.imageUrl ?: "" }) },
                     pendingImagePath = existing?.pendingImagePath ?: "",
                     description = existing?.description ?: "",
                     updatedAt = now,
@@ -1918,7 +1922,8 @@ private fun ProductDto.toEntity(now: Long, serverStock: Int? = null, itemId: Str
         itemId = itemId,
         locationId = locationId.orEmpty(),
         imageUrl = imageUrl ?: image.orEmpty(),
-        thumbUrl = thumbUrl.orEmpty(),
+        thumbUrl = thumbUrl.orEmpty()
+            .ifBlank { EntityMapper.thumbFromImageUrl(imageUrl ?: image.orEmpty()) },
         updatedAt = now,
         deletedAt = if (deletedAt.isNullOrBlank()) null else now,
         isLocalDraft = false
