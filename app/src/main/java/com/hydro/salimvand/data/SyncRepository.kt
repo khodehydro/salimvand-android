@@ -623,13 +623,12 @@ class SyncRepository(
                         minStock = JsonPick.count(raw, "minStock", "minimumStock") ?: current.minStock,
                         locationId = JsonPick.text(raw, "locationId", "location_id").orEmpty()
                             .ifBlank { current.locationId },
-                        // /inventory/items فعلاً تاریخِ فرمت‌شدهٔ شمسی ندارد؛ تنها
-                        // sync payload می‌تواند این cache را تغییر/پاک کند.
-                        priceUpdatedAtJalali = if (hasPriceTimestamp) {
-                            mapped.priceUpdatedAtJalali
-                        } else {
-                            current.priceUpdatedAtJalali
-                        },
+                        // تاریخ شمسی قیمت فقط جلو می‌رود و هرگز به‌صورت مشروع «حذف»
+                        // نمی‌شود؛ بازنویسی با خالی/null (payloadهای بدون تاریخ یا
+                        // قلم‌های دیگرِ همان محصول) badge را می‌پراند در حالی که پنل
+                        // هنوز تاریخ را دارد. پس فقط مقدار غیرخالی جایگزین می‌شود.
+                        priceUpdatedAtJalali = mapped.priceUpdatedAtJalali
+                            .ifBlank { current.priceUpdatedAtJalali },
                         updatedAt = now
                     )
                 )
@@ -1612,8 +1611,10 @@ class SyncRepository(
         catalogDao.productByBarcode(barcode)?.let { return it }
         val obj = api.barcodeLookup(barcode)
         if (obj.isEmpty()) return null
-        val entity = EntityMapper.product(obj, emptyMap(), emptyMap(), buildLocationNames(), System.currentTimeMillis())
-        if (entity.id.isBlank() && entity.name.isBlank()) return null
+        val mapped = EntityMapper.product(obj, emptyMap(), emptyMap(), buildLocationNames(), System.currentTimeMillis())
+        if (mapped.id.isBlank() && mapped.name.isBlank()) return null
+        // پاسخ بارکد سرور تاریخ شمسی قیمت را ندارد؛ نباید badge کش‌شده را پاک کند
+        val entity = preservePendingImage(mapped)
         runCatching { catalogDao.upsertProducts(listOf(entity)) }
         return entity
     }
@@ -1623,8 +1624,10 @@ class SyncRepository(
         return try {
             val obj = api.productDetail(productId)
             if (obj.isEmpty()) return catalogDao.product(productId)
-            val entity = EntityMapper.product(obj, emptyMap(), emptyMap(), buildLocationNames(), System.currentTimeMillis())
-            if (entity.id.isBlank()) return catalogDao.product(productId)
+            val mapped = EntityMapper.product(obj, emptyMap(), emptyMap(), buildLocationNames(), System.currentTimeMillis())
+            if (mapped.id.isBlank()) return catalogDao.product(productId)
+            // GET /products/:id تاریخ شمسی قیمت را ندارد؛ badge کش‌شده حفظ می‌شود
+            val entity = preservePendingImage(mapped)
             catalogDao.upsertProducts(listOf(entity))
             entity
         } catch (e: Exception) {
