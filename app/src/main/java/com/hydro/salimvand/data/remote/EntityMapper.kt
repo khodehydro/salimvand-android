@@ -101,7 +101,16 @@ object EntityMapper {
         val sellPrice = pickAmount(scopes, *SELL_PRICE_KEYS) ?: 0L
         val buyPrice = pickAmount(scopes, *BUY_PRICE_KEYS) ?: 0L
         // Backend تاریخ را از خود InventoryItem می‌فرستد، نه از product snapshot.
-        val priceUpdatedAtJalali = pickText(scopes, "priceUpdatedAtJalali", "salePriceUpdatedAtJalali").orEmpty()
+        // فقط sync payloadها نسخهٔ فرمت‌شدهٔ شمسی را دارند؛ bootstrap و
+        // GET /inventory/items تنها priceUpdatedAt خام (ISO) را می‌فرستند —
+        // بدون تبدیل محلی، badge بعد از هر full-refresh خالی می‌شد.
+        val priceUpdatedAtJalali = pickText(scopes, "priceUpdatedAtJalali", "salePriceUpdatedAtJalali")
+            .orEmpty()
+            .ifBlank {
+                com.hydro.salimvand.util.Jalali.fromIso(
+                    pickText(scopes, "priceUpdatedAt", "price_updated_at")
+                )
+            }
         val minStock = pickCount(scopes, *MIN_STOCK_KEYS) ?: 0
 
         // قفسه: یا نام/کد مستقیم، یا شناسه‌ای که به نام ترجمه می‌شود

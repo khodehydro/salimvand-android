@@ -298,6 +298,42 @@ class EntityMapperTest {
         assertEquals("", EntityMapper.thumbFromImageUrl(""))
     }
 
+    // ------------------------------------------------- badge تاریخ شمسی قیمت
+
+    @Test
+    fun `payload با priceUpdatedAtJalali فرمت‌شده همان را نگه می‌دارد`() {
+        val raw = buildJsonObject {
+            put("id", "item-1")
+            put("productId", "p-1")
+            put("priceUpdatedAtJalali", "۱۴۰۵/۰۶/۲۰")
+            put("priceUpdatedAt", "2026-09-11T10:00:00.000Z")
+        }
+        val entity = EntityMapper.product(raw, emptyMap(), emptyMap(), emptyMap(), 0L)
+        assertEquals("۱۴۰۵/۰۶/۲۰", entity.priceUpdatedAtJalali)
+    }
+
+    @Test
+    fun `payload فقط با priceUpdatedAt خام (bootstrap و inventory items) محلی تبدیل می‌شود`() {
+        // bootstrap و GET /inventory/items نسخهٔ شمسی نمی‌فرستند — نباید badge خالی بماند
+        val raw = buildJsonObject {
+            put("id", "item-2")
+            put("productId", "p-2")
+            put("priceUpdatedAt", "2026-09-20T08:30:00.000Z")
+        }
+        val entity = EntityMapper.product(raw, emptyMap(), emptyMap(), emptyMap(), 0L)
+        assertEquals("۱۴۰۵/۰۶/۲۹", entity.priceUpdatedAtJalali)
+    }
+
+    @Test
+    fun `payload بدون هیچ تاریخ قیمتی، فیلد خالی می‌ماند`() {
+        val raw = buildJsonObject {
+            put("id", "item-3")
+            put("productId", "p-3")
+        }
+        val entity = EntityMapper.product(raw, emptyMap(), emptyMap(), emptyMap(), 0L)
+        assertEquals("", entity.priceUpdatedAtJalali)
+    }
+
     @Test
     fun `تراکنش موجودی با برچسب فارسی`() {
         val raw = buildJsonObject {

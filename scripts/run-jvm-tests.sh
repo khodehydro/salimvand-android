@@ -78,14 +78,14 @@ EOF
 echo "— کامپایل سورس‌های اصلی…"
 "$KOTLINC" -nowarn -cp "$CP" -d "$OUT/main" \
   "$OUT/stubs/org/junit/Junit.kt" "$OUT/stubs/androidx/room/Room.kt" \
-  "$SRC/util/Format.kt" "$SRC/data/Models.kt" "$SRC/data/local/SyncEntities.kt" \
+  "$SRC/util/Format.kt" "$SRC/util/Jalali.kt" "$SRC/data/Models.kt" "$SRC/data/local/SyncEntities.kt" \
   "$SRC/data/remote/ApiConfig.kt" "$SRC/data/remote/ApiError.kt" "$SRC/data/remote/AckCursorPolicy.kt" "$SRC/data/remote/JsonPick.kt" \
   "$SRC/data/remote/OperationPayloads.kt" "$SRC/data/remote/EntityMapper.kt"
 
 echo "— کامپایل تست‌ها…"
 mkdir -p "$OUT/testsrc"
 cp "$TESTS/SyncErrorRoutingTest.kt" "$TESTS/AckCursorPolicyTest.kt" "$TESTS/ApiErrorTest.kt" "$TESTS/FormatTest.kt" \
-   "$TESTS/JsonPickTest.kt" "$TESTS/OperationPayloadsTest.kt" "$TESTS/EntityMapperTest.kt" "$OUT/testsrc/"
+   "$TESTS/JalaliTest.kt" "$TESTS/JsonPickTest.kt" "$TESTS/OperationPayloadsTest.kt" "$TESTS/EntityMapperTest.kt" "$OUT/testsrc/"
 sed 's/import org.junit.Assert.\*/import org.junit.Assert.assertEquals/' \
   "$TESTS/ExampleUnitTest.kt" > "$OUT/testsrc/ExampleUnitTest.kt"
 "$KOTLINC" -nowarn -cp "$CP:$OUT/main" -d "$OUT/test" "$OUT/testsrc/"*.kt "$OUT/runner/Runner.kt"
@@ -97,6 +97,7 @@ java -Dfile.encoding=UTF-8 \
   com.hydro.salimvand.AckCursorPolicyTest \
   com.hydro.salimvand.ApiErrorTest \
   com.hydro.salimvand.FormatTest \
+  com.hydro.salimvand.JalaliTest \
   com.hydro.salimvand.JsonPickTest \
   com.hydro.salimvand.OperationPayloadsTest \
   com.hydro.salimvand.EntityMapperTest \
