@@ -35,6 +35,11 @@ class SecureStore(context: Context) {
         get() = prefs.getString(KEY_REFRESH, null)
         set(value) = prefs.edit { if (value == null) remove(KEY_REFRESH) else putString(KEY_REFRESH, value) }
 
+    /** کلید Gemini برای افزودن صوتی اقلام فاکتور — فقط در Keystore، هرگز در Room/Backup */
+    var geminiApiKey: String?
+        get() = prefs.getString(KEY_GEMINI, null)
+        set(value) = prefs.edit { if (value.isNullOrBlank()) remove(KEY_GEMINI) else putString(KEY_GEMINI, value.trim()) }
+
     /** شناسهٔ پایدار دستگاه — UUID تصادفی در اولین اجرا، بدون استفاده از IMEI یا شماره تلفن */
     val deviceId: String
         get() {
@@ -94,5 +99,6 @@ class SecureStore(context: Context) {
         private const val KEY_USERNAME = "saved_username"
         private const val KEY_PASSWORD = "saved_password"
         private const val KEY_REMEMBER = "remember_credentials"
+        private const val KEY_GEMINI = "gemini_api_key"
     }
 }

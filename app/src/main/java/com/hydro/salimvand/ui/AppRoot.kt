@@ -42,6 +42,7 @@ import com.hydro.salimvand.ui.sheets.ProductPickerContent
 import com.hydro.salimvand.ui.sheets.StockSheetContent
 import com.hydro.salimvand.ui.sheets.SyncQueueContent
 import com.hydro.salimvand.ui.sheets.TransactionsContent
+import com.hydro.salimvand.ui.sheets.VoiceOrderContent
 import com.hydro.salimvand.ui.theme.LocalAppColors
 import com.hydro.salimvand.ui.theme.Motion
 
@@ -166,6 +167,7 @@ private fun MainShell(state: AppState) {
                 is AppSheetState.PriceHistory -> PriceHistoryContent(state, sheet.productId)
                 is AppSheetState.InvoiceDetail -> InvoiceDetailContent(state, sheet.invoiceId)
                 is AppSheetState.InvoiceReturn -> InvoiceReturnContent(state, sheet.invoiceId)
+                AppSheetState.VoiceOrder -> VoiceOrderContent(state)
                 null -> Unit
             }
         }

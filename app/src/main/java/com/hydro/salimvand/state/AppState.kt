@@ -84,6 +84,9 @@ sealed class AppSheetState {
     data class InvoiceDetail(val invoiceId: String) : AppSheetState()
     /** انتخاب قلم و ثبت مرجوعی برای یک فاکتور صادرشده */
     data class InvoiceReturn(val invoiceId: String) : AppSheetState()
+
+    /** افزودن صوتی اقلام فاکتور (میکروفون → جمینی/پارسر محلی → تطبیق با کاتالوگ) */
+    object VoiceOrder : AppSheetState()
 }
 
 /**
@@ -710,6 +713,131 @@ class AppState(private val scope: CoroutineScope) {
 
     fun removeFromCart(productId: String) {
         cart.removeAll { it.productId == productId }
+    }
+
+    // ---------- افزودن صوتی اقلام فاکتور (جمینی + تطبیق محلی) ----------
+
+    /** یک ردیف نتیجهٔ صوتی: قلم گفته‌شده + کاندیدهای تطبیق از کاتالوگ محلی */
+    data class VoiceMatchRow(
+        val spokenQuery: String,
+        val quantity: Int,
+        /** کاندیدها به‌ترتیب امتیاز؛ خالی یعنی چیزی در کاتالوگ پیدا نشد */
+        val candidates: List<Product>,
+        /** اندیس کاندید انتخاب‌شده (کاربر می‌تواند عوض کند)؛ -1 یعنی ردشده */
+        val selectedIndex: Int
+    )
+
+    var voiceRows = mutableStateListOf<VoiceMatchRow>()
+        private set
+    var voiceProcessing by mutableStateOf(false)
+        private set
+    var voiceError by mutableStateOf<String?>(null)
+        private set
+    /** متن خام تشخیص‌داده‌شده — برای نمایش به کاربر جهت راستی‌آزمایی */
+    var voiceTranscript by mutableStateOf("")
+        private set
+
+    var geminiKeySet by mutableStateOf(storeOrNull?.geminiApiKey?.isNotBlank() == true)
+        private set
+
+    fun saveGeminiKey(key: String) {
+        storeOrNull?.geminiApiKey = key
+        geminiKeySet = key.isNotBlank()
+        showToast(if (key.isNotBlank()) "کلید Gemini ذخیره شد." else "کلید Gemini حذف شد.")
+    }
+
+    fun clearVoiceOrder() {
+        voiceRows.clear()
+        voiceTranscript = ""
+        voiceError = null
+        voiceProcessing = false
+    }
+
+    /**
+     * متن تشخیص‌داده‌شدهٔ گفتار → قلم‌های ساختاریافته (جمینی؛ در نبودش پارسر
+     * قاعده‌مند محلی) → تطبیق با کاتالوگ Room. نتیجه در voiceRows می‌نشیند تا
+     * کاربر بازبینی و تأیید کند — هیچ‌چیز بدون تأیید وارد سبد نمی‌شود.
+     */
+    fun processVoiceTranscript(transcript: String) {
+        val text = transcript.trim()
+        if (text.isBlank()) return
+        voiceTranscript = text
+        voiceError = null
+        voiceProcessing = true
+        voiceRows.clear()
+        scope.launch {
+            val items = try {
+                com.hydro.salimvand.data.voice.GeminiVoiceParser(
+                    apiKeyProvider = { storeOrNull?.geminiApiKey }
+                ).parse(text)
+            } catch (e: com.hydro.salimvand.data.voice.GeminiVoiceParser.MissingKeyException) {
+                com.hydro.salimvand.data.voice.VoiceRuleParser.parse(text)
+            } catch (e: Exception) {
+                // فیلترینگ/سهمیه/خطای شبکه: پارسر محلی جواب می‌دهد، فقط اطلاع بده
+                voiceError = "جمینی در دسترس نبود؛ از پردازش محلی استفاده شد."
+                com.hydro.salimvand.data.voice.VoiceRuleParser.parse(text)
+            }
+            if (items.isEmpty()) {
+                voiceError = "قلمی از گفتار تشخیص داده نشد. دوباره و شمرده‌تر بگویید."
+                voiceProcessing = false
+                return@launch
+            }
+            val sellable = products.filter { it.status == ProductStatus.ACTIVE }
+            items.forEach { item ->
+                val candidates = com.hydro.salimvand.data.voice.VoiceProductMatcher.match(
+                    query = item.query,
+                    products = sellable,
+                    haystackOf = {
+                        com.hydro.salimvand.data.voice.VoiceProductMatcher.Haystack(
+                            name = it.name,
+                            brand = it.brand,
+                            code = it.code,
+                            partNumber = it.partNumber
+                        )
+                    }
+                )
+                voiceRows.add(
+                    VoiceMatchRow(
+                        spokenQuery = item.query,
+                        quantity = item.quantity,
+                        candidates = candidates.map { it.product },
+                        selectedIndex = if (candidates.isEmpty()) -1 else 0
+                    )
+                )
+            }
+            voiceProcessing = false
+        }
+    }
+
+    fun setVoiceRowSelection(rowIndex: Int, candidateIndex: Int) {
+        val row = voiceRows.getOrNull(rowIndex) ?: return
+        voiceRows[rowIndex] = row.copy(selectedIndex = candidateIndex)
+    }
+
+    fun setVoiceRowQuantity(rowIndex: Int, quantity: Int) {
+        val row = voiceRows.getOrNull(rowIndex) ?: return
+        voiceRows[rowIndex] = row.copy(quantity = quantity.coerceIn(1, 999))
+    }
+
+    /** تأیید نهایی: ردیف‌های انتخاب‌شده وارد سبد فاکتور می‌شوند */
+    fun confirmVoiceOrder() {
+        var added = 0
+        var skipped = 0
+        voiceRows.forEach { row ->
+            val product = row.candidates.getOrNull(row.selectedIndex)
+            if (product == null) {
+                skipped++
+            } else {
+                addToCart(product, row.quantity)
+                added++
+            }
+        }
+        clearVoiceOrder()
+        closeSheet()
+        showToast(
+            if (skipped == 0) "$added قلم به فاکتور اضافه شد."
+            else "$added قلم اضافه شد؛ $skipped قلم پیدا نشد."
+        )
     }
 
     fun selectCustomer(customer: Customer) {

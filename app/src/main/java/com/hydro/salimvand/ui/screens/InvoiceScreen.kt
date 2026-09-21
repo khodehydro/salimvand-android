@@ -32,6 +32,7 @@ import androidx.compose.material.icons.outlined.CreditCard
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Receipt
 import androidx.compose.material.icons.outlined.Refresh
@@ -199,15 +200,27 @@ private fun InvoiceCreateContent(state: AppState, listState: LazyListState) {
             CustomerSelectionCard(state = state)
         }
 
-        // ۴. دکمه افزودن کالا به فاکتور
+        // ۴. دکمه افزودن کالا به فاکتور + افزودن صوتی (میکروفون)
         item {
-            AppButton(
-                text = "افزودن کالا به فاکتور",
-                onClick = { state.openSheet(AppSheetState.ProductPicker) },
-                icon = Icons.Outlined.Add,
-                enabled = !invoiceLocked,
-                modifier = Modifier.fillMaxWidth()
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                AppButton(
+                    text = "افزودن کالا به فاکتور",
+                    onClick = { state.openSheet(AppSheetState.ProductPicker) },
+                    icon = Icons.Outlined.Add,
+                    enabled = !invoiceLocked,
+                    modifier = Modifier.weight(1f)
+                )
+                AppButton(
+                    text = "صوتی",
+                    onClick = { state.openSheet(AppSheetState.VoiceOrder) },
+                    icon = Icons.Outlined.Mic,
+                    variant = AppButtonVariant.Soft,
+                    enabled = !invoiceLocked
+                )
+            }
         }
 
         // مشخصات فروشگاه از سطح اصلی پاسخ options
