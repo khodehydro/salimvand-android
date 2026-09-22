@@ -34,7 +34,8 @@ LAMBDA_PARAM = re.compile(r"\{\s*([A-Za-z_]\w*(?:\s*,\s*[A-Za-z_]\w*)*)\s*(?::[^
 DESTRUCTURE = re.compile(r"\(\s*([A-Za-z_]\w*(?:\s*,\s*[A-Za-z_]\w*)+)\s*\)\s*=")
 FUNCTION_PARAMS = re.compile(r"\bfun\s+(?:[A-Za-z_][\w.<>?]*\.)?[A-Za-z_]\w*\s*\(([^)]*)\)")
 
-UNRESOLVED = re.compile(r"error: unresolved reference '([^']+)'")
+UNRESOLVED = re.compile(r"unresolved reference '([^']+)'\.")
+UNRESOLVED_PLAIN = re.compile(r"unresolved reference '([^']+)'")
 # «on receiver of type …» نویزِ عضوگیری روی نوع Any است، نه متغیر خارج از دامنه.
 MEMBER_ACCESS = re.compile(r"unresolved reference '[^']+' on receiver of type")
 
@@ -69,6 +70,9 @@ def parameter_names(text: str) -> set:
     return names
 
 
+ERROR_HEAD = re.compile(r"^\s*\S+\.kt:(\d+):(\d+): error: (.*)$")
+
+
 def compiled_unresolved(path: str) -> set:
     classpath = ":".join(
         p for p in [
@@ -82,11 +86,29 @@ def compiled_unresolved(path: str) -> set:
         [KOTLINC, "-nowarn", "-cp", classpath, "-d", "/tmp/kt-scope-out", path],
         capture_output=True, text=True,
     )
-    lines = [
-        line for line in (result.stdout + result.stderr).splitlines()
-        if not MEMBER_ACCESS.search(line)
-    ]
-    return set(UNRESOLVED.findall("\n".join(lines)))
+    lines = (result.stdout + result.stderr).splitlines()
+    found = set()
+    for index, line in enumerate(lines):
+        head = ERROR_HEAD.match(line)
+        if not head or MEMBER_ACCESS.search(head.group(3)):
+            continue
+        name_match = UNRESOLVED.search(head.group(3)) or UNRESOLVED_PLAIN.search(head.group(3))
+        if not name_match:
+            continue
+        name = name_match.group(1)
+        # خروجی کامپایلر: سرآیند خطا، بعد خط سورس، بعد کارت
+        source = lines[index + 1] if index + 1 < len(lines) else ""
+        column = int(head.group(2)) - 1
+        window = source[column:column + len(name) + 3]
+        before = source[:column].rstrip()
+        if before.endswith("."):
+            continue  # عضوگیری روی نمونه (x.name)
+        if re.match(re.escape(name) + r"\s*=(?!=)", window) and (
+            before.endswith("(") or before.endswith(",")
+        ):
+            continue  # آرگومان نام‌دار: Foo(total = …)
+        found.add(name)
+    return found
 
 
 def git_head_version(path: str):

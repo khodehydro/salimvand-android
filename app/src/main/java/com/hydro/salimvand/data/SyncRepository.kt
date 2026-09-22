@@ -655,7 +655,34 @@ class SyncRepository(
 
     private suspend fun applyShelves(items: List<JsonElement>) {
         val now = System.currentTimeMillis()
-        catalogDao.upsertShelves(items.map { EntityMapper.shelf(it, now) })
+        val mapped = items.map { EntityMapper.shelf(it, now) }
+            // ردیف بدون شناسه و بدون کد/نام قابل نگه‌داشتن نیست
+            .filter { it.id.isNotBlank() }
+        // ردیف‌های حذف‌نرم‌شده از سرور دیگر نباید در کش بمانند
+        val (removed, active) = mapped.partition { it.deletedAt != null }
+        if (active.isNotEmpty()) catalogDao.upsertShelves(active)
+        if (removed.isNotEmpty()) catalogDao.deleteShelves(removed.map { it.id })
+    }
+
+    private fun shelvesReport(items: List<JsonElement>): ShelfSyncReport {
+        var deleted = 0
+        var blankText = 0
+        val types = mutableMapOf<String, Int>()
+        items.forEach { row ->
+            if (EntityMapper.isDeleted(row)) {
+                deleted++
+                return@forEach
+            }
+            val type = JsonPick.text(row, "type").orEmpty()
+            types[type] = (types[type] ?: 0) + 1
+            if (JsonPick.text(row, "code", "name", "title").isNullOrBlank()) blankText++
+        }
+        return ShelfSyncReport(
+            total = items.size,
+            deleted = deleted,
+            blankText = blankText,
+            byType = types
+        )
     }
 
     /**
@@ -676,19 +703,24 @@ class SyncRepository(
     }
 
     /**
-     * به‌روزرسانی فهرست قفسه‌ها از GET /locations (مستقل از bootstrap).
+     * به‌روزرسانی فهرست مکان‌ها از GET /locations (مستقل از bootstrap).
      *
      * چرا لازم است: bootstrap فقط یک‌بار در عمر نصب اجرا می‌شود، ولی چیدمان
-     * قفسه‌ها در سرور می‌تواند بعداً ساخته/تغییر کند و از مسیر sync-change منتشر
+     * مکان‌ها در سرور می‌تواند بعداً ساخته/تغییر کند و از مسیر sync-change منتشر
      * نمی‌شود. این متد همان فهرست را می‌گیرد و در کش محلی Upsert می‌کند.
      *
-     * @return تعداد ردیف‌های دریافتی (۰ یعنی سرور فهرستی برنگرداند)
+     * @return گزارش شمارش ردیف‌ها (total=۰ یعنی سرور فهرستی برنگرداند)
      */
-    suspend fun refreshShelves(): Int {
+    suspend fun refreshShelves(): ShelfSyncReport {
         val items = api.locations()
+        val report = shelvesReport(items)
         if (items.isNotEmpty()) applyShelves(items)
-        Log.i(TAG, "قفسه‌ها از /locations به‌روزرسانی شد: ${items.size} ردیف")
-        return items.size
+        Log.i(
+            TAG,
+            "مکان‌ها از /locations: total=${report.total} active=${report.active} " +
+                "deleted=${report.deleted} blank=${report.blankText} types=${report.byType}"
+        )
+        return report
     }
 
     private suspend fun applyCustomers(items: List<JsonElement>) {

@@ -1,6 +1,7 @@
 package com.hydro.salimvand
 
 import com.hydro.salimvand.data.Shelf
+import com.hydro.salimvand.data.ShelfSyncReport
 import com.hydro.salimvand.data.ShelfTargets
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -64,6 +65,47 @@ class ShelfTargetsTest {
         assertFalse(ShelfTargets.matches(shelf11, "1.2"))
         assertFalse(ShelfTargets.matches(shelf11, null))
         assertFalse(ShelfTargets.matches(null, "1.1"))
+    }
+
+    @Test
+    fun nonShelfLocationTypesAreTransferTargets() {
+        // سرور پنج نوع مکان می‌پذیرد: warehouse | aisle | shelf | level | box
+        assertTrue(ShelfTargets.isShelf(Shelf(code = "R-1", id = "a-1", name = "راهرو ۱", type = "aisle")))
+        assertTrue(ShelfTargets.isShelf(Shelf(code = "B-1", id = "b-1", name = "جعبه ۱", type = "box")))
+        assertTrue(ShelfTargets.isShelf(Shelf(code = "L-3", id = "l-3", name = "طبقه ۳", type = "level")))
+        assertEquals("b-1", ShelfTargets.resolve(listOf(Shelf(code = "B-1", id = "b-1", type = "box")), "B-1")?.id)
+        assertFalse(ShelfTargets.isShelf(Shelf(code = "W", id = "w-1", name = "انبار", type = "warehouse")))
+    }
+
+    @Test
+    fun locationWithoutCodeIsSelectableByItsName() {
+        val noCode = Shelf(code = "", id = "loc-x", name = "۵.۶", type = "shelf")
+        assertEquals("۵.۶", noCode.key)
+        assertTrue(noCode.isUsableLocation)
+        assertEquals("loc-x", ShelfTargets.resolve(listOf(noCode), "۵.۶")?.id)
+    }
+
+    @Test
+    fun locationWithoutCodeAndNameIsNotSelectable() {
+        val blank = Shelf(code = "", id = "loc-blank", name = "", type = "shelf")
+        assertFalse(blank.isUsableLocation)
+        assertFalse(ShelfTargets.isShelf(blank))
+        assertNull(ShelfTargets.find(listOf(blank), "loc-blank"))
+    }
+
+    @Test
+    fun reportSummaryExplainsTheGap() {
+        val report = ShelfSyncReport(
+            total = 238,
+            deleted = 86,
+            blankText = 12,
+            byType = mapOf("shelf" to 140, "box" to 10, "warehouse" to 1)
+        )
+        assertEquals(152, report.active)
+        assertTrue(report.summary.contains("۲۳۸"))
+        assertTrue(report.summary.contains("۸۶"))
+        assertTrue(report.summary.contains("قفسه ۱۴۰"))
+        assertFalse(report.summary.contains("انبار ۱"))
     }
 
     @Test

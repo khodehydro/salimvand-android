@@ -12,16 +12,17 @@ object ShelfTargets {
 
     /**
      * آیا این مکان می‌تواند مقصد انتقال باشد؟
-     * انبار (type = warehouse) مقصد نیست؛ در ردیف‌هایی که نوع خالی است
-     * (دادهٔ قدیمی/نمونه) همان کد به‌عنوان قفسه پذیرفته می‌شود.
+     * هر مکان جز انبار (warehouse) — یعنی قفسه، راهرو، طبقه و جعبه — و باید
+     * برچسبی (کد یا نام) داشته باشد تا در فهرست قابل انتخاب باشد.
      */
-    fun isShelf(location: Shelf): Boolean = location.isShelfLocation
+    fun isShelf(location: Shelf): Boolean = location.isUsableLocation
 
     /** تبدیل مقدار انتخابی کاربر (کد، نام یا شناسه) به خود مکان */
     fun find(shelves: List<Shelf>, value: String?): Shelf? {
         if (value.isNullOrBlank()) return null
         return shelves.firstOrNull { shelf ->
-            isShelf(shelf) && (shelf.code == value || shelf.name == value || shelf.id == value)
+            isShelf(shelf) &&
+                (shelf.key == value || shelf.code == value || shelf.name == value || shelf.id == value)
         }
     }
 

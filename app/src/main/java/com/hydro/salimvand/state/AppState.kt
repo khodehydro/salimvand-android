@@ -14,6 +14,7 @@ import com.hydro.salimvand.data.InvoicePublicLink
 import com.hydro.salimvand.data.InventorySummary
 import com.hydro.salimvand.data.ProductStatus
 import com.hydro.salimvand.data.SecureStore
+import com.hydro.salimvand.data.ShelfSyncReport
 import com.hydro.salimvand.data.ShelfTargets
 import com.hydro.salimvand.data.ServerInvoice
 import com.hydro.salimvand.data.ServiceLocator
@@ -140,6 +141,10 @@ class AppState(private val scope: CoroutineScope) {
     var shelvesRefreshing by mutableStateOf(false)
         private set
     var shelvesError by mutableStateOf<String?>(null)
+        private set
+
+    /** گزارش آخرین دریافت مکان‌ها از سرور (شمردن کل/حذف‌شده/بی‌برچسب) */
+    var shelvesReport by mutableStateOf<ShelfSyncReport?>(null)
         private set
     var customersFromServer by mutableStateOf(false)
         private set
@@ -455,13 +460,13 @@ class AppState(private val scope: CoroutineScope) {
                     it.copy(shelf = product.shelf, syncStatus = SyncStatus.NONE)
                 }
                 showToast(
-                    if (!shelvesFromServer) "فهرست قفسه‌های سرور دریافت نشده؛ با «به‌روزرسانی قفسه‌ها» دوباره تلاش کنید."
-                    else "قفسهٔ مقصد در فهرست سرور نیست؛ یک قفسهٔ معتبر انتخاب کنید."
+                    if (!shelvesFromServer) "فهرست مکان‌های سرور دریافت نشده؛ با «به‌روزرسانی فهرست» دوباره تلاش کنید."
+                    else "مکان مقصد در فهرست سرور نیست؛ یک مکان معتبر انتخاب کنید."
                 )
                 return false
             }
             if (ShelfTargets.matches(transferTarget, product.shelf)) {
-                showToast("کالا همین حالا در این قفسه است.")
+                showToast("کالا همین حالا در این مکان است.")
                 return false
             }
         }
@@ -2444,14 +2449,18 @@ class AppState(private val scope: CoroutineScope) {
             shelvesRefreshing = true
             shelvesError = null
             try {
-                val count = repository.refreshShelves()
+                val result = repository.refreshShelves()
+                shelvesReport = result
                 // جریان observeShelves فهرست را در UI می‌نشاند و shelvesFromServer را
                 // هم به‌روز می‌کند؛ اینجا فقط پیام کاربر را می‌دهیم.
-                if (count == 0) {
-                    shelvesError = "سرور فهرست قفسه‌ای برنگرداند؛ در پنل مدیریت قفسه‌ها را بررسی کنید."
+                if (result.total == 0) {
+                    shelvesError = "سرور فهرست مکان‌ای برنگرداند؛ در پنل مدیریت مکان‌ها را بررسی کنید."
+                    if (!silent) showToast(shelvesError!!)
+                } else if (result.active == 0) {
+                    shelvesError = "همهٔ مکان‌های سرور حذف‌شده‌اند؛ در پنل مدیریت بررسی کنید."
                     if (!silent) showToast(shelvesError!!)
                 } else if (!silent) {
-                    showToast("فهرست قفسه‌ها به‌روزرسانی شد ($count مکان).")
+                    showToast("فهرست مکان‌ها به‌روزرسانی شد: ${result.summary}")
                 }
             } catch (e: ApiException) {
                 shelvesError = when (e.statusCode) {

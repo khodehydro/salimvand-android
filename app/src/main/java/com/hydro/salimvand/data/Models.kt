@@ -1,5 +1,7 @@
 package com.hydro.salimvand.data
 
+import com.hydro.salimvand.util.fa
+
 /**
  * وضعیت‌های محلی یک عملیات — دقیقاً مطابق بخش ۱۶ نقشهٔ راه
  * (DRAFT -> PENDING -> SENDING -> APPLIED / CONFLICT / FAILED / WAITING_AUTH)
@@ -64,16 +66,80 @@ data class Shelf(
     val name: String = "",
     /** شناسهٔ انبار/مکان والد (از سرور) — برای گروه‌بندی قفسه‌ها زیر انبار */
     val parentId: String = "",
-    /** نوع مکان: warehouse | shelf | … (خالی برای دادهٔ نمونهٔ قدیمی) */
+    /** نوع مکان: warehouse | aisle | shelf | level | box (خالی برای دادهٔ نمونهٔ قدیمی) */
     val type: String = ""
 ) {
     /**
-     * آیا این مکان یک قفسه است؟
-     * انبار (type=warehouse) مقصد انتقال کالا نیست؛ در دادهٔ نمونه/قدیمی که نوع
-     * ثبت نشده، همان کد قفسه فرض می‌شود تا رفتار قبلی حفظ شود.
+     * انبار خودش مقصد انتقال نیست؛ بقیهٔ انواع مکان (قفسه/راهرو/طبقه/جعبه) مقصد
+     * معتبرند — سرور این پنج نوع را می‌پذیرد و محدودکردن به «shelf» باعث می‌شد
+     * بخشی از مکان‌های واقعی فروشگاه در فهرست اپ دیده نشوند.
      */
-    val isShelfLocation: Boolean
-        get() = type.isBlank() || type.equals("shelf", ignoreCase = true)
+    val isWarehouse: Boolean
+        get() = type.equals("warehouse", ignoreCase = true)
+
+    /** آیا این مکان می‌تواند مقصد انتقال کالا باشد؟ */
+    val isTransferTarget: Boolean
+        get() = !isWarehouse
+
+    /** کلید نمایش/انتخاب: کد، و اگر خالی بود نام (برچسب سرور) */
+    val key: String
+        get() = code.ifBlank { name }
+
+    /** مکان قابل استفاده در فهرست (نه انبار و برچسب‌دار) */
+    val isUsableLocation: Boolean
+        get() = isTransferTarget && key.isNotBlank()
+
+    /** برچسب فارسی نوع مکان برای گروه‌بندی فهرست */
+    val typeLabel: String
+        get() = when (type.lowercase()) {
+            "warehouse" -> "انبار"
+            "shelf" -> "قفسه"
+            "aisle" -> "راهرو"
+            "level" -> "طبقه"
+            "box" -> "جعبه"
+            "" -> "مکان"
+            else -> type
+        }
+}
+
+/**
+ * گزارش یک‌بارِ دریافت مکان‌ها از GET /locations — برای نمایش وضعیت و عیب‌یابی.
+ * سرور ممکن است ردیف‌های حذف‌نرم‌شده یا بدون کد را هم بفرستد؛ شمردنشان باعث
+ * می‌شود تفاوت فهرست اپ با پنل قابل تشخیص باشد.
+ */
+data class ShelfSyncReport(
+    val total: Int = 0,
+    val deleted: Int = 0,
+    val blankText: Int = 0,
+    val byType: Map<String, Int> = emptyMap()
+) {
+    val active: Int get() = (total - deleted).coerceAtLeast(0)
+
+    /** خلاصهٔ خوانا برای نمایش در شیت انتقال */
+    val summary: String
+        get() = buildString {
+            append("${total.fa()} مکان از سرور: ")
+            append("${active.fa()} فعال")
+            if (deleted > 0) append("، ${deleted.fa()} حذف‌شده")
+            if (blankText > 0) append("، ${blankText.fa()} بدون کد/نام")
+            val types = byType.entries
+                .filter { it.key != "warehouse" && it.value > 0 }
+                .sortedByDescending { it.value }
+                .joinToString(" · ") { "${typeLabelOf(it.key)} ${it.value.fa()}" }
+            if (types.isNotBlank()) append(" — $types")
+        }
+
+    companion object {
+        fun typeLabelOf(type: String): String = when (type.lowercase()) {
+            "warehouse" -> "انبار"
+            "shelf" -> "قفسه"
+            "aisle" -> "راهرو"
+            "level" -> "طبقه"
+            "box" -> "جعبه"
+            "" -> "نامشخص"
+            else -> type
+        }
+    }
 }
 
 data class Product(

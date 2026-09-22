@@ -27,6 +27,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.hydro.salimvand.data.ShelfSyncReport
+import com.hydro.salimvand.data.ShelfTargets
 import com.hydro.salimvand.data.StockMode
 import com.hydro.salimvand.data.StockReason
 import com.hydro.salimvand.state.AppState
@@ -313,7 +315,7 @@ private fun ShelfDestinationPicker(
     val colors = LocalAppColors.current
     var query by remember { mutableStateOf("") }
 
-    // اگر فهرست قفسه‌ها در کش نیست، همان لحظه از سرور بگیر (بدون نیاز به اقدام
+    // اگر فهرست مکان‌ها در کش نیست، همان لحظه از سرور بگیر (بدون نیاز به اقدام
     // کاربر)؛ برای نقش‌هایی که دسترسی ندارند پیام ۴۰۳ نشان داده می‌شود.
     LaunchedEffect(Unit) {
         if (!state.shelvesFromServer && !state.shelvesRefreshing) {
@@ -321,34 +323,38 @@ private fun ShelfDestinationPicker(
         }
     }
 
-    val shelfLocations = state.shelves.filter { it.isShelfLocation }
+    // انبار مقصد انتقال نیست؛ بقیهٔ انواع مکان (قفسه/راهرو/طبقه/جعبه) مقصدند.
+    // ردیف بدون کد و نام در فهرست بی‌معنی است، پس نمایش داده نمی‌شود.
+    val locations = state.shelves.filter { it.isUsableLocation }
     val warehouseNames = state.shelves
-        .filter { !it.isShelfLocation }
+        .filter { it.isWarehouse }
         .associate { it.id to it.name.ifBlank { it.code } }
 
-    // فهرست قفسه‌ها کوچک است (چند صد ردیف)؛ فیلتر بدون remember ساده و بی‌خطر است.
     val needle = query.trim()
     val matches = if (needle.isBlank()) {
-        shelfLocations
+        locations
     } else {
         // ارقام فارسی/لاتین یکسان دیده شوند: کاربر «۳» می‌نویسد، کد سرور «3.3» است
         val q = needle.normalizeDigits()
-        shelfLocations.filter { shelf ->
-            shelf.code.normalizeDigits().contains(q, ignoreCase = true) ||
+        locations.filter { shelf ->
+            shelf.key.normalizeDigits().contains(q, ignoreCase = true) ||
                 shelf.name.normalizeDigits().contains(q, ignoreCase = true)
         }
     }
     val shown = matches.take(60)
+    // قفسه‌ها اول؛ بعد راهرو/طبقه/جعبه و سایر انواع
+    val orderedTypes = shown.map { it.type.lowercase() }.distinct()
+        .sortedBy { if (it == "shelf" || it.isBlank()) 0 else 1 }
 
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(
-            text = "قفسهٔ مقصد",
+            text = "مقصد انتقال",
             style = MaterialTheme.typography.labelMedium,
             color = colors.text2,
             modifier = Modifier.weight(1f)
         )
         Text(
-            text = if (state.shelvesFromServer) "${shelfLocations.size.num()} قفسه از سرور"
+            text = if (state.shelvesFromServer) "${locations.size.num()} مکان از سرور"
             else "فهرست سرور دریافت نشده",
             style = MaterialTheme.typography.labelSmall,
             color = if (state.shelvesFromServer) colors.text3 else colors.danger
@@ -356,17 +362,25 @@ private fun ShelfDestinationPicker(
     }
     Spacer(modifier = Modifier.height(8.dp))
 
-    if (!state.shelvesFromServer || shelfLocations.isEmpty()) {
+    if (!state.shelvesFromServer || locations.isEmpty()) {
         AppCard(modifier = Modifier.fillMaxWidth()) {
             Text(
                 text = state.shelvesError
-                    ?: "فهرست قفسه‌های سرور دریافت نشده است. قفسه‌ها باید در سرور ساخته شوند تا انتقال ممکن شود.",
+                    ?: "فهرست مکان‌های سرور دریافت نشده است. قفسه‌ها باید در سرور ساخته شوند تا انتقال ممکن شود.",
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.text2
             )
+            state.shelvesReport?.let { report ->
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = report.summary,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.text3
+                )
+            }
             Spacer(modifier = Modifier.height(8.dp))
             AppButton(
-                text = if (state.shelvesRefreshing) "در حال دریافت…" else "به‌روزرسانی قفسه‌ها",
+                text = if (state.shelvesRefreshing) "در حال دریافت…" else "به‌روزرسانی فهرست",
                 onClick = { state.refreshShelves() },
                 icon = Icons.Outlined.Refresh,
                 enabled = !state.shelvesRefreshing,
@@ -379,13 +393,13 @@ private fun ShelfDestinationPicker(
         AppTextField(
             value = query,
             onValueChange = { query = it },
-            placeholder = "جست‌وجوی قفسه (مثلاً ۳ یا ۱۲.۵)…",
+            placeholder = "جست‌وجوی مکان (مثلاً ۳ یا ۱۲.۵)…",
             leadingIcon = Icons.Outlined.Search,
             trailing = {
                 SquareIconButton(
                     icon = Icons.Outlined.Refresh,
                     onClick = { state.refreshShelves() },
-                    contentDescription = "به‌روزرسانی فهرست قفسه‌ها",
+                    contentDescription = "به‌روزرسانی فهرست مکان‌ها",
                     size = 34.dp,
                     iconSize = 17.dp,
                     tint = colors.softFg,
@@ -398,50 +412,65 @@ private fun ShelfDestinationPicker(
 
         if (shown.isEmpty()) {
             Text(
-                text = "قفسه‌ای با این جست‌وجو پیدا نشد.",
+                text = "مکانی با این جست‌وجو پیدا نشد.",
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.text3
             )
         } else {
-            // گروه‌بندی زیر انبارِ والد تا در انبارهای چندگانه هم روشن باشد
-            val grouped = shown.groupBy { shelf ->
-                warehouseNames[shelf.parentId].orEmpty()
-            }
-            grouped.forEach { (warehouse, rows) ->
-                if (warehouse.isNotBlank()) {
-                    Text(
-                        text = warehouse,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colors.text3,
-                        modifier = Modifier.padding(top = 2.dp, bottom = 4.dp)
-                    )
-                }
-                rows.chunked(4).forEach { row ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        row.forEach { shelf ->
-                            Box(modifier = Modifier.weight(1f)) {
-                                AppFilterChip(
-                                    text = shelf.code.fa(),
-                                    selected = destination == shelf.code,
-                                    onClick = { onSelect(shelf.code) },
-                                    modifier = Modifier.fillMaxWidth()
-                                )
+            orderedTypes.forEach { type ->
+                val rows = shown.filter { it.type.lowercase() == type }
+                Text(
+                    text = ShelfSyncReport.typeLabelOf(type),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.text3,
+                    modifier = Modifier.padding(top = 2.dp, bottom = 4.dp)
+                )
+                // در انبارهای چندگانه، زیر هر نوع، مکان‌ها زیر نام انبارِ والد گروه می‌شوند
+                rows.groupBy { warehouseNames[it.parentId].orEmpty() }.forEach { (warehouse, group) ->
+                    if (warehouse.isNotBlank()) {
+                        Text(
+                            text = warehouse,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.text3,
+                            modifier = Modifier.padding(bottom = 4.dp)
+                        )
+                    }
+                    group.chunked(4).forEach { row ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            row.forEach { shelf ->
+                                Box(modifier = Modifier.weight(1f)) {
+                                    AppFilterChip(
+                                        text = shelf.key.fa(),
+                                        // تا وقتی قفسهٔ فعلی مشخص نیست چیزی «انتخاب‌شده» نشان داده نمی‌شود
+                                        selected = destination.isNotBlank() && ShelfTargets.matches(shelf, destination),
+                                        onClick = { onSelect(shelf.key) },
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                            }
+                            // پرکردن جای خالی ردیف آخر تا چیدمان ۴تایی به‌هم نریزد
+                            repeat(4 - row.size) {
+                                Spacer(modifier = Modifier.weight(1f))
                             }
                         }
-                        // پرکردن جای خالی ردیف آخر تا چیدمان ۴تایی به‌هم نریزد
-                        repeat(4 - row.size) {
-                            Spacer(modifier = Modifier.weight(1f))
-                        }
+                        Spacer(modifier = Modifier.height(6.dp))
                     }
-                    Spacer(modifier = Modifier.height(6.dp))
                 }
             }
             if (matches.size > shown.size) {
                 Text(
-                    text = "${matches.size.num()} قفسه پیدا شد؛ برای دیدن بقیه جست‌وجو کنید.",
+                    text = "${matches.size.num()} مکان پیدا شد؛ برای دیدن بقیه جست‌وجو کنید.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.text3
+                )
+            }
+            state.shelvesReport?.let { report ->
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = report.summary,
                     style = MaterialTheme.typography.labelSmall,
                     color = colors.text3
                 )
@@ -451,7 +480,7 @@ private fun ShelfDestinationPicker(
     }
 
     Text(
-        text = "قفسهٔ فعلی: ${currentShelf.fa().ifBlank { "—" }} — برای انتقال، مقصد دیگری انتخاب کنید.",
+        text = "مکان فعلی: ${currentShelf.fa().ifBlank { "—" }} — برای انتقال، مقصد دیگری انتخاب کنید.",
         style = MaterialTheme.typography.labelSmall,
         color = colors.text3
     )

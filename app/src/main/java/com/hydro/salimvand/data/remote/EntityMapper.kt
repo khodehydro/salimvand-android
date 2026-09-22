@@ -319,10 +319,14 @@ object EntityMapper {
         }
         val name = JsonPick.text(raw, "name", "title", "label")
             ?: JsonPick.text(raw, "code").orEmpty()
+        val code = JsonPick.text(raw, "code", "name", "title") ?: name
+        // ردیف بدون شناسه نباید با ردیف‌های دیگر در یک کلید اصلی Room ادغام شود.
+        val id = JsonPick.text(raw, "id", "_id").orEmpty()
+            .ifBlank { if (code.isBlank()) "" else "code:$code" }
         return ShelfEntity(
-            id = JsonPick.text(raw, "id", "_id").orEmpty(),
+            id = id,
             name = name,
-            code = JsonPick.text(raw, "code", "name", "title") ?: name,
+            code = code,
             parentId = JsonPick.text(raw, "parentId", "parent_id").orEmpty(),
             type = JsonPick.text(raw, "type").orEmpty(),
             updatedAt = now,

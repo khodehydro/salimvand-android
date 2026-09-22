@@ -166,6 +166,10 @@ interface CatalogDao {
     @Upsert
     suspend fun upsertShelves(items: List<ShelfEntity>)
 
+    /** پاک‌کردن مکان‌هایی که سرور حذف نرم کرده است (تا در فهرست اپ نمانند) */
+    @Query("DELETE FROM shelves WHERE id IN (:ids)")
+    suspend fun deleteShelves(ids: List<String>)
+
     // ---- مشتریان ----
 
     @Query("SELECT * FROM customers WHERE deletedAt IS NULL ORDER BY name ASC")

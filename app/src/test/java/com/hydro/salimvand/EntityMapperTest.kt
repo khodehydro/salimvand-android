@@ -347,4 +347,42 @@ class EntityMapperTest {
         assertEquals(34, tx.balance)
         assertEquals("دریافت", tx.typeFa)
     }
+
+    @Test
+    fun مکان_سرور_با_کد_و_نوع_و_والد_نگاشت_می_شود() {
+        val raw = buildJsonObject {
+            put("id", "loc-1")
+            put("code", "12.5")
+            put("name", "۱۲.۵")
+            put("type", "shelf")
+            put("parentId", "wh-1")
+        }
+        val shelf = EntityMapper.shelf(raw, 7L)
+        assertEquals("loc-1", shelf.id)
+        assertEquals("12.5", shelf.code)
+        assertEquals("۱۲.۵", shelf.name)
+        assertEquals("shelf", shelf.type)
+        assertEquals("wh-1", shelf.parentId)
+    }
+
+    @Test
+    fun مکان_بدون_کد_نام_به_جای_کد_می_نشیند() {
+        val raw = buildJsonObject {
+            put("id", "loc-2")
+            put("name", "قفسهٔ الف")
+            put("type", "shelf")
+        }
+        val shelf = EntityMapper.shelf(raw, 7L)
+        assertEquals("قفسهٔ الف", shelf.code)
+        assertEquals("قفسهٔ الف", shelf.name)
+    }
+
+    @Test
+    fun مکان_بدون_شناسه_کلید_یکتا_می_گیرد_تا_در_room_ادغام_نشود() {
+        val first = EntityMapper.shelf(buildJsonObject { put("code", "1.1") }, 7L)
+        val second = EntityMapper.shelf(buildJsonObject { put("code", "1.2") }, 7L)
+        assertTrue(first.id.isNotBlank())
+        assertTrue(second.id.isNotBlank())
+        assertTrue(first.id != second.id)
+    }
 }
