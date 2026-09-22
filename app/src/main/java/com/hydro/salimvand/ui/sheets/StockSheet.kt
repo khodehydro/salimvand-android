@@ -6,10 +6,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Refresh
@@ -323,9 +326,9 @@ private fun ShelfDestinationPicker(
         }
     }
 
-    // انبار مقصد انتقال نیست؛ بقیهٔ انواع مکان (قفسه/راهرو/طبقه/جعبه) مقصدند.
-    // ردیف بدون کد و نام در فهرست بی‌معنی است، پس نمایش داده نمی‌شود.
-    val locations = state.shelves.filter { it.isUsableLocation }
+    // انبار خودش مقصد انتقال نیست؛ بقیهٔ انواع مکان (قفسه/راهرو/طبقه/جعبه) مقصدند.
+    // هیچ سقف/فیلتر دیگری اعمال نمی‌شود تا فهرست با فرم ایجاد محصول یکی باشد.
+    val locations = state.shelves.filter { it.isTransferTarget }
     val warehouseNames = state.shelves
         .filter { it.isWarehouse }
         .associate { it.id to it.name.ifBlank { it.code } }
@@ -337,13 +340,12 @@ private fun ShelfDestinationPicker(
         // ارقام فارسی/لاتین یکسان دیده شوند: کاربر «۳» می‌نویسد، کد سرور «3.3» است
         val q = needle.normalizeDigits()
         locations.filter { shelf ->
-            shelf.key.normalizeDigits().contains(q, ignoreCase = true) ||
+            shelf.code.normalizeDigits().contains(q, ignoreCase = true) ||
                 shelf.name.normalizeDigits().contains(q, ignoreCase = true)
         }
     }
-    val shown = matches.take(60)
     // قفسه‌ها اول؛ بعد راهرو/طبقه/جعبه و سایر انواع
-    val orderedTypes = shown.map { it.type.lowercase() }.distinct()
+    val orderedTypes = matches.map { it.type.lowercase() }.distinct()
         .sortedBy { if (it == "shelf" || it.isBlank()) 0 else 1 }
 
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -354,7 +356,7 @@ private fun ShelfDestinationPicker(
             modifier = Modifier.weight(1f)
         )
         Text(
-            text = if (state.shelvesFromServer) "${locations.size.num()} مکان از سرور"
+            text = if (state.shelvesFromServer) "${matches.size.num()} مکان"
             else "فهرست سرور دریافت نشده",
             style = MaterialTheme.typography.labelSmall,
             color = if (state.shelvesFromServer) colors.text3 else colors.danger
@@ -410,15 +412,23 @@ private fun ShelfDestinationPicker(
         )
         Spacer(modifier = Modifier.height(8.dp))
 
-        if (shown.isEmpty()) {
+        if (matches.isEmpty()) {
             Text(
                 text = "مکانی با این جست‌وجو پیدا نشد.",
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.text3
             )
         } else {
+            // همهٔ مکان‌ها رسم می‌شوند (فروشگاه صدها قفسه دارد)؛ به‌جای حذف، ناحیه
+            // ارتفاع محدود و اسکرول‌دار می‌شود تا فهرست ناقص دیده نشود.
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 320.dp)
+                    .verticalScroll(rememberScrollState())
+            ) {
             orderedTypes.forEach { type ->
-                val rows = shown.filter { it.type.lowercase() == type }
+                val rows = matches.filter { it.type.lowercase() == type }
                 Text(
                     text = ShelfSyncReport.typeLabelOf(type),
                     style = MaterialTheme.typography.labelSmall,
@@ -443,10 +453,10 @@ private fun ShelfDestinationPicker(
                             row.forEach { shelf ->
                                 Box(modifier = Modifier.weight(1f)) {
                                     AppFilterChip(
-                                        text = shelf.key.fa(),
+                                        text = locationLabel(shelf),
                                         // تا وقتی قفسهٔ فعلی مشخص نیست چیزی «انتخاب‌شده» نشان داده نمی‌شود
                                         selected = destination.isNotBlank() && ShelfTargets.matches(shelf, destination),
-                                        onClick = { onSelect(shelf.key) },
+                                        onClick = { onSelect(locationValue(shelf)) },
                                         modifier = Modifier.fillMaxWidth()
                                     )
                                 }
@@ -460,12 +470,6 @@ private fun ShelfDestinationPicker(
                     }
                 }
             }
-            if (matches.size > shown.size) {
-                Text(
-                    text = "${matches.size.num()} مکان پیدا شد؛ برای دیدن بقیه جست‌وجو کنید.",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colors.text3
-                )
             }
             state.shelvesReport?.let { report ->
                 Spacer(modifier = Modifier.height(4.dp))
@@ -477,6 +481,16 @@ private fun ShelfDestinationPicker(
             }
         }
         Spacer(modifier = Modifier.height(6.dp))
+        // شفافیت شمارش: انبارها مقصد انتقال نیستند، پس فهرست کمی کوچک‌تر از
+        // فهرست فرم ایجاد محصول است.
+        val warehouseCount = state.shelves.count { it.isWarehouse }
+        if (warehouseCount > 0) {
+            Text(
+                text = "${warehouseCount.num()} انبار در این فهرست نیست؛ انتقال به انبار انجام نمی‌شود.",
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.text3
+            )
+        }
     }
 
     Text(
@@ -485,3 +499,14 @@ private fun ShelfDestinationPicker(
         color = colors.text3
     )
 }
+
+/** برچسب مکان برای چیپ: نام، و اگر نبود کد (هم‌شکل با فرم ایجاد محصول) */
+private fun locationLabel(shelf: com.hydro.salimvand.data.Shelf): String =
+    shelf.name.ifBlank { shelf.code }.ifBlank { "بدون برچسب" }
+
+/**
+ * مقداری که برای انتقال فرستاده می‌شود: کد مکان، و اگر نبود شناسهٔ آن.
+ * سرور در نهایت شناسهٔ مکان را لازم دارد و در AppState به UUID تبدیل می‌شود.
+ */
+private fun locationValue(shelf: com.hydro.salimvand.data.Shelf): String =
+    shelf.key.ifBlank { shelf.id }

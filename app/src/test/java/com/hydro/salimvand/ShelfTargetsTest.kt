@@ -81,16 +81,15 @@ class ShelfTargetsTest {
     fun locationWithoutCodeIsSelectableByItsName() {
         val noCode = Shelf(code = "", id = "loc-x", name = "۵.۶", type = "shelf")
         assertEquals("۵.۶", noCode.key)
-        assertTrue(noCode.isUsableLocation)
         assertEquals("loc-x", ShelfTargets.resolve(listOf(noCode), "۵.۶")?.id)
     }
 
     @Test
-    fun locationWithoutCodeAndNameIsNotSelectable() {
+    fun locationWithoutCodeAndNameIsSelectableById() {
+        // ردیف بی‌برچسب از فهرست حذف نمی‌شود؛ با شناسه انتخاب/ارسال می‌شود
         val blank = Shelf(code = "", id = "loc-blank", name = "", type = "shelf")
-        assertFalse(blank.isUsableLocation)
-        assertFalse(ShelfTargets.isShelf(blank))
-        assertNull(ShelfTargets.find(listOf(blank), "loc-blank"))
+        assertTrue(ShelfTargets.isShelf(blank))
+        assertEquals("loc-blank", ShelfTargets.resolve(listOf(blank), "loc-blank")?.id)
     }
 
     @Test

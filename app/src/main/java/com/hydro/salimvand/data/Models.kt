@@ -85,10 +85,6 @@ data class Shelf(
     val key: String
         get() = code.ifBlank { name }
 
-    /** مکان قابل استفاده در فهرست (نه انبار و برچسب‌دار) */
-    val isUsableLocation: Boolean
-        get() = isTransferTarget && key.isNotBlank()
-
     /** برچسب فارسی نوع مکان برای گروه‌بندی فهرست */
     val typeLabel: String
         get() = when (type.lowercase()) {

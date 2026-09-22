@@ -12,10 +12,10 @@ object ShelfTargets {
 
     /**
      * آیا این مکان می‌تواند مقصد انتقال باشد؟
-     * هر مکان جز انبار (warehouse) — یعنی قفسه، راهرو، طبقه و جعبه — و باید
-     * برچسبی (کد یا نام) داشته باشد تا در فهرست قابل انتخاب باشد.
+     * هر مکان جز انبار (warehouse) — یعنی قفسه، راهرو، طبقه و جعبه. ردیف بدون
+     * کد/نام هم رد نمی‌شود؛ کاربر آن را با شناسه‌اش انتخاب می‌کند.
      */
-    fun isShelf(location: Shelf): Boolean = location.isUsableLocation
+    fun isShelf(location: Shelf): Boolean = location.isTransferTarget
 
     /** تبدیل مقدار انتخابی کاربر (کد، نام یا شناسه) به خود مکان */
     fun find(shelves: List<Shelf>, value: String?): Shelf? {
@@ -42,7 +42,7 @@ object ShelfTargets {
         return location.code == reference || location.name == reference || location.id == reference
     }
 
-    /** آیا فهرست قفسه‌ها از سرور آمده و قفسهٔ قابل انتخاب دارد؟ */
+    /** آیا فهرست مکان‌ها از سرور آمده و مکان قابل انتخاب (با شناسه) دارد؟ */
     fun hasSelectableShelves(shelves: List<Shelf>): Boolean =
         shelves.any { isShelf(it) && it.id.isNotBlank() }
 }
