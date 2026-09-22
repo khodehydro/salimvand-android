@@ -120,7 +120,7 @@ fi
 echo "— کامپایل سورس‌های اصلی…"
 "$KOTLINC" -nowarn -cp "$CP" -d "$OUT/main" \
   "$OUT/stubs/org/junit/Junit.kt" "$OUT/stubs/androidx/room/Room.kt" \
-  "$SRC/util/Format.kt" "$SRC/util/Jalali.kt" "$SRC/data/Models.kt" "$SRC/data/ShelfTargets.kt" "$SRC/data/local/SyncEntities.kt" \
+  "$SRC/util/Format.kt" "$SRC/util/Jalali.kt" "$SRC/data/Models.kt" "$SRC/data/CartRules.kt" "$SRC/data/ShelfTargets.kt" "$SRC/data/local/SyncEntities.kt" \
   "$SRC/data/remote/ApiConfig.kt" "$SRC/data/remote/ApiError.kt" "$SRC/data/remote/AckCursorPolicy.kt" "$SRC/data/remote/JsonPick.kt" \
   "$SRC/data/remote/OperationPayloads.kt" "$SRC/data/remote/EntityMapper.kt" \
   "$SRC/data/voice/VoiceOrder.kt" "$SRC/data/voice/VoiceProductMatcher.kt" "$SRC/data/voice/VoiceSearchQuery.kt" \
@@ -130,7 +130,7 @@ echo "— کامپایل تست‌ها…"
 mkdir -p "$OUT/testsrc"
 cp "$TESTS/SyncErrorRoutingTest.kt" "$TESTS/AckCursorPolicyTest.kt" "$TESTS/ApiErrorTest.kt" "$TESTS/FormatTest.kt" \
    "$TESTS/JalaliTest.kt" "$TESTS/JsonPickTest.kt" "$TESTS/VoiceParserTest.kt" "$TESTS/OperationPayloadsTest.kt" \
-   "$TESTS/EntityMapperTest.kt" "$TESTS/BarcodeScanTest.kt" "$TESTS/ShelfTargetsTest.kt" "$OUT/testsrc/"
+   "$TESTS/EntityMapperTest.kt" "$TESTS/BarcodeScanTest.kt" "$TESTS/ShelfTargetsTest.kt" "$TESTS/CartRulesTest.kt" "$OUT/testsrc/"
 sed 's/import org.junit.Assert.\*/import org.junit.Assert.assertEquals/' \
   "$TESTS/ExampleUnitTest.kt" > "$OUT/testsrc/ExampleUnitTest.kt"
 "$KOTLINC" -nowarn -cp "$CP:$OUT/main" -d "$OUT/test" "$OUT/testsrc/"*.kt "$OUT/runner/Runner.kt"
@@ -146,6 +146,7 @@ java -Dfile.encoding=UTF-8 \
   com.hydro.salimvand.VoiceParserTest \
   com.hydro.salimvand.BarcodeScanTest \
   com.hydro.salimvand.ShelfTargetsTest \
+  com.hydro.salimvand.CartRulesTest \
   com.hydro.salimvand.JsonPickTest \
   com.hydro.salimvand.OperationPayloadsTest \
   com.hydro.salimvand.EntityMapperTest \

@@ -8,6 +8,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.hydro.salimvand.data.Brand
 import com.hydro.salimvand.data.CartLine
+import com.hydro.salimvand.data.CartRules
 import com.hydro.salimvand.data.CategoryIcon
 import com.hydro.salimvand.data.InvoiceDraftView
 import com.hydro.salimvand.data.InvoicePublicLink
@@ -723,12 +724,28 @@ class AppState(private val scope: CoroutineScope) {
             showToast("«${product.name}» ناموجود است.")
             return
         }
-        val max = product.stock.coerceAtLeast(1)
-        val index = cart.indexOfFirst { it.productId == product.id }
+        val index = CartRules.mergeIndex(
+            cart.map { it.productId to (productById(it.productId)?.itemId.orEmpty()) },
+            product.id,
+            product.itemId
+        )
         if (index >= 0) {
+            // همان قلم موجودی با شناسهٔ محلی دیگری در سبد بود (مثلاً یک‌بار اسکن از
+            // گزینه‌های فاکتور، یک‌بار صوت از کاتالوگ) → تعداد همان ردیف زیاد می‌شود.
             val line = cart[index]
-            cart[index] = line.copy(quantity = (line.quantity + quantity).coerceAtMost(max))
+            val lineStock = productById(line.productId)?.stock ?: product.stock
+            val max = minOf(product.stock, lineStock).coerceAtLeast(1)
+            cart[index] = line.copy(
+                productId = CartRules.preferredProductId(
+                    currentId = line.productId,
+                    currentItemId = productById(line.productId)?.itemId.orEmpty(),
+                    incomingId = product.id,
+                    incomingItemId = product.itemId
+                ),
+                quantity = (line.quantity + quantity).coerceAtMost(max)
+            )
         } else {
+            val max = product.stock.coerceAtLeast(1)
             cart.add(CartLine(product.id, quantity.coerceAtMost(max), product.sellPrice))
         }
     }
@@ -1037,7 +1054,12 @@ class AppState(private val scope: CoroutineScope) {
                         return@withLock
                     }
                     if (barcodeSessionIds.none { it == product.id }) barcodeSessionIds.add(product.id)
-                    val existing = cart.firstOrNull { it.productId == product.id }?.quantity
+                    // تعداد فعلی «همان قلم موجودی» در سبد — نه فقط با شناسهٔ محلی یکسان
+                    val existing = CartRules.mergeIndex(
+                        cart.map { it.productId to (productById(it.productId)?.itemId.orEmpty()) },
+                        product.id,
+                        product.itemId
+                    ).takeIf { it >= 0 }?.let { cart[it].quantity }
                     when (val outcome = BarcodeCartRules.apply(existing, product.stock)) {
                         is BarcodeCartRules.Outcome.Added -> {
                             addToCart(product, 1)
@@ -1169,7 +1191,9 @@ class AppState(private val scope: CoroutineScope) {
         officialNumber = null
         paymentStatus = SyncStatus.NONE
         lastInvoiceServerId = null
-        val lines = cart.toList()
+        // ورودی سبد ممکن است از نسخهٔ قدیمی اپ ردیف تکراری داشته باشد؛ سرور تکرار
+        // «شناسهٔ قلم موجودی» را رد می‌کند، پس پیش از ارسال ادغام می‌شود.
+        val lines = CartRules.mergeDuplicates(cart.toList()) { productById(it)?.itemId.orEmpty() }
         val total = lines.sumOf { it.unitPrice * it.quantity }
         lastInvoiceTotal = total
 
