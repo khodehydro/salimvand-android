@@ -718,29 +718,102 @@ class AppState(private val scope: CoroutineScope) {
     }
 
     // ---------- فاکتور ----------
+
+    /**
+     * پیدا کردن «شناسهٔ قلم موجودی» (itemId) برای یک شناسهٔ محلی کالا — خواه از
+     * کاتالوگ محصولات آمده باشد (`products`) خواه از اقلام قابل فروش فاکتور
+     * (`invoiceSaleItems`).
+     *
+     * اگر هر دو لیست یک قلم را با شناسه‌های محلی متفاوت داشته باشند (مثلاً یکی
+     * `sale-<itemId>` از گزینه‌های فاکتور، دیگری `<uuid>` از بوت‌استرپ) اما به
+     * همان قلم موجودیِ سرور اشاره کنند، itemId قطعی را از هرکدام که دارد
+     * برمی‌گرداند. این کار باعث می‌شود ادغامِ سبد بر پایهٔ هویت واقعی قلم
+     * انجام شود و اسکن/صوت/انتخاب دستی برای یک قلم معین ردیف تکراری نسازند.
+     */
+    private fun resolveItemId(productId: String): String {
+        // اول شناسه‌هایی که مستقیماً از روی productId قابل استخراج‌اند
+        if (productId.startsWith(CartRules.SALE_PREFIX)) {
+            val fromPrefix = productId.removePrefix(CartRules.SALE_PREFIX)
+            if (fromPrefix.isNotBlank()) return fromPrefix
+        }
+        val fromProducts = products.firstOrNull { it.id == productId }?.itemId.orEmpty()
+        if (fromProducts.isNotBlank()) return fromProducts
+        val fromSale = invoiceSaleItems.firstOrNull { it.id == productId }?.itemId.orEmpty()
+        if (fromSale.isNotBlank()) return fromSale
+        // Cross-check: اگر در لیست دیگر همین بارکد / همین itemId وجود دارد،
+        // آن را برمی‌گردانیم تا اختلاف شناسهٔ محلی (sale-X در مقابل uuid)
+        // باعث ایجاد ردیف تکراری نشود.
+        val catalogProduct = products.firstOrNull { it.id == productId }
+        if (catalogProduct != null) {
+            if (catalogProduct.itemId.isNotBlank()) return catalogProduct.itemId
+            // تطبیق بین دو لیست فقط از طریق بارکد — تطبیق روی نام می‌تواند
+            // دو کالای هم‌نام اما با برند/موجودی متفاوت را به‌اشتباه یکی کند.
+            if (catalogProduct.barcode.isNotBlank()) {
+                invoiceSaleItems.firstOrNull { it.barcode == catalogProduct.barcode }
+                    ?.let { return it.itemId }
+            }
+        }
+        val saleProduct = invoiceSaleItems.firstOrNull { it.id == productId }
+        if (saleProduct != null) {
+            if (saleProduct.itemId.isNotBlank()) return saleProduct.itemId
+            if (saleProduct.barcode.isNotBlank()) {
+                products.firstOrNull { it.barcode == saleProduct.barcode && it.itemId.isNotBlank() }
+                    ?.let { return it.itemId }
+            }
+        }
+        return ""
+    }
+
+    /**
+     * مانند [resolveItemId]، با این تفاوت که اگر خودِ آبجکت محصول ورودی itemId
+     * نداشته باشد (مثلاً snapshot کاتالوگ قبل از sync inventory) از روی بارکد/نام
+     * در لیست مکمل (invoiceSaleItems یا products) itemId را پیدا می‌کند.
+     */
+    private fun resolveIncomingItemId(product: Product): String {
+        if (product.itemId.isNotBlank()) return product.itemId
+        if (product.id.startsWith(CartRules.SALE_PREFIX)) {
+            val fromPrefix = product.id.removePrefix(CartRules.SALE_PREFIX)
+            if (fromPrefix.isNotBlank()) return fromPrefix
+        }
+        invoiceSaleItems.firstOrNull { it.id == product.id }?.itemId?.takeIf { it.isNotBlank() }?.let { return it }
+        products.firstOrNull { it.id == product.id }?.itemId?.takeIf { it.isNotBlank() }?.let { return it }
+        // تطبیق روی بارکد
+        if (product.barcode.isNotBlank()) {
+            invoiceSaleItems.firstOrNull { it.barcode == product.barcode }?.itemId
+                ?.takeIf { it.isNotBlank() }?.let { return it }
+            products.firstOrNull { it.barcode == product.barcode }?.itemId
+                ?.takeIf { it.isNotBlank() }?.let { return it }
+        }
+        return ""
+    }
+
     fun addToCart(product: Product, quantity: Int = 1) {
         // قرارداد: کالای ناموجود به سبد اضافه نمی‌شود
         if (product.stock <= 0) {
             showToast("«${product.name}» ناموجود است.")
             return
         }
+        val incomingItemId = resolveIncomingItemId(product)
         val index = CartRules.mergeIndex(
-            cart.map { it.productId to (productById(it.productId)?.itemId.orEmpty()) },
+            cart.map { it.productId to resolveItemId(it.productId) },
             product.id,
-            product.itemId
+            incomingItemId
         )
         if (index >= 0) {
             // همان قلم موجودی با شناسهٔ محلی دیگری در سبد بود (مثلاً یک‌بار اسکن از
             // گزینه‌های فاکتور، یک‌بار صوت از کاتالوگ) → تعداد همان ردیف زیاد می‌شود.
             val line = cart[index]
-            val lineStock = productById(line.productId)?.stock ?: product.stock
+            val lineProduct = productById(line.productId)
+                ?: invoiceSaleItems.firstOrNull { it.id == line.productId }
+            val lineStock = lineProduct?.stock ?: product.stock
+            val lineItemId = resolveItemId(line.productId)
             val max = minOf(product.stock, lineStock).coerceAtLeast(1)
             cart[index] = line.copy(
                 productId = CartRules.preferredProductId(
                     currentId = line.productId,
-                    currentItemId = productById(line.productId)?.itemId.orEmpty(),
+                    currentItemId = lineItemId,
                     incomingId = product.id,
-                    incomingItemId = product.itemId
+                    incomingItemId = incomingItemId
                 ),
                 quantity = (line.quantity + quantity).coerceAtMost(max)
             )
@@ -889,10 +962,16 @@ class AppState(private val scope: CoroutineScope) {
 
     /** یک قلم گفته‌شده را با کاتالوگ تطبیق می‌دهد و ردیف پیش‌نویس می‌سازد */
     private fun appendVoiceItem(item: com.hydro.salimvand.data.voice.VoiceOrderItem) {
-        val sellable = products.filter { it.status == ProductStatus.ACTIVE }
+        // برای مطابقت با دیگر راه‌های افزودن (اسکن/انتخاب دستی) باید هم کاتالوگ محلی
+        // و هم اقلام قابل فروش فاکتور جست‌وجو شوند — در غیر این صورت کالایی که
+        // فقط در invoiceSaleItems است (یا در کاتالوگ با شناسهٔ دیگر است) با صوت
+        // پیدا نمی‌شود و هویت یک قلم بین دو منبع گم می‌شود.
+        val catalogSellable = products.filter { it.status == ProductStatus.ACTIVE }
+        val saleSellable = invoiceSaleItems.filter { it.stock > 0 }
+        val allSellable = (catalogSellable + saleSellable).distinctBy { it.id }
         val candidates = com.hydro.salimvand.data.voice.VoiceProductMatcher.match(
             query = item.query,
-            products = sellable,
+            products = allSellable,
             haystackOf = {
                 com.hydro.salimvand.data.voice.VoiceProductMatcher.Haystack(
                     name = it.name,
@@ -990,7 +1069,19 @@ class AppState(private val scope: CoroutineScope) {
     /** کالاهایی که در همین جلسهٔ اسکن وارد فاکتور شده‌اند (ردیف‌های خود فاکتور) */
     private val barcodeSessionIds = mutableStateListOf<String>()
     val barcodeScanLines: List<CartLine>
-        get() = cart.filter { line -> barcodeSessionIds.any { it == line.productId } }
+        get() {
+            // شناسه‌های جلسه ممکن است با شناسهٔ نهایی ردیف پس از ادغام فرق داشته
+            // باشند (مثلاً ابتدا به‌صورت sale-X اضافه شده ولی بعد با صوت/دستی به
+            // شناسهٔ کاتالوگ merge شده). پس روی itemId هم تطبیق می‌دهیم.
+            val sessionItemIds = barcodeSessionIds.mapNotNull { sid ->
+                resolveItemId(sid).ifBlank { null }
+            }.toSet()
+            return cart.filter { line ->
+                if (barcodeSessionIds.any { it == line.productId }) return@filter true
+                val lineItemId = resolveItemId(line.productId)
+                lineItemId.isNotBlank() && lineItemId in sessionItemIds
+            }
+        }
     val barcodeScanQuantityTotal: Int
         get() = barcodeScanLines.sumOf { it.quantity }
 
@@ -1056,9 +1147,9 @@ class AppState(private val scope: CoroutineScope) {
                     if (barcodeSessionIds.none { it == product.id }) barcodeSessionIds.add(product.id)
                     // تعداد فعلی «همان قلم موجودی» در سبد — نه فقط با شناسهٔ محلی یکسان
                     val existing = CartRules.mergeIndex(
-                        cart.map { it.productId to (productById(it.productId)?.itemId.orEmpty()) },
+                        cart.map { it.productId to resolveItemId(it.productId) },
                         product.id,
-                        product.itemId
+                        resolveIncomingItemId(product)
                     ).takeIf { it >= 0 }?.let { cart[it].quantity }
                     when (val outcome = BarcodeCartRules.apply(existing, product.stock)) {
                         is BarcodeCartRules.Outcome.Added -> {
@@ -1193,7 +1284,7 @@ class AppState(private val scope: CoroutineScope) {
         lastInvoiceServerId = null
         // ورودی سبد ممکن است از نسخهٔ قدیمی اپ ردیف تکراری داشته باشد؛ سرور تکرار
         // «شناسهٔ قلم موجودی» را رد می‌کند، پس پیش از ارسال ادغام می‌شود.
-        val lines = CartRules.mergeDuplicates(cart.toList()) { productById(it)?.itemId.orEmpty() }
+        val lines = CartRules.mergeDuplicates(cart.toList()) { resolveItemId(it) }
         val total = lines.sumOf { it.unitPrice * it.quantity }
         lastInvoiceTotal = total
 
@@ -1238,8 +1329,9 @@ class AppState(private val scope: CoroutineScope) {
 
         // حالت واقعی: هر قلم باید شناسهٔ آیتم موجودیِ سرور را داشته باشد
         val items = lines.mapNotNull { line ->
-            val itemId = productById(line.productId)?.itemId
-            if (itemId.isNullOrBlank()) null else Triple(itemId, line.quantity, line.unitPrice)
+            val itemId = resolveItemId(line.productId)
+                .ifBlank { productById(line.productId)?.itemId.orEmpty() }
+            if (itemId.isBlank()) null else Triple(itemId, line.quantity, line.unitPrice)
         }
         if (items.size != lines.size) {
             invoiceStatus = SyncStatus.NONE
@@ -1251,6 +1343,7 @@ class AppState(private val scope: CoroutineScope) {
         // قرارداد: قبل از ارسال، موجودی محلی دوباره بررسی می‌شود (تصمیم نهایی با سرور است)
         val shortLine = lines.firstOrNull { line ->
             val product = productById(line.productId)
+                ?: invoiceSaleItems.firstOrNull { it.id == line.productId }
             product == null || product.stock < line.quantity
         }
         if (shortLine != null) {
@@ -1819,8 +1912,14 @@ class AppState(private val scope: CoroutineScope) {
     fun lookupBarcode(code: String) {
         val query = code.trim()
         if (query.isEmpty()) return
-        // اول کش محلی
-        products.firstOrNull { it.barcode == query }?.let {
+        // اول اقلام قابل فروش فاکتور (موجودی لحظه‌ای)، بعد کاتالوگ محلی، بعد سرور
+        // (ترتیب مشابه resolveScannedProduct برای یکپارچگی رفتار اسکن/جست‌وجو)
+        BarcodeCodes.matchLocal(query, invoiceSaleItems)?.let {
+            barcodeResult = it
+            barcodeError = null
+            return
+        }
+        BarcodeCodes.matchLocal(query, products)?.let {
             barcodeResult = it
             barcodeError = null
             return
@@ -1829,12 +1928,22 @@ class AppState(private val scope: CoroutineScope) {
             barcodeLoading = true
             barcodeError = null
             try {
-                val entity = repositoryOrNull?.lookupBarcode(query)
-                if (entity == null) {
+                val repository = repositoryOrNull
+                var found: Product? = null
+                if (repository != null) {
+                    for (variant in BarcodeCodes.variants(query)) {
+                        val entity = runCatching { repository.lookupBarcode(variant) }.getOrNull()
+                        if (entity != null) {
+                            found = entity.toProduct()
+                            break
+                        }
+                    }
+                }
+                if (found == null) {
                     barcodeResult = null
                     barcodeError = "کالایی با این بارکد پیدا نشد."
                 } else {
-                    barcodeResult = entity.toProduct()
+                    barcodeResult = found
                 }
             } catch (e: Exception) {
                 barcodeResult = null
