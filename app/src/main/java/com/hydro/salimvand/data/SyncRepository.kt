@@ -1953,7 +1953,7 @@ class SyncRepository(
         private const val KEY_PRICE_DATE_BOOTSTRAP = "price_date_bootstrap_v1"
 
         /** نشانهٔ دریافت یک‌بارهٔ چیدمان قفسه‌ها (نصب‌های قدیمی بدون قفسه) */
-        private const val KEY_SHELF_LAYOUT = "shelf_layout_v1"
+        private const val KEY_SHELF_LAYOUT = "shelf_layout_v2"
 
         /** Backoff پیشنهادی نقشهٔ راه: ۱، ۲، ۵، ۱۵، ۳۰ و ۶۰ دقیقه */
         private val BACKOFF_MS = longArrayOf(60_000L, 120_000L, 300_000L, 900_000L, 1_800_000L, 3_600_000L)
