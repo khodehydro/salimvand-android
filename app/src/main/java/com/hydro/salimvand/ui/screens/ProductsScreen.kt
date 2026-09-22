@@ -105,6 +105,12 @@ import com.hydro.salimvand.util.moneyRial
 import com.hydro.salimvand.util.normalizeDigits
 import com.hydro.salimvand.util.num
 
+/** نتیجهٔ فیلتر صوتی: کالاها + اینکه آیا تطبیق دقیق نبوده و نزدیک‌ترین‌ها آمده‌اند */
+private data class VoiceFilterProducts(
+    val products: List<Product>,
+    val relaxed: Boolean
+)
+
 /** تب ۱: محصولات و موجودی */
 @Composable
 fun ProductsScreen(state: AppState, listState: LazyListState) {
@@ -236,23 +242,36 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
                 .filter { it.isNotBlank() }
                 .toSet()
         }
-        // در جست‌وجوی صوتی، تطبیق با امتیاز توکنی انجام می‌شود تا ترتیب کلمات،
-        // چسبیدگی و ی/ک عربی مشکلی ایجاد نکند؛ ترتیب نتیجه هم بر اساس امتیاز است.
-        val voiceList = spoken?.let { phrase ->
-            VoiceProductMatcher.match(
+        // جست‌وجوی صوتی مثل جست‌وجوی دستی است: **همهٔ** واژه‌های گفته‌شده باید در
+        // کالا باشند («شمع پژو» یعنی شمع‌های پژو، نه هر کالای پژو). فقط اگر با
+        // اشتراک کامل چیزی پیدا نشد، نزدیک‌ترین‌ها نشان داده می‌شوند تا کاربر به
+        // بن‌بست نخورد — با اطلاع‌رسانی در UI (voiceRelaxed).
+        val voiceHaystack: (Product) -> VoiceProductMatcher.Haystack = { product ->
+            VoiceProductMatcher.Haystack(
+                name = product.name,
+                brand = product.brand,
+                code = product.code,
+                partNumber = product.partNumber
+            )
+        }
+        val voiceMatch = spoken?.let { phrase ->
+            val strict = VoiceProductMatcher.matchAll(
                 query = phrase,
                 products = state.products,
-                haystackOf = { product ->
-                    VoiceProductMatcher.Haystack(
-                        name = product.name,
-                        brand = product.brand,
-                        code = product.code,
-                        partNumber = product.partNumber
-                    )
-                },
-                limit = state.products.size.coerceAtLeast(1)
+                haystackOf = voiceHaystack
             ).map { it.product }
+            if (strict.isNotEmpty()) {
+                VoiceFilterProducts(strict, relaxed = false)
+            } else {
+                val near = VoiceProductMatcher.matchNear(
+                    query = phrase,
+                    products = state.products,
+                    haystackOf = voiceHaystack
+                ).map { it.product }
+                VoiceFilterProducts(near, relaxed = true)
+            }
         }
+        val voiceList = voiceMatch?.products
         val list = voiceList ?: state.products.filter { product ->
             val matchesQuery = q.isEmpty() ||
                 product.name.contains(q, ignoreCase = true) ||
@@ -279,6 +298,9 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
             ProductSort.PRICE -> list.sortedByDescending { it.sellPrice }
         }
     }
+
+    /** نتیجهٔ صوتی با اشتراک کامل واژه‌ها نبود و نزدیک‌ترین‌ها نشان داده می‌شوند */
+    val voiceRelaxed = voiceMatch?.relaxed == true
 
     // پیش از این spinner حتی وقتی refresh خاموش بود نیز هر فریم composition کل
     // صفحهٔ محصولات را invalid می‌کرد. انیمیشن فقط هنگام refresh واقعی ساخته می‌شود.
@@ -424,6 +446,14 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
                             iconSize = 15.dp,
                             tint = colors.softFg,
                             background = colors.surface
+                        )
+                    }
+                    if (voiceRelaxed) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "کالایی با همهٔ این واژه‌ها پیدا نشد؛ نزدیک‌ترین‌ها نشان داده می‌شوند. شمرده‌تر بگویید یا با میکروفون دوباره امتحان کنید.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.text3
                         )
                     }
                 }

@@ -207,6 +207,73 @@ class VoiceParserTest {
         assertEquals("لنت ترمز جلو پراید", best!!.product.name)
     }
 
+    // ---------- جست‌وجوی «همهٔ واژه‌ها» (رفتار مشابه سرچ دستی) ----------
+
+    private fun matchAll(query: String) = VoiceProductMatcher.matchAll(
+        query = query,
+        products = catalog,
+        haystackOf = { VoiceProductMatcher.Haystack(name = it.name, brand = it.brand, code = it.code) }
+    )
+
+    @Test
+    fun strictSearchKeepsOnlyProductsWithAllWords() {
+        // «شمع پژو» باید فقط شمع‌های پژو را بیاورد، نه هر کالای پژو
+        val result = matchAll("شمع پژو")
+        assertEquals(1, result.size)
+        assertEquals("وایر شمع پژو 405", result.first().product.name)
+    }
+
+    @Test
+    fun strictSearchStillFiltersByModelNumber() {
+        assertEquals(
+            "وایر شمع پژو 405",
+            matchAll("شمع 405").firstOrNull()?.product?.name
+        )
+        // شمع ۲۰۶ در کاتالوگ نیست → نتیجه‌ای نباید باشد (UI نزدیک‌ترین‌ها را نشان می‌دهد)
+        assertTrue(matchAll("شمع 206").isEmpty())
+    }
+
+    @Test
+    fun strictSearchIgnoresWordOrderAndArabicChars() {
+        val result = matchAll("پژو شمع ۴۰۵")
+        assertEquals(1, result.size)
+        assertEquals("وایر شمع پژو 405", result.first().product.name)
+    }
+
+    @Test
+    fun strictSearchReturnsEmptyWhenNoProductHasAllWords() {
+        assertTrue(matchAll("شمع بنز").isEmpty())
+    }
+
+    @Test
+    fun strictSearchRanksMoreSpecificProductFirst() {
+        data class Row(val name: String, val brand: String = "", val code: String = "")
+        val rows = listOf(
+            Row("وایر شمع پژو 405 درجه یک اصلی شرکتی"),
+            Row("شمع پژو 405")
+        )
+        val result = VoiceProductMatcher.matchAll(
+            query = "شمع پژو",
+            products = rows,
+            haystackOf = { VoiceProductMatcher.Haystack(name = it.name, brand = it.brand, code = it.code) }
+        )
+        assertEquals(2, result.size)
+        assertEquals("شمع پژو 405", result.first().product.name)
+    }
+
+    @Test
+    fun partialSearchStillAvailableForFallback() {
+        // fallback صفحهٔ محصولات: وقتی تطبیق کامل نبود، نزدیک‌ترین‌ها با matchNear
+        // می‌آیند و در تساوی امتیاز، کالای با واژه‌های متنی بیشتر جلو می‌افتد
+        val near = VoiceProductMatcher.matchNear(
+            query = "شمع پژو 206",
+            products = catalog,
+            haystackOf = { VoiceProductMatcher.Haystack(name = it.name, brand = it.brand, code = it.code) }
+        )
+        assertTrue(near.isNotEmpty())
+        assertEquals("وایر شمع پژو 405", near.first().product.name)
+    }
+
     @Test
     fun noMatchReturnsEmpty() {
         assertTrue(match("گیربکس اتوماتیک بنز").isEmpty())
