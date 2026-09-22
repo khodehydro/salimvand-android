@@ -939,9 +939,8 @@ class AppState(private val scope: CoroutineScope) {
     var barcodeLastQuery by mutableStateOf("")
         private set
 
-    /** کدهایی که در همین جلسهٔ اسکن در کاتالوگ پیدا نشدند */
+    /** کدهایی که در همین جلسهٔ اسکن در کاتالوگ پیدا نشدند (فقط خواندن، مثل cart) */
     val barcodeScanMisses = mutableStateListOf<String>()
-        private set
 
     /** کالاهایی که در همین جلسهٔ اسکن وارد فاکتور شده‌اند (ردیف‌های خود فاکتور) */
     private val barcodeSessionIds = mutableStateListOf<String>()

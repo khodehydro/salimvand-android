@@ -75,6 +75,30 @@ fun main(args: Array<String>) {
 }
 EOF
 
+# بررسی خطاهای معنایی که کامپایلر مستقل (بدون کلاس‌پَث Compose) نمی‌بیند:
+# «val» نمی‌تواند «private set» داشته باشد — این خطا یک بار از دست بررسی رد شد.
+echo "— بررسی الگوهای خطادار Kotlin…"
+python3 - "$ROOT" <<'GUARD'
+import re, pathlib, sys
+root = pathlib.Path(sys.argv[1])
+bad = []
+for path in root.glob("app/src/**/*.kt"):
+    lines = path.read_text(encoding="utf-8").split("\n")
+    for i, line in enumerate(lines):
+        if re.match(r'^\s*val\s+\w+', line) and "=" in line:
+            j = i + 1
+            while j < len(lines) and (lines[j].strip().startswith("//") or lines[j].strip() == ""):
+                j += 1
+            if j < len(lines) and lines[j].strip() == "private set":
+                bad.append(f"{path.relative_to(root)}:{i+1}")
+if bad:
+    print("  x val با private set (کامپایل نمی‌شود):")
+    for item in bad:
+        print("    -", item)
+    sys.exit(1)
+print("  ok")
+GUARD
+
 echo "— کامپایل سورس‌های اصلی…"
 "$KOTLINC" -nowarn -cp "$CP" -d "$OUT/main" \
   "$OUT/stubs/org/junit/Junit.kt" "$OUT/stubs/androidx/room/Room.kt" \
