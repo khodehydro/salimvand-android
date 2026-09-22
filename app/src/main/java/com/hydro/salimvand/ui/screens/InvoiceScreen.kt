@@ -6,6 +6,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -66,6 +67,7 @@ import com.hydro.salimvand.state.AuthState
 import com.hydro.salimvand.ui.components.AppButton
 import com.hydro.salimvand.ui.components.AppButtonVariant
 import com.hydro.salimvand.ui.components.AppCard
+import com.hydro.salimvand.ui.components.AppDivider
 import com.hydro.salimvand.ui.components.AppSegmented
 import com.hydro.salimvand.ui.components.AppTextField
 import com.hydro.salimvand.ui.components.EmptyState
@@ -131,7 +133,18 @@ fun InvoiceScreen(state: AppState, listState: LazyListState) {
         }
 
         when (page) {
-            InvoicePage.CREATE -> InvoiceCreateContent(state, listState)
+            // نوار چسبان پایین (جمع کل + دکمهٔ اصلی) بیرون از لیست است تا هنگام
+            // اسکرول همیشه در دید بماند؛ درست بالای نویگیشن بار می‌نشیند.
+            InvoicePage.CREATE -> Column(modifier = Modifier.fillMaxSize()) {
+                InvoiceCreateContent(
+                    state = state,
+                    listState = listState,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                )
+                InvoiceStickyBar(state = state)
+            }
             InvoicePage.LIST -> InvoiceListContent(state, invoiceListState)
         }
     }
@@ -139,18 +152,23 @@ fun InvoiceScreen(state: AppState, listState: LazyListState) {
 
 /** محتوای تب صدور فاکتور جدید */
 @Composable
-private fun InvoiceCreateContent(state: AppState, listState: LazyListState) {
+private fun InvoiceCreateContent(
+    state: AppState,
+    listState: LazyListState,
+    modifier: Modifier = Modifier
+) {
     val colors = LocalAppColors.current
     val invoiceLocked = state.invoiceLocked
 
     LazyColumn(
         state = listState,
-        modifier = Modifier.fillMaxSize(),
+        modifier = modifier,
         contentPadding = PaddingValues(
             start = Dimens.ScreenPadding,
             end = Dimens.ScreenPadding,
             top = 0.dp,
-            bottom = Dimens.BottomSafeSpace
+            // نوار چسبان بیرون لیست است، پس فقط فاصلهٔ تنفس لازم است
+            bottom = 14.dp
         ),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
@@ -255,7 +273,7 @@ private fun InvoiceCreateContent(state: AppState, listState: LazyListState) {
                     EmptyState(
                         icon = Icons.Outlined.Receipt,
                         message = "هنوز کالایی به فاکتور اضافه نشده است.",
-                        hint = "روی «افزودن کالا» بزنید و از لیست محصولات انتخاب کنید."
+                        hint = "با «افزودن کالا»، «افزودن صوتی» یا «اسکن بارکد» قلم اضافه کنید."
                     )
                 }
             }
@@ -273,40 +291,6 @@ private fun InvoiceCreateContent(state: AppState, listState: LazyListState) {
                     onQuantityChange = { state.setCartQuantity(line.productId, it) },
                     onRemove = { state.removeFromCart(line.productId) }
                 )
-            }
-
-            item {
-                AppCard(modifier = Modifier.fillMaxWidth()) {
-                    Column {
-                        TotalRow(label = "تعداد اقلام", value = state.cartCount.num())
-                        Spacer(modifier = Modifier.height(6.dp))
-                        TotalRow(label = "جمع کل", value = "${state.cartTotal.moneyRial()} تومان")
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(1.dp)
-                                .background(colors.border)
-                        )
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "مبلغ نهایی",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = colors.text2,
-                                modifier = Modifier.weight(1f)
-                            )
-                            Text(
-                                text = "${state.cartTotal.moneyRial()} تومان",
-                                style = MaterialTheme.typography.displaySmall,
-                                color = colors.text
-                            )
-                        }
-                    }
-                }
             }
         }
 
@@ -328,20 +312,8 @@ private fun InvoiceCreateContent(state: AppState, listState: LazyListState) {
             }
         }
 
-        // ۷. دکمه ثبت فاکتور
+        // ۷. یادآوری وضعیت پیش‌نویس — دکمهٔ ثبت در نوار چسبان پایین است
         item {
-            val submitting = state.invoiceStatus == SyncStatus.PENDING ||
-                state.invoiceStatus == SyncStatus.SENDING
-            val optionsReady = state.authState != AuthState.LOGGED_IN || state.invoiceOptionsLoaded
-            AppButton(
-                text = if (submitting) "در حال ارسال…" else "ثبت فاکتور",
-                onClick = { state.submitInvoice() },
-                icon = Icons.Outlined.Receipt,
-                enabled = state.cart.isNotEmpty() && !submitting && optionsReady,
-                modifier = Modifier.fillMaxWidth(),
-                minHeight = 50.dp
-            )
-            Spacer(modifier = Modifier.height(8.dp))
             Text(
                 text = "تا پیش از تأیید سرور، فاکتور فقط پیش‌نویس محلی است و شمارهٔ موقت دارد.",
                 style = MaterialTheme.typography.labelSmall,
@@ -352,20 +324,123 @@ private fun InvoiceCreateContent(state: AppState, listState: LazyListState) {
         // ۸. کارت پرداخت فقط بعد از ثبت قطعی
         if (state.officialNumber != null) {
             item { PaymentCard(state = state) }
-            item {
-                AppButton(
-                    text = "فاکتور جدید",
-                    onClick = { state.startNewInvoice() },
-                    variant = AppButtonVariant.Outline,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
         }
 
         // ۹. پیش‌نویس‌های محلی
         if (state.authState == AuthState.LOGGED_IN) {
             item { DraftsSection(state = state) }
         }
+    }
+}
+
+/**
+ * نوار چسبان پایین صفحهٔ فاکتور: جمع کل + دکمهٔ اصلی.
+ *
+ * بیرون از لیست و درست بالای نویگیشن بار می‌نشیند تا برای دیدن مبلغ و ثبت فاکتور
+ * نیازی به اسکرول نباشد. بعد از ثبت فاکتور، جای دکمهٔ ثبت، ماندهٔ فاکتور (با لمس،
+ * شیت جزئیات و پرداخت باز می‌شود) و «فاکتور جدید» نمایش داده می‌شود.
+ */
+@Composable
+private fun InvoiceStickyBar(state: AppState) {
+    val colors = LocalAppColors.current
+    val issued = state.officialNumber != null
+    val submitting = state.invoiceStatus == SyncStatus.PENDING ||
+        state.invoiceStatus == SyncStatus.SENDING
+    val optionsReady = state.authState != AuthState.LOGGED_IN || state.invoiceOptionsLoaded
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(colors.surface)
+    ) {
+        AppDivider()
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(
+                    start = Dimens.ScreenPadding,
+                    end = Dimens.ScreenPadding,
+                    top = 9.dp,
+                    bottom = 9.dp
+                ),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (issued) {
+                val remaining = state.currentInvoiceRemaining
+                val settled = remaining <= 0L
+                val invoiceId = state.lastInvoiceServerId
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(Dimens.RadiusControl))
+                        .clickable(enabled = invoiceId != null) {
+                            invoiceId?.let { state.openSheet(AppSheetState.InvoiceDetail(it)) }
+                        }
+                ) {
+                    Text(
+                        text = when {
+                            settled -> "مبلغ فاکتور"
+                            invoiceId != null -> "مانده (برای پرداخت بزنید)"
+                            else -> "مانده"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.text3
+                    )
+                    StickyAmountText(
+                        amount = if (settled) state.currentInvoiceTotal else remaining,
+                        color = if (settled) colors.ok else colors.text
+                    )
+                }
+                AppButton(
+                    text = "فاکتور جدید",
+                    onClick = { state.startNewInvoice() },
+                    icon = Icons.Outlined.Add,
+                    variant = AppButtonVariant.Outline
+                )
+            } else {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (state.cart.isEmpty()) "سبد خالی — کالا اضافه کنید"
+                        else "جمع کل (${state.cartCount.num()} قلم)",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.text3
+                    )
+                    StickyAmountText(
+                        amount = state.cartTotal,
+                        color = if (state.cart.isEmpty()) colors.text3 else colors.text
+                    )
+                }
+                AppButton(
+                    text = if (submitting) "در حال ارسال…" else "ثبت فاکتور",
+                    onClick = { state.submitInvoice() },
+                    icon = Icons.Outlined.Receipt,
+                    enabled = state.cart.isNotEmpty() && !submitting && optionsReady,
+                    minHeight = 48.dp
+                )
+            }
+        }
+    }
+}
+
+/** مبلغ نوار چسبان: عدد درشت + واحد کوچک، همیشه یک‌خطی */
+@Composable
+private fun StickyAmountText(amount: Long, color: Color) {
+    val colors = LocalAppColors.current
+    Row(verticalAlignment = Alignment.Bottom) {
+        Text(
+            text = amount.moneyRial(),
+            style = MaterialTheme.typography.headlineSmall,
+            color = color,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Spacer(modifier = Modifier.width(4.dp))
+        Text(
+            text = "تومان",
+            style = MaterialTheme.typography.labelSmall,
+            color = colors.text3,
+            modifier = Modifier.padding(bottom = 5.dp)
+        )
     }
 }
 
@@ -809,20 +884,6 @@ private fun CartLineRow(
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun TotalRow(label: String, value: String) {
-    val colors = LocalAppColors.current
-    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyMedium,
-            color = colors.text2,
-            modifier = Modifier.weight(1f)
-        )
-        Text(text = value, style = MaterialTheme.typography.titleSmall, color = colors.text)
     }
 }
 
