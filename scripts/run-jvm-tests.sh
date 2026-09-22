@@ -99,6 +99,17 @@ if bad:
 print("  ok")
 GUARD
 
+# بررسی «ارجاع خارج از دامنه»: دستهٔ خطایی که با کامپایل مستقل فایل‌های Compose
+# دیده نمی‌شود (مثل استفاده از متغیری که داخل بلوک remember تعریف شده). فقط فایل‌های
+# حاوی تغییرات بررسی می‌شوند تا اجرای تست‌ها کند نشود.
+if command -v git >/dev/null 2>&1 && [ -x "$ROOT/scripts/check-kt-scope.py" ]; then
+  CHANGED_KT="$(cd "$ROOT" && { git diff --name-only; git ls-files -o --exclude-standard; } 2>/dev/null | grep '\.kt$' | sort -u | sed "s|^|$ROOT/|")"
+  if [ -n "$CHANGED_KT" ]; then
+    echo "— بررسی دامنهٔ متغیر در فایل‌های تغییریافته…"
+    python3 "$ROOT/scripts/check-kt-scope.py" $CHANGED_KT || exit 1
+  fi
+fi
+
 echo "— کامپایل سورس‌های اصلی…"
 "$KOTLINC" -nowarn -cp "$CP" -d "$OUT/main" \
   "$OUT/stubs/org/junit/Junit.kt" "$OUT/stubs/androidx/room/Room.kt" \

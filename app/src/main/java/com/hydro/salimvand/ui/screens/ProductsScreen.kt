@@ -220,7 +220,7 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
     val shelvesSnapshot = state.shelves.toList()
     val categoriesSnapshot = state.categories.toList()
     val categoriesById = remember(categoriesSnapshot) { categoriesSnapshot.associateBy(Category::id) }
-    val filtered = remember(
+    val filterResult = remember(
         state.products,
         shelvesSnapshot,
         query,
@@ -292,15 +292,19 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
             matchesQuery && matchesCategory && matchesBrand && matchesStock && matchesShelf
         }
         // در حالت صوتی ترتیب بر اساس میزان تطبیق با گفتهٔ کاربر است، نه فیلتر مرتب‌سازی
-        if (spoken != null) list else when (sort) {
+        val ordered = if (spoken != null) list else when (sort) {
             ProductSort.NAME -> list.sortedBy { it.name }
             ProductSort.STOCK -> list.sortedByDescending { it.stock }
             ProductSort.PRICE -> list.sortedByDescending { it.sellPrice }
         }
+        // relaxed بیرون از این بلوک لازم است، پس همراه نتیجه برگردانده می‌شود
+        VoiceFilterProducts(products = ordered, relaxed = voiceMatch?.relaxed == true)
     }
 
+    val filtered = filterResult.products
+
     /** نتیجهٔ صوتی با اشتراک کامل واژه‌ها نبود و نزدیک‌ترین‌ها نشان داده می‌شوند */
-    val voiceRelaxed = voiceMatch?.relaxed == true
+    val voiceRelaxed = filterResult.relaxed
 
     // پیش از این spinner حتی وقتی refresh خاموش بود نیز هر فریم composition کل
     // صفحهٔ محصولات را invalid می‌کرد. انیمیشن فقط هنگام refresh واقعی ساخته می‌شود.
