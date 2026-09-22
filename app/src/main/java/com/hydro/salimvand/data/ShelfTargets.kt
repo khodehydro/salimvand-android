@@ -42,6 +42,40 @@ object ShelfTargets {
         return location.code == reference || location.name == reference || location.id == reference
     }
 
+    /**
+     * برچسب کامل مکان برای فهرست‌های انتخاب (مثل فرم ایجاد محصول):
+     * «نام (کد)» و اگر یکی خالی بود همان یکی.
+     *
+     * ردیف‌هایی که در سرور نه کد دارند نه نام (دادهٔ ناقص؛ معمولاً واردشده با
+     * اسکریپت/ایمپورت قدیمی) با نوع و چند رقم شناسه برچسب می‌گیرند تا کاربر
+     * بتواند تشخیص دهد و «خانهٔ خالی» نبیند.
+     */
+    fun label(location: Shelf): String {
+        val name = location.name.trim()
+        val code = location.code.trim()
+        return when {
+            name.isNotBlank() && code.isNotBlank() && name != code -> "$name ($code)"
+            name.isNotBlank() -> name
+            code.isNotBlank() -> code
+            else -> "بدون نام — ${location.typeLabel} ${shortId(location)}"
+        }
+    }
+
+    /** برچسب کوتاه برای chipها (بدون کد در پرانتز) */
+    fun shortLabel(location: Shelf): String {
+        val name = location.name.trim()
+        val code = location.code.trim()
+        return when {
+            name.isNotBlank() -> name
+            code.isNotBlank() -> code
+            else -> "بدون نام ${shortId(location)}"
+        }
+    }
+
+    /** چهار رقم اول شناسه برای تشخیص ردیف‌های بی‌برچسب */
+    private fun shortId(location: Shelf): String =
+        location.id.filter { it.isLetterOrDigit() }.takeLast(4).ifBlank { "؟" }
+
     /** آیا فهرست مکان‌ها از سرور آمده و مکان قابل انتخاب (با شناسه) دارد؟ */
     fun hasSelectableShelves(shelves: List<Shelf>): Boolean =
         shelves.any { isShelf(it) && it.id.isNotBlank() }

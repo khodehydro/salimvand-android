@@ -93,6 +93,19 @@ class ShelfTargetsTest {
     }
 
     @Test
+    fun labelsCoverNamedCodedAndUntitledRows() {
+        assertEquals("۱.۱ (1.1)", ShelfTargets.label(Shelf(code = "1.1", name = "۱.۱", type = "shelf")))
+        assertEquals("قفسهٔ الف", ShelfTargets.label(Shelf(code = "", name = "قفسهٔ الف", type = "shelf")))
+        assertEquals("B-2", ShelfTargets.label(Shelf(code = "B-2", name = "", type = "box")))
+        // ردیف بدون کد و نام نباید خالی/نامفهوم بماند
+        val untitled = Shelf(code = "", name = "", id = "loc-9f3a", type = "box")
+        val label = ShelfTargets.label(untitled)
+        assertTrue(label.contains("جعبه"))
+        assertTrue(label.contains("9f3a"))
+        assertTrue(ShelfTargets.shortLabel(untitled).contains("9f3a"))
+    }
+
+    @Test
     fun reportSummaryExplainsTheGap() {
         val report = ShelfSyncReport(
             total = 238,

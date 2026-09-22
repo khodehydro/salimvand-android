@@ -453,7 +453,7 @@ private fun ShelfDestinationPicker(
                             row.forEach { shelf ->
                                 Box(modifier = Modifier.weight(1f)) {
                                     AppFilterChip(
-                                        text = locationLabel(shelf),
+                                        text = ShelfTargets.shortLabel(shelf),
                                         // تا وقتی قفسهٔ فعلی مشخص نیست چیزی «انتخاب‌شده» نشان داده نمی‌شود
                                         selected = destination.isNotBlank() && ShelfTargets.matches(shelf, destination),
                                         onClick = { onSelect(locationValue(shelf)) },
@@ -499,10 +499,6 @@ private fun ShelfDestinationPicker(
         color = colors.text3
     )
 }
-
-/** برچسب مکان برای چیپ: نام، و اگر نبود کد (هم‌شکل با فرم ایجاد محصول) */
-private fun locationLabel(shelf: com.hydro.salimvand.data.Shelf): String =
-    shelf.name.ifBlank { shelf.code }.ifBlank { "بدون برچسب" }
 
 /**
  * مقداری که برای انتقال فرستاده می‌شود: کد مکان، و اگر نبود شناسهٔ آن.

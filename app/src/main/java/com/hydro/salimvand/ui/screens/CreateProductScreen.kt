@@ -57,6 +57,7 @@ import com.hydro.salimvand.data.Product
 import com.hydro.salimvand.data.ProductDraft
 import com.hydro.salimvand.data.ProductStatus
 import com.hydro.salimvand.data.Shelf
+import com.hydro.salimvand.data.ShelfTargets
 import com.hydro.salimvand.state.AppSheetState
 import com.hydro.salimvand.state.AppState
 import com.hydro.salimvand.ui.components.AppButton
@@ -594,9 +595,7 @@ private fun PickerField(
     }
 }
 
-private fun shelfLabel(shelf: Shelf): String =
-    if (shelf.name.isNotBlank() && shelf.code.isNotBlank() && shelf.name != shelf.code)
-        "${shelf.name} (${shelf.code})" else shelf.name.ifBlank { shelf.code }
+private fun shelfLabel(shelf: Shelf): String = ShelfTargets.label(shelf)
 
 /** 12 رقم تصادفی (رقم سیزدهم توسط سرور محاسبه می‌شود). */
 private fun generateEan13(): String {
