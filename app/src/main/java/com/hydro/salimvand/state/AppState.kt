@@ -47,6 +47,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import com.hydro.salimvand.data.local.DraftInvoiceEntity
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
@@ -717,25 +718,57 @@ class AppState(private val scope: CoroutineScope) {
 
     // ---------- افزودن صوتی اقلام فاکتور (جمینی + تطبیق محلی) ----------
 
-    /** یک ردیف نتیجهٔ صوتی: قلم گفته‌شده + کاندیدهای تطبیق از کاتالوگ محلی */
-    data class VoiceMatchRow(
-        val spokenQuery: String,
+    /**
+     * یک قلم پیش‌نویس که از گفتار بیرون آمده است. فروشنده چند قلم را پشت‌سرهم
+     * می‌گوید و همین‌جا جمع می‌شود؛ در پایان یک ریویو کلی انجام می‌شود.
+     */
+    data class VoiceDraftLine(
+        val id: Long,
+        /** عبارت شنیده‌شده برای این قلم («دیسک صفحه ۲۰۶») */
+        val spoken: String,
         val quantity: Int,
-        /** کاندیدها به‌ترتیب امتیاز؛ خالی یعنی چیزی در کاتالوگ پیدا نشد */
+        /** کاندیدهای کاتالوگ به‌ترتیب امتیاز؛ خالی یعنی در کاتالوگ پیدا نشد */
         val candidates: List<Product>,
-        /** اندیس کاندید انتخاب‌شده (کاربر می‌تواند عوض کند)؛ -1 یعنی ردشده */
+        /** اندیس کاندید انتخاب‌شده؛ -1 یعنی انتخاب خودکار مطمئن نبود و باید کاربر بگوید */
         val selectedIndex: Int
-    )
+    ) {
+        val selectedProduct: Product? get() = candidates.getOrNull(selectedIndex)
 
-    var voiceRows = mutableStateListOf<VoiceMatchRow>()
+        /** کاندید دارد ولی قطعی نیست → در ریویو باید انتخاب شود */
+        val needsPick: Boolean get() = selectedProduct == null && candidates.isNotEmpty()
+
+        /** در کاتالوگ پیدا نشد → وارد فاکتور نمی‌شود */
+        val notFound: Boolean get() = candidates.isEmpty()
+    }
+
+    var voiceLines = mutableStateListOf<VoiceDraftLine>()
         private set
-    var voiceProcessing by mutableStateOf(false)
+    var voiceParsing by mutableStateOf(false)
         private set
     var voiceError by mutableStateOf<String?>(null)
         private set
-    /** متن خام تشخیص‌داده‌شده — برای نمایش به کاربر جهت راستی‌آزمایی */
+    /** آخرین متن تشخیص‌داده‌شده — برای نمایش به کاربر جهت راستی‌آزمایی */
     var voiceTranscript by mutableStateOf("")
         private set
+
+    private var voiceLineCounter = 0L
+    private var voiceInFlight = 0
+    private val voiceParseMutex = kotlinx.coroutines.sync.Mutex()
+
+    /**
+     * اگر جمینی یک بار جواب نداد (فیلترینگ/سهمیه/قطعی)، چند دقیقه سراغش نمی‌رویم تا
+     * دیکته معطل نشود و پردازش محلی فوری جواب بدهد.
+     */
+    private var geminiCooldownUntil = 0L
+    private val geminiCooldownMs = 120_000L
+
+    /** تعداد اقلامی که در ریویو نهایی قابل افزودن‌اند */
+    val voiceReadyCount: Int
+        get() = voiceLines.count { it.selectedProduct != null }
+
+    /** تعداد اقلامی که هنوز انتخاب نشده‌اند */
+    val voiceNeedsPickCount: Int
+        get() = voiceLines.count { it.needsPick }
 
     var geminiKeySet by mutableStateOf(storeOrNull?.geminiApiKey?.isNotBlank() == true)
         private set
@@ -743,100 +776,133 @@ class AppState(private val scope: CoroutineScope) {
     fun saveGeminiKey(key: String) {
         storeOrNull?.geminiApiKey = key
         geminiKeySet = key.isNotBlank()
+        geminiCooldownUntil = 0L
         showToast(if (key.isNotBlank()) "کلید Gemini ذخیره شد." else "کلید Gemini حذف شد.")
     }
 
     fun clearVoiceOrder() {
-        voiceRows.clear()
+        voiceLines.clear()
         voiceTranscript = ""
         voiceError = null
-        voiceProcessing = false
+        voiceParsing = false
+        voiceInFlight = 0
     }
 
     /**
-     * متن تشخیص‌داده‌شدهٔ گفتار → قلم‌های ساختاریافته (جمینی؛ در نبودش پارسر
-     * قاعده‌مند محلی) → تطبیق با کاتالوگ Room. نتیجه در voiceRows می‌نشیند تا
-     * کاربر بازبینی و تأیید کند — هیچ‌چیز بدون تأیید وارد سبد نمی‌شود.
+     * یک تکه گفتار → قلم(ها) → تطبیق با کاتالوگ محلی → افزودن به پیش‌نویس.
+     *
+     * چون میکروفون پیوسته گوش می‌دهد و هر جمله یک تکه است، این متد به‌جای
+     * بازنویسی کل لیست، فقط اقلام تازه را اضافه می‌کند تا فروشنده بتواند یکی‌یکی
+     * بگوید و همان لحظه در لیست ببیند. پردازش هر تکه با Mutex سریالی می‌شود تا
+     * ترتیب گفتار در لیست حفظ شود.
      */
-    fun processVoiceTranscript(transcript: String) {
-        val text = transcript.trim()
+    fun appendVoiceTranscript(chunk: String) {
+        val text = chunk.trim()
         if (text.isBlank()) return
-        voiceTranscript = text
+        voiceTranscript = if (voiceTranscript.isBlank()) text else "$voiceTranscript، $text"
         voiceError = null
-        voiceProcessing = true
-        voiceRows.clear()
+        voiceInFlight++
+        voiceParsing = true
         scope.launch {
-            val items = try {
-                com.hydro.salimvand.data.voice.GeminiVoiceParser(
-                    apiKeyProvider = { storeOrNull?.geminiApiKey }
-                ).parse(text)
-            } catch (e: com.hydro.salimvand.data.voice.GeminiVoiceParser.MissingKeyException) {
-                com.hydro.salimvand.data.voice.VoiceRuleParser.parse(text)
-            } catch (e: Exception) {
-                // فیلترینگ/سهمیه/خطای شبکه: پارسر محلی جواب می‌دهد، فقط اطلاع بده
-                voiceError = "جمینی در دسترس نبود؛ از پردازش محلی استفاده شد."
-                com.hydro.salimvand.data.voice.VoiceRuleParser.parse(text)
-            }
-            if (items.isEmpty()) {
-                voiceError = "قلمی از گفتار تشخیص داده نشد. دوباره و شمرده‌تر بگویید."
-                voiceProcessing = false
-                return@launch
-            }
-            val sellable = products.filter { it.status == ProductStatus.ACTIVE }
-            items.forEach { item ->
-                val candidates = com.hydro.salimvand.data.voice.VoiceProductMatcher.match(
-                    query = item.query,
-                    products = sellable,
-                    haystackOf = {
-                        com.hydro.salimvand.data.voice.VoiceProductMatcher.Haystack(
-                            name = it.name,
-                            brand = it.brand,
-                            code = it.code,
-                            partNumber = it.partNumber
-                        )
+            try {
+                voiceParseMutex.withLock {
+                    val hasKey = !storeOrNull?.geminiApiKey.isNullOrBlank()
+                    val cooling = System.currentTimeMillis() < geminiCooldownUntil
+                    val items = if (!hasKey || cooling) {
+                        // بدون کلید یا در دورهٔ کول‌داون: پردازش محلی، بدون معطلی
+                        com.hydro.salimvand.data.voice.VoiceRuleParser.parse(text)
+                    } else {
+                        try {
+                            com.hydro.salimvand.data.voice.GeminiVoiceParser(
+                                apiKeyProvider = { storeOrNull?.geminiApiKey }
+                            ).parse(text)
+                        } catch (e: com.hydro.salimvand.data.voice.GeminiVoiceParser.MissingKeyException) {
+                            com.hydro.salimvand.data.voice.VoiceRuleParser.parse(text)
+                        } catch (e: Exception) {
+                            // فیلترینگ/سهمیه/خطای شبکه: پارسر محلی جواب می‌دهد، فقط اطلاع بده
+                            geminiCooldownUntil = System.currentTimeMillis() + geminiCooldownMs
+                            voiceError = "جمینی در دسترس نبود؛ از پردازش محلی استفاده شد."
+                            com.hydro.salimvand.data.voice.VoiceRuleParser.parse(text)
+                        }
                     }
-                )
-                voiceRows.add(
-                    VoiceMatchRow(
-                        spokenQuery = item.query,
-                        quantity = item.quantity,
-                        candidates = candidates.map { it.product },
-                        selectedIndex = if (candidates.isEmpty()) -1 else 0
-                    )
-                )
+                    if (items.isEmpty()) {
+                        voiceError = "«$text» به قلم قابل‌فهم تبدیل نشد؛ شمرده‌تر بگویید."
+                    } else {
+                        items.forEach { appendVoiceItem(it) }
+                    }
+                }
+            } finally {
+                voiceInFlight = (voiceInFlight - 1).coerceAtLeast(0)
+                voiceParsing = voiceInFlight > 0
             }
-            voiceProcessing = false
         }
     }
 
-    fun setVoiceRowSelection(rowIndex: Int, candidateIndex: Int) {
-        val row = voiceRows.getOrNull(rowIndex) ?: return
-        voiceRows[rowIndex] = row.copy(selectedIndex = candidateIndex)
+    /** یک قلم گفته‌شده را با کاتالوگ تطبیق می‌دهد و ردیف پیش‌نویس می‌سازد */
+    private fun appendVoiceItem(item: com.hydro.salimvand.data.voice.VoiceOrderItem) {
+        val sellable = products.filter { it.status == ProductStatus.ACTIVE }
+        val candidates = com.hydro.salimvand.data.voice.VoiceProductMatcher.match(
+            query = item.query,
+            products = sellable,
+            haystackOf = {
+                com.hydro.salimvand.data.voice.VoiceProductMatcher.Haystack(
+                    name = it.name,
+                    brand = it.brand,
+                    code = it.code,
+                    partNumber = it.partNumber
+                )
+            }
+        )
+        // انتخاب خودکار فقط وقتی مطمئنیم: بهترین کاندید با فاصلهٔ کافی، یا تک‌کاندید
+        // با امتیاز قابل‌قبول. وگرنه در ریویو نهایی کاربر انتخاب می‌کند.
+        val auto = com.hydro.salimvand.data.voice.VoiceProductMatcher.bestOrNull(candidates)
+            ?: candidates.singleOrNull()?.takeIf { it.score >= 0.5 }
+        val selectedIndex = auto
+            ?.let { best -> candidates.indexOfFirst { it.product.id == best.product.id } }
+            ?: -1
+        voiceLineCounter += 1
+        voiceLines.add(
+            VoiceDraftLine(
+                id = voiceLineCounter,
+                spoken = item.query,
+                quantity = item.quantity,
+                candidates = candidates.map { it.product },
+                selectedIndex = selectedIndex
+            )
+        )
     }
 
-    fun setVoiceRowQuantity(rowIndex: Int, quantity: Int) {
-        val row = voiceRows.getOrNull(rowIndex) ?: return
-        voiceRows[rowIndex] = row.copy(quantity = quantity.coerceIn(1, 999))
+    fun removeVoiceLine(id: Long) {
+        voiceLines.removeAll { it.id == id }
     }
 
-    /** تأیید نهایی: ردیف‌های انتخاب‌شده وارد سبد فاکتور می‌شوند */
+    fun setVoiceLineQuantity(id: Long, quantity: Int) {
+        val index = voiceLines.indexOfFirst { it.id == id }
+        if (index < 0) return
+        val row = voiceLines[index]
+        val max = row.selectedProduct?.stock?.coerceAtLeast(1) ?: 999
+        voiceLines[index] = row.copy(quantity = quantity.coerceIn(1, max))
+    }
+
+    fun setVoiceLineSelection(id: Long, candidateIndex: Int) {
+        val index = voiceLines.indexOfFirst { it.id == id }
+        if (index < 0) return
+        voiceLines[index] = voiceLines[index].copy(selectedIndex = candidateIndex)
+    }
+
+    /** افزودن گروهی: ردیف‌های انتخاب‌شده با یک ضربه وارد سبد فاکتور می‌شوند */
     fun confirmVoiceOrder() {
         var added = 0
         var skipped = 0
-        voiceRows.forEach { row ->
-            val product = row.candidates.getOrNull(row.selectedIndex)
-            if (product == null) {
-                skipped++
-            } else {
-                addToCart(product, row.quantity)
-                added++
-            }
+        voiceLines.forEach { row ->
+            val product = row.selectedProduct
+            if (product == null) skipped++ else { addToCart(product, row.quantity); added++ }
         }
         clearVoiceOrder()
         closeSheet()
         showToast(
             if (skipped == 0) "$added قلم به فاکتور اضافه شد."
-            else "$added قلم اضافه شد؛ $skipped قلم پیدا نشد."
+            else "$added قلم اضافه شد؛ $skipped قلم پیدا/انتخاب نشد."
         )
     }
 

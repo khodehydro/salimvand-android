@@ -24,6 +24,71 @@ class VoiceParserTest {
     }
 
     @Test
+    fun parsesQuantityAfterName() {
+        // نمونهٔ خود کاربر: تعداد بعد از نام کالا گفته می‌شود
+        val items = VoiceRuleParser.parse("تسمه تایم سمند دو عدد دینام پژو 405 سه عدد")
+        assertEquals(2, items.size)
+        assertEquals("تسمه تایم سمند", items[0].query)
+        assertEquals(2, items[0].quantity)
+        assertEquals("دینام پژو 405", items[1].query)
+        assertEquals(3, items[1].quantity)
+    }
+
+    @Test
+    fun parsesQuantityAfterNameWithoutCounter() {
+        val items = VoiceRuleParser.parse("دینام پژو ۴۰۵ سه و لنت ترمز پراید دو")
+        assertEquals(2, items.size)
+        assertEquals("دینام پژو ۴۰۵", items[0].query)
+        assertEquals(3, items[0].quantity)
+        assertEquals("لنت ترمز پراید", items[1].query)
+        assertEquals(2, items[1].quantity)
+    }
+
+    @Test
+    fun compoundNumberWordsAreOneQuantity() {
+        val items = VoiceRuleParser.parse("بیست و سه عدد پیچ سرسیلندر")
+        assertEquals(1, items.size)
+        assertEquals(23, items[0].quantity)
+        assertEquals("پیچ سرسیلندر", items[0].query)
+    }
+
+    @Test
+    fun modelNumberStaysPartOfName() {
+        val items = VoiceRuleParser.parse("وایر شمع 405 بوش")
+        assertEquals(1, items.size)
+        assertEquals(1, items[0].quantity)
+        assertEquals("وایر شمع 405 بوش", items[0].query)
+    }
+
+    @Test
+    fun trailingSmallNumberIsQuantity() {
+        val items = VoiceRuleParser.parse("دیسک صفحه پراید ۲۰")
+        assertEquals(1, items.size)
+        assertEquals(20, items[0].quantity)
+        assertEquals("دیسک صفحه پراید", items[0].query)
+    }
+
+    @Test
+    fun threeItemsInOneUtterance() {
+        val items = VoiceRuleParser.parse("دو عدد تسمه تایم سمند، یک عدد دینام پژو ۲۰۶ و ۴ تا وایر شمع")
+        assertEquals(3, items.size)
+        assertEquals(2, items[0].quantity)
+        assertEquals("تسمه تایم سمند", items[0].query)
+        assertEquals(1, items[1].quantity)
+        assertEquals("دینام پژو ۲۰۶", items[1].query)
+        assertEquals(4, items[2].quantity)
+        assertEquals("وایر شمع", items[2].query)
+    }
+
+    @Test
+    fun gluedDigitAndCounter() {
+        val items = VoiceRuleParser.parse("۲عدد فیلتر روغن پژو ۴۰۵")
+        assertEquals(1, items.size)
+        assertEquals(2, items[0].quantity)
+        assertEquals("فیلتر روغن پژو ۴۰۵", items[0].query)
+    }
+
+    @Test
     fun defaultsQuantityToOne() {
         val items = VoiceRuleParser.parse("لنت ترمز پراید")
         assertEquals(1, items.size)
