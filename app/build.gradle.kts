@@ -70,6 +70,9 @@ dependencies {
     implementation(libs.okhttp.logging)
     implementation(libs.kotlinx.serialization.json)
 
+    // خواندن بارکد از دوربین (ZXing core — کاملاً آفلاین، بدون Play Services)
+    implementation(libs.zxing.core)
+
     // همگام‌سازی در پس‌زمینه
     implementation(libs.androidx.work.runtime.ktx)
 

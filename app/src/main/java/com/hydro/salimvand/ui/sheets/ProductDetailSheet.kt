@@ -21,6 +21,7 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Inbox
 import androidx.compose.material.icons.outlined.QrCode2
+import androidx.compose.material.icons.outlined.QrCodeScanner
 import androidx.compose.material.icons.outlined.Remove
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.SwapHoriz
@@ -681,13 +682,13 @@ fun TransactionsContent(state: AppState, productId: String) {
 @Composable
 fun BarcodeContent(state: AppState) {
     val colors = LocalAppColors.current
-    var code by remember { mutableStateOf("") }
+    var code by remember { mutableStateOf(state.barcodeLastQuery) }
     LaunchedEffect(Unit) { state.clearBarcode() }
 
     Column {
         SheetHeader(
             title = "جست‌وجو با بارکد",
-            subtitle = "بارکد کالا را وارد کنید",
+            subtitle = "بارکد کالا را وارد کنید یا با دوربین اسکن کنید",
             onClose = { state.closeSheet() },
             icon = Icons.Outlined.QrCode2
         )
@@ -699,10 +700,21 @@ fun BarcodeContent(state: AppState) {
             onValueChange = { code = it },
             placeholder = "مثال: 6260001000014",
             leadingIcon = Icons.Outlined.QrCode2,
-            keyboardType = KeyboardType.Number
+            keyboardType = KeyboardType.Number,
+            onDone = { state.lookupBarcode(code) }
         )
 
         Spacer(modifier = Modifier.height(10.dp))
+
+        AppButton(
+            text = "اسکن با دوربین",
+            onClick = { state.startBarcodeScan(AppState.BarcodeScanMode.LOOKUP) },
+            icon = Icons.Outlined.QrCodeScanner,
+            variant = AppButtonVariant.Soft,
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        Spacer(modifier = Modifier.height(8.dp))
 
         AppButton(
             text = if (state.barcodeLoading) "در حال جست‌وجو…" else "جست‌وجو",

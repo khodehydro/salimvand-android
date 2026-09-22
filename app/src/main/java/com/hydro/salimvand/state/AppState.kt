@@ -48,6 +48,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
+import com.hydro.salimvand.data.barcode.BarcodeCartRules
+import com.hydro.salimvand.data.barcode.BarcodeCodes
 import com.hydro.salimvand.data.local.DraftInvoiceEntity
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
@@ -88,6 +90,8 @@ sealed class AppSheetState {
 
     /** افزودن صوتی اقلام فاکتور (میکروفون → جمینی/پارسر محلی → تطبیق با کاتالوگ) */
     object VoiceOrder : AppSheetState()
+    /** اسکن بارکد کالا و افزودن به فاکتور (بارکدخوان فروشگاهی) */
+    object BarcodeScan : AppSheetState()
 }
 
 /**
@@ -903,6 +907,184 @@ class AppState(private val scope: CoroutineScope) {
         showToast(
             if (skipped == 0) "$added قلم به فاکتور اضافه شد."
             else "$added قلم اضافه شد؛ $skipped قلم پیدا/انتخاب نشد."
+        )
+    }
+
+
+    // ---------- اسکن بارکد (رفتار بارکدخوان فروشگاهی) ----------
+
+    /** هدف اسکن: افزودن به فاکتور جاری یا فقط جست‌وجوی کالا */
+    enum class BarcodeScanMode { CART, LOOKUP }
+
+    /** نتیجهٔ یک اسکن برای نمایش روی شیت */
+    enum class ScanStatus { ADDED, INCREMENTED, STOCK_LIMIT, OUT_OF_STOCK, NOT_FOUND, ERROR }
+
+    data class BarcodeScanFeedback(
+        val id: Long,
+        val code: String,
+        val status: ScanStatus,
+        val productName: String?,
+        /** تعداد کالا در فاکتور پس از این اسکن */
+        val quantity: Int,
+        val sellPrice: Long
+    )
+
+    var barcodeScanMode by mutableStateOf(BarcodeScanMode.CART)
+        private set
+    var barcodeScanFeedback by mutableStateOf<BarcodeScanFeedback?>(null)
+        private set
+    var barcodeScanBusy by mutableStateOf(false)
+        private set
+    /** آخرین کد اسکن‌شده — فیلد شیت جست‌وجو با آن پر می‌شود */
+    var barcodeLastQuery by mutableStateOf("")
+        private set
+
+    /** کدهایی که در همین جلسهٔ اسکن در کاتالوگ پیدا نشدند */
+    val barcodeScanMisses = mutableStateListOf<String>()
+        private set
+
+    /** کالاهایی که در همین جلسهٔ اسکن وارد فاکتور شده‌اند (ردیف‌های خود فاکتور) */
+    private val barcodeSessionIds = mutableStateListOf<String>()
+    val barcodeScanLines: List<CartLine>
+        get() = cart.filter { line -> barcodeSessionIds.any { it == line.productId } }
+    val barcodeScanQuantityTotal: Int
+        get() = barcodeScanLines.sumOf { it.quantity }
+
+    private var barcodeFeedbackCounter = 0L
+    private val barcodeLookupMutex = kotlinx.coroutines.sync.Mutex()
+
+    /** فاکتور در حال ارسال است → اقلام قفل‌اند و اسکن نباید چیزی اضافه کند */
+    val invoiceLocked: Boolean
+        get() = invoiceStatus == SyncStatus.PENDING || invoiceStatus == SyncStatus.SENDING
+
+    fun startBarcodeScan(mode: BarcodeScanMode) {
+        barcodeScanMode = mode
+        barcodeScanFeedback = null
+        barcodeScanMisses.clear()
+        barcodeSessionIds.clear()
+        if (mode == BarcodeScanMode.LOOKUP) {
+            barcodeResult = null
+            barcodeError = null
+        }
+        openSheet(AppSheetState.BarcodeScan)
+    }
+
+    fun clearBarcodeFeedback() {
+        barcodeScanFeedback = null
+    }
+
+    /**
+     * ورودی هر اسکن — از دوربین یا از بارکدخوان دستی/بلوتوثی (HID).
+     *
+     * اگر کالا در فاکتور باشد تعداد همان ردیف یکی بیشتر می‌شود و ردیف تکراری ساخته
+     * نمی‌شود؛ سقف تعداد، موجودی انبار است. هیچ اسکنی بدون کالای متناظر ثبت نمی‌شود.
+     */
+    fun submitBarcode(rawCode: String) {
+        val code = rawCode.trim()
+        if (code.isEmpty()) return
+        barcodeLastQuery = code
+
+        if (barcodeScanMode == BarcodeScanMode.LOOKUP) {
+            // حالت جست‌وجو: نتیجه در شیت جست‌وجو با بارکد نشان داده می‌شود
+            lookupBarcode(code)
+            openSheet(AppSheetState.Barcode)
+            return
+        }
+        if (invoiceLocked) {
+            publishBarcodeFeedback(code, ScanStatus.ERROR, null, 0, 0L)
+            showToast("فاکتور در حال ارسال است؛ بعد از پایان دوباره اسکن کنید.")
+            return
+        }
+        scope.launch {
+            // سریالی تا اسکن‌های پشت‌سرهم به ترتیب گفتار/اسکن ثبت شوند
+            barcodeLookupMutex.withLock {
+                barcodeScanBusy = true
+                try {
+                    val product = resolveScannedProduct(code)
+                    if (product == null) {
+                        if (barcodeScanMisses.none { it == code }) {
+                            if (barcodeScanMisses.size >= 8) barcodeScanMisses.removeAt(0)
+                            barcodeScanMisses.add(code)
+                        }
+                        publishBarcodeFeedback(code, ScanStatus.NOT_FOUND, null, 0, 0L)
+                        return@withLock
+                    }
+                    if (barcodeSessionIds.none { it == product.id }) barcodeSessionIds.add(product.id)
+                    val existing = cart.firstOrNull { it.productId == product.id }?.quantity
+                    when (val outcome = BarcodeCartRules.apply(existing, product.stock)) {
+                        is BarcodeCartRules.Outcome.Added -> {
+                            addToCart(product, 1)
+                            publishBarcodeFeedback(
+                                code, ScanStatus.ADDED, product, outcome.quantity, product.sellPrice
+                            )
+                        }
+                        is BarcodeCartRules.Outcome.Incremented -> {
+                            addToCart(product, 1)
+                            publishBarcodeFeedback(
+                                code, ScanStatus.INCREMENTED, product, outcome.quantity, product.sellPrice
+                            )
+                        }
+                        is BarcodeCartRules.Outcome.StockLimit -> {
+                            publishBarcodeFeedback(
+                                code, ScanStatus.STOCK_LIMIT, product, outcome.quantity, product.sellPrice
+                            )
+                        }
+                        BarcodeCartRules.Outcome.OutOfStock -> {
+                            publishBarcodeFeedback(
+                                code, ScanStatus.OUT_OF_STOCK, product, existing ?: 0, product.sellPrice
+                            )
+                        }
+                    }
+                } catch (e: Exception) {
+                    publishBarcodeFeedback(code, ScanStatus.ERROR, null, 0, 0L)
+                } finally {
+                    barcodeScanBusy = false
+                }
+            }
+        }
+    }
+
+    /** کم/زیاد کردن تعداد یک ردیف اسکن‌شده؛ رسیدن به صفر یعنی حذف ردیف */
+    fun changeScannedLineQuantity(productId: String, delta: Int) {
+        val line = cart.firstOrNull { it.productId == productId } ?: return
+        setCartQuantity(productId, line.quantity + delta)
+    }
+
+    /**
+     * کد اسکن‌شده → کالای کاتالوگ.
+     * ترتیب: اقلام قابل فروش فاکتور (موجودی به‌روز از سرور) → کل کاتالوگ محلی
+     * (آفلاین) → جست‌وجوی سرور با نامزدهای مختلف کد (فاصله/خط‌تیره، صفر پیشوند).
+     */
+    private suspend fun resolveScannedProduct(code: String): Product? {
+        BarcodeCodes.matchLocal(code, invoiceSaleItems)?.let { return it }
+        BarcodeCodes.matchLocal(code, products)?.let { return it }
+        val repository = repositoryOrNull ?: return null
+        for (variant in BarcodeCodes.variants(code)) {
+            val entity = try {
+                repository.lookupBarcode(variant)
+            } catch (e: Exception) {
+                null
+            }
+            if (entity != null) return entity.toProduct()
+        }
+        return null
+    }
+
+    private fun publishBarcodeFeedback(
+        code: String,
+        status: ScanStatus,
+        product: Product?,
+        quantity: Int,
+        sellPrice: Long
+    ) {
+        barcodeFeedbackCounter += 1
+        barcodeScanFeedback = BarcodeScanFeedback(
+            id = barcodeFeedbackCounter,
+            code = BarcodeCodes.display(code),
+            status = status,
+            productName = product?.name,
+            quantity = quantity,
+            sellPrice = sellPrice
         )
     }
 

@@ -6,6 +6,20 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- افزودن صوتی اقلام فاکتور: تشخیص گفتار فارسی -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- اسکن بارکد با دوربین + بازخورد لرزشی -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+
+    <!-- دوربین اختیاری است: برنامه روی تبلت/گوشی بدون دوربین هم نصب می‌شود -->
+    <uses-feature
+        android:name="android.hardware.camera"
+        android:required="false" />
+    <uses-feature
+        android:name="android.hardware.camera.autofocus"
+        android:required="false" />
+    <uses-feature
+        android:name="android.hardware.camera.flash"
+        android:required="false" />
 
     <!-- Android 11+: دیدنِ سرویس تشخیص گفتار سیستم -->
     <queries>

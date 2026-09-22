@@ -46,6 +46,8 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
@@ -78,7 +80,9 @@ fun AppTextField(
     trailing: (@Composable () -> Unit)? = null,
     enabled: Boolean = true,
     visualTransformation: VisualTransformation = VisualTransformation.None,
-    shape: Shape = RoundedCornerShape(Dimens.RadiusControl)
+    shape: Shape = RoundedCornerShape(Dimens.RadiusControl),
+    /** با فشردن Enter/تمام: برای بارکدخوان‌های بلوتوثی و دستی که Enter می‌فرستند */
+    onDone: (() -> Unit)? = null
 ) {
     val colors = LocalAppColors.current
     var focused by remember { mutableStateOf(false) }
@@ -154,7 +158,14 @@ fun AppTextField(
                                 }
                             },
                         textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.text),
-                        keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = keyboardType,
+                            imeAction = if (onDone != null) ImeAction.Done else ImeAction.Default
+                        ),
+                        keyboardActions = KeyboardActions(
+                            onDone = { onDone?.invoke() },
+                            onGo = { onDone?.invoke() }
+                        ),
                         enabled = enabled,
                         visualTransformation = visualTransformation,
                         singleLine = singleLine,

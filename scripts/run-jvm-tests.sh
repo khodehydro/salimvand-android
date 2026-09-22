@@ -4,7 +4,7 @@
 #   - JDK 17  (pip install --user --break-system-packages jdk4py==17.0.9.2)
 #   - kotlinc (npm pack kotlin-compiler و extract در /tmp/kotlinc)
 #   - kotlinx-serialization-json-jvm + core (از wheel «kotlin-jupyter-kernel»
-#     روی PyPI قابل استخراج است) در /tmp/testlibs
+#     روی PyPI قابل استخراج است) و zxing-core-3.5.3.jar در /tmp/testlibs
 # در محیط عادی توسعه همان `./gradlew testDebugUnitTest` کافی است؛ این اسکریپت
 # فقط برای sandbox/CI بدون اینترنت آزاد است.
 set -euo pipefail
@@ -15,7 +15,7 @@ TESTS="$ROOT/app/src/test/java/com/hydro/salimvand"
 KOTLINC="${KOTLINC:-/tmp/kotlinc/bin/kotlinc}"
 LIBS="${TESTLIBS:-/tmp/testlibs}"
 OUT="$(mktemp -d)"
-CP="$LIBS/kotlinx-serialization-json-jvm-1.9.0.jar:$LIBS/kotlinx-serialization-core-jvm-1.9.0.jar"
+CP="$LIBS/kotlinx-serialization-json-jvm-1.9.0.jar:$LIBS/kotlinx-serialization-core-jvm-1.9.0.jar:$LIBS/zxing-core-3.5.3.jar"
 
 mkdir -p "$OUT/stubs/org/junit" "$OUT/stubs/androidx/room" "$OUT/runner"
 
@@ -81,12 +81,14 @@ echo "— کامپایل سورس‌های اصلی…"
   "$SRC/util/Format.kt" "$SRC/util/Jalali.kt" "$SRC/data/Models.kt" "$SRC/data/local/SyncEntities.kt" \
   "$SRC/data/remote/ApiConfig.kt" "$SRC/data/remote/ApiError.kt" "$SRC/data/remote/AckCursorPolicy.kt" "$SRC/data/remote/JsonPick.kt" \
   "$SRC/data/remote/OperationPayloads.kt" "$SRC/data/remote/EntityMapper.kt" \
-  "$SRC/data/voice/VoiceOrder.kt" "$SRC/data/voice/VoiceProductMatcher.kt"
+  "$SRC/data/voice/VoiceOrder.kt" "$SRC/data/voice/VoiceProductMatcher.kt" \
+  "$SRC/data/barcode/BarcodeReader.kt" "$SRC/data/barcode/BarcodeCodes.kt" "$SRC/data/barcode/BarcodeCartRules.kt"
 
 echo "— کامپایل تست‌ها…"
 mkdir -p "$OUT/testsrc"
 cp "$TESTS/SyncErrorRoutingTest.kt" "$TESTS/AckCursorPolicyTest.kt" "$TESTS/ApiErrorTest.kt" "$TESTS/FormatTest.kt" \
-   "$TESTS/JalaliTest.kt" "$TESTS/JsonPickTest.kt" "$TESTS/VoiceParserTest.kt" "$TESTS/OperationPayloadsTest.kt" "$TESTS/EntityMapperTest.kt" "$OUT/testsrc/"
+   "$TESTS/JalaliTest.kt" "$TESTS/JsonPickTest.kt" "$TESTS/VoiceParserTest.kt" "$TESTS/OperationPayloadsTest.kt" \
+   "$TESTS/EntityMapperTest.kt" "$TESTS/BarcodeScanTest.kt" "$OUT/testsrc/"
 sed 's/import org.junit.Assert.\*/import org.junit.Assert.assertEquals/' \
   "$TESTS/ExampleUnitTest.kt" > "$OUT/testsrc/ExampleUnitTest.kt"
 "$KOTLINC" -nowarn -cp "$CP:$OUT/main" -d "$OUT/test" "$OUT/testsrc/"*.kt "$OUT/runner/Runner.kt"
@@ -100,6 +102,7 @@ java -Dfile.encoding=UTF-8 \
   com.hydro.salimvand.FormatTest \
   com.hydro.salimvand.JalaliTest \
   com.hydro.salimvand.VoiceParserTest \
+  com.hydro.salimvand.BarcodeScanTest \
   com.hydro.salimvand.JsonPickTest \
   com.hydro.salimvand.OperationPayloadsTest \
   com.hydro.salimvand.EntityMapperTest \
