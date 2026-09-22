@@ -693,13 +693,14 @@ class SyncRepository(
      */
     private suspend fun syncShelfLayoutIfNeeded() {
         if (syncDao.state(KEY_SHELF_LAYOUT) != null) return
-        val count = try {
+        val report = try {
             refreshShelves()
         } catch (e: Exception) {
             Log.i(TAG, "دریافت چیدمان قفسه‌ها در این اجرا ناموفق بود؛ اجرای بعدی تلاش می‌کند", e)
             return
         }
-        if (count > 0) syncDao.upsertState(SyncStateEntity(KEY_SHELF_LAYOUT, "1"))
+        // نشانه تنها وقتی ثبت می‌شود که مکان فعالی از سرور آمده باشد
+        if (report.active > 0) syncDao.upsertState(SyncStateEntity(KEY_SHELF_LAYOUT, "1"))
     }
 
     /**
