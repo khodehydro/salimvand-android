@@ -58,7 +58,23 @@ enum class ProductSort(val label: String) {
 }
 
 /** قفسه/مکان انبار — id برای ارسال عملیات به سرور لازم است */
-data class Shelf(val code: String, val id: String = "", val name: String = "")
+data class Shelf(
+    val code: String,
+    val id: String = "",
+    val name: String = "",
+    /** شناسهٔ انبار/مکان والد (از سرور) — برای گروه‌بندی قفسه‌ها زیر انبار */
+    val parentId: String = "",
+    /** نوع مکان: warehouse | shelf | … (خالی برای دادهٔ نمونهٔ قدیمی) */
+    val type: String = ""
+) {
+    /**
+     * آیا این مکان یک قفسه است؟
+     * انبار (type=warehouse) مقصد انتقال کالا نیست؛ در دادهٔ نمونه/قدیمی که نوع
+     * ثبت نشده، همان کد قفسه فرض می‌شود تا رفتار قبلی حفظ شود.
+     */
+    val isShelfLocation: Boolean
+        get() = type.isBlank() || type.equals("shelf", ignoreCase = true)
+}
 
 data class Product(
     val id: String,

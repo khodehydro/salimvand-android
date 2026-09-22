@@ -318,6 +318,13 @@ class ApiService(private val store: SecureStore) {
     /** اقلام کم‌موجود و ناموجود: GET /inventory/low-stock */
     suspend fun lowStock(): List<JsonElement> = rows(ApiConfig.INVENTORY_LOW_STOCK)
 
+    /**
+     * فهرست مکان‌ها/قفسه‌ها: GET /locations
+     * پاسخ {ok,data:[...]} است و ردیف‌های data شامل id/parentId/type/code/name هستند.
+     * نقش‌های manager و warehouse مجازند؛ seller پاسخ 403 می‌گیرد.
+     */
+    suspend fun locations(): List<JsonElement> = rows(ApiConfig.LOCATIONS)
+
     // ------------------------------------------------------------------ فاکتورها (دریافت)
 
     /** فهرست فاکتورهای صادرشده: GET /invoices. */

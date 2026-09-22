@@ -14,6 +14,7 @@ import com.hydro.salimvand.data.InvoicePublicLink
 import com.hydro.salimvand.data.InventorySummary
 import com.hydro.salimvand.data.ProductStatus
 import com.hydro.salimvand.data.SecureStore
+import com.hydro.salimvand.data.ShelfTargets
 import com.hydro.salimvand.data.ServerInvoice
 import com.hydro.salimvand.data.ServiceLocator
 import com.hydro.salimvand.data.StockTransaction
@@ -133,6 +134,12 @@ class AppState(private val scope: CoroutineScope) {
     var categoriesFromServer by mutableStateOf(false)
         private set
     var shelvesFromServer by mutableStateOf(false)
+        private set
+
+    /** وضعیت دریافت فهرست قفسه‌ها از GET /locations */
+    var shelvesRefreshing by mutableStateOf(false)
+        private set
+    var shelvesError by mutableStateOf<String?>(null)
         private set
     var customersFromServer by mutableStateOf(false)
         private set
@@ -437,17 +444,33 @@ class AppState(private val scope: CoroutineScope) {
             return false
         }
 
-        if (mode == StockMode.TRANSFER && !shelvesFromServer) {
-            // مقصد انتقال باید مکان واقعی سرور باشد، نه قفسهٔ نمونه
-            updateProduct(productId) {
-                it.copy(shelf = product.shelf, syncStatus = SyncStatus.NONE)
+        // قرارداد سرور: inventory.transfer فقط «شناسهٔ UUID مکان» را می‌پذیرد
+        // (locationId غیرمعتبر → 400 «موقعیت انبار نامعتبر است»). پس مقصد باید
+        // قفسه‌ای از فهرست سرور با شناسهٔ غیرخالی باشد، نه کد یا قفسهٔ نمونه.
+        val transferTarget =
+            if (mode == StockMode.TRANSFER) ShelfTargets.resolve(shelves, destination) else null
+        if (mode == StockMode.TRANSFER) {
+            if (transferTarget == null) {
+                updateProduct(productId) {
+                    it.copy(shelf = product.shelf, syncStatus = SyncStatus.NONE)
+                }
+                showToast(
+                    if (!shelvesFromServer) "فهرست قفسه‌های سرور دریافت نشده؛ با «به‌روزرسانی قفسه‌ها» دوباره تلاش کنید."
+                    else "قفسهٔ مقصد در فهرست سرور نیست؛ یک قفسهٔ معتبر انتخاب کنید."
+                )
+                return false
             }
-            showToast("قفسه‌های سرور هنوز همگام نشده؛ ابتدا فهرست را به‌روزرسانی کنید.")
-            return false
+            if (ShelfTargets.matches(transferTarget, product.shelf)) {
+                showToast("کالا همین حالا در این قفسه است.")
+                return false
+            }
         }
 
         val detail = if (note.isBlank()) reason.label else "${reason.label} — $note"
-        val locationId = shelves.firstOrNull { it.code == newShelf || it.name == newShelf }?.id?.takeIf { it.isNotBlank() } ?: newShelf
+        // برای انتقال، همان شناسهٔ قفسهٔ سرور که اعتبارسنجی شد فرستاده می‌شود
+        val locationId = transferTarget?.id
+            ?: shelves.firstOrNull { it.code == newShelf || it.name == newShelf }?.id?.takeIf { it.isNotBlank() }
+            ?: newShelf
         val payload = when (mode) {
             StockMode.RECEIVE -> OperationPayloads.inventoryReceive(product.itemId, quantity, detail)
             StockMode.ADJUST -> OperationPayloads.inventoryAdjust(product.itemId, delta, detail)
@@ -2118,8 +2141,19 @@ class AppState(private val scope: CoroutineScope) {
             repository.observeShelves().collect { list ->
                 if (list.isNotEmpty()) {
                     shelves.clear()
-                    shelves.addAll(list.map { Shelf(code = it.code.ifBlank { it.name }, name = it.name, id = it.id) })
-                    shelvesFromServer = true
+                    shelves.addAll(
+                        list.map {
+                            Shelf(
+                                code = it.code.ifBlank { it.name },
+                                name = it.name,
+                                id = it.id,
+                                parentId = it.parentId,
+                                type = it.type
+                            )
+                        }
+                    )
+                    // فقط مکان‌های نوع «قفسه» با شناسهٔ سرور مقصد انتقال‌اند
+                    shelvesFromServer = ShelfTargets.hasSelectableShelves(shelves)
                 }
             }
         }
@@ -2390,6 +2424,48 @@ class AppState(private val scope: CoroutineScope) {
             else -> e.serverMessage().ifBlank { e.message.takeIf { it.isNotBlank() } ?: "خطا در برقراری ارتباط با سرور." }
         }
         else -> "ارتباط با سرور برقرار نشد؛ اتصال اینترنت را بررسی کنید."
+    }
+
+    /**
+     * به‌روزرسانی فهرست قفسه‌ها از سرور (GET /locations).
+     *
+     * قفسه‌ها قبلاً فقط از bootstrap می‌آمدند که یک‌بار در عمر نصب اجرا می‌شود؛
+     * بنابراین اگر چیدمان قفسه‌ها بعداً در سرور ساخته شود، دستگاه فهرست را
+     * نمی‌دید. این متد فهرست را بی‌درنگ می‌گیرد و در کش محلی می‌نشاند.
+     */
+    fun refreshShelves(silent: Boolean = false) {
+        val repository = repositoryOrNull
+        if (repository == null) {
+            if (!silent) showToast("برای دریافت فهرست قفسه‌ها اتصال به سرور لازم است.")
+            return
+        }
+        if (shelvesRefreshing) return
+        scope.launch {
+            shelvesRefreshing = true
+            shelvesError = null
+            try {
+                val count = repository.refreshShelves()
+                // جریان observeShelves فهرست را در UI می‌نشاند و shelvesFromServer را
+                // هم به‌روز می‌کند؛ اینجا فقط پیام کاربر را می‌دهیم.
+                if (count == 0) {
+                    shelvesError = "سرور فهرست قفسه‌ای برنگرداند؛ در پنل مدیریت قفسه‌ها را بررسی کنید."
+                    if (!silent) showToast(shelvesError!!)
+                } else if (!silent) {
+                    showToast("فهرست قفسه‌ها به‌روزرسانی شد ($count مکان).")
+                }
+            } catch (e: ApiException) {
+                shelvesError = when (e.statusCode) {
+                    403 -> "نقش حساب شما اجازهٔ دیدن فهرست قفسه‌ها را ندارد."
+                    else -> errorMessage(e)
+                }
+                if (!silent) showToast(shelvesError!!)
+            } catch (e: Exception) {
+                shelvesError = errorMessage(e)
+                if (!silent) showToast(shelvesError!!)
+            } finally {
+                shelvesRefreshing = false
+            }
+        }
     }
 
     // ---------- به‌روزرسانی ----------

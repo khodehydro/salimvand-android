@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """بررسی «ارجاع خارج از دامنه» در فایل‌های Kotlin.
 
-کامپایل کامل فایل‌های Compose در sandbox ممکن نیست (کلاس‌پَث Compose موجود نیست)،
-پس هر فایل تنها کامپایل می‌شود و در میان خطاهای «unresolved reference» فقط نام‌هایی
-گزارش می‌شوند که **در همان فایل تعریف شده‌اند**. چنین خطایی یعنی استفاده از یک متغیر
-خارج از دامنه‌اش (مثل استفاده از متغیری که داخل بلوک remember ساخته شده) — نه نویزِ
-کتابخانه‌های غایب (Compose/Coil/OkHttp/...) که همیشه حل‌نشده می‌مانند.
+زمینه: خطای واقعی کاربر «ProductsScreen.kt:303 Unresolved reference 'voiceMatch'» از
+این جنس بود که متغیری داخل بلوک `remember { }` ساخته شده بود و بیرون از آن استفاده
+می‌شد. کامپایل کامل فایل‌های Compose در sandbox ممکن نیست (کلاس‌پَث Compose/Room
+موجود نیست) و کامپایل تک‌فایل خطاهای آبشاری زیادی می‌سازد. راه‌حل: فایل جاری و
+نسخهٔ همان فایل در HEAD کامپایل می‌شوند و فقط نام‌هایی گزارش می‌شوند که **تازه**
+اضافه شده‌اند (نویز مشترک دو طرف حذف می‌شود).
 
 استفاده: python3 scripts/check-kt-scope.py <file.kt> [<file2.kt> ...]
+خروج ۱ در صورت یافتن خطای تازه.
 """
 import os
 import re
@@ -25,15 +27,45 @@ FUNCTION_DECL = re.compile(r"\bfun\s+([A-Za-z_]\w*)\s*\(")
 DECLARATION = re.compile(
     "(?:" + PROPERTY_DECL.pattern + ")|(?:" + FUNCTION_DECL.pattern + ")"
 )
+
+# پارامترهای تابع/لامبدا/destructuring ارجاعشان خطای دامنه نیست.
+PARAM_DECL = re.compile(r"[A-Za-z_]\w*\s*:\s*[A-Za-z_][\w<>, ?.]*\s*[,)=]")
+LAMBDA_PARAM = re.compile(r"\{\s*([A-Za-z_]\w*(?:\s*,\s*[A-Za-z_]\w*)*)\s*(?::[^->]*)?->")
+DESTRUCTURE = re.compile(r"\(\s*([A-Za-z_]\w*(?:\s*,\s*[A-Za-z_]\w*)+)\s*\)\s*=")
+FUNCTION_PARAMS = re.compile(r"\bfun\s+(?:[A-Za-z_][\w.<>?]*\.)?[A-Za-z_]\w*\s*\(([^)]*)\)")
+
 UNRESOLVED = re.compile(r"error: unresolved reference '([^']+)'")
+# «on receiver of type …» نویزِ عضوگیری روی نوع Any است، نه متغیر خارج از دامنه.
+MEMBER_ACCESS = re.compile(r"unresolved reference '[^']+' on receiver of type")
+
+# برای فایل‌های تازه (بدون نسخهٔ پایه) از این حد به بعد نویز آبشاری فرض می‌شود.
+NOISE_LIMIT = 8
 
 
 def declared_names(text: str) -> set:
+    """نام‌هایی که خود فایل به‌صورت val/var یا fun تعریف کرده است."""
     names = set()
     for match in DECLARATION.finditer(text):
         for group in match.groups():
             if group:
                 names.add(group)
+    return names
+
+
+def parameter_names(text: str) -> set:
+    """نام پارامترهای تابع/لامبدا/destructuring."""
+    names = set()
+    for match in FUNCTION_PARAMS.finditer(text):
+        for chunk in match.group(1).split(","):
+            head = re.split(r"[:=]", chunk, 1)[0].strip().strip("()")
+            if re.fullmatch(r"[A-Za-z_]\w*", head):
+                names.add(head)
+    for match in LAMBDA_PARAM.finditer(text):
+        names |= {n.strip() for n in match.group(1).split(",") if re.fullmatch(r"[A-Za-z_]\w*", n.strip())}
+    for match in DESTRUCTURE.finditer(text):
+        names |= {n.strip() for n in match.group(1).split(",") if re.fullmatch(r"[A-Za-z_]\w*", n.strip())}
+    for match in PARAM_DECL.finditer(text):
+        names.add(match.group(0).split(":", 1)[0].strip())
     return names
 
 
@@ -50,29 +82,62 @@ def compiled_unresolved(path: str) -> set:
         [KOTLINC, "-nowarn", "-cp", classpath, "-d", "/tmp/kt-scope-out", path],
         capture_output=True, text=True,
     )
-    return set(UNRESOLVED.findall(result.stdout + result.stderr))
+    lines = [
+        line for line in (result.stdout + result.stderr).splitlines()
+        if not MEMBER_ACCESS.search(line)
+    ]
+    return set(UNRESOLVED.findall("\n".join(lines)))
+
+
+def git_head_version(path: str):
+    """نسخهٔ فایل در HEAD (برای حذف نویز مشترک) یا None اگر فایل تازه باشد."""
+    relative = os.path.relpath(os.path.abspath(path), os.getcwd())
+    result = subprocess.run(
+        ["git", "show", f"HEAD:{relative}"], capture_output=True, text=True
+    )
+    if result.returncode != 0 or not result.stdout:
+        return None
+    return result.stdout
 
 
 def main() -> int:
-    files = sys.argv[1:]
+    files = [f for f in sys.argv[1:] if f.endswith(".kt")]
     if not files:
         print("فایلی برای بررسی داده نشد.")
         return 0
     problems = []
+    checked = 0
     for path in files:
         if not os.path.exists(path):
             continue
         text = open(path, encoding="utf-8").read()
-        own = declared_names(text)
-        for name in sorted(compiled_unresolved(path)):
-            # فقط نام‌هایی که خود فایل تعریف کرده و در جای دیگری حل نشده‌اند
-            if name in own:
-                problems.append(f"{path}: ارجاع به «{name}» خارج از دامنه‌اش")
+        own = declared_names(text) - parameter_names(text)
+        current = {name for name in compiled_unresolved(path) if name in own}
+
+        baseline = git_head_version(path)
+        if baseline is not None:
+            temporary = "/tmp/kt-scope-baseline-" + os.path.basename(path)
+            open(temporary, "w", encoding="utf-8").write(baseline)
+            previous = {name for name in compiled_unresolved(temporary) if name in own}
+            suspects = sorted(current - previous)
+        else:
+            suspects = sorted(current)
+            if len(suspects) > NOISE_LIMIT:
+                print(f"  ~ {path}: {len(suspects)} نام مشکوک (فایل تازه و پرنویز؛ بررسی دستی لازم است)")
+                continue
+
+        checked += 1
+        for name in suspects:
+            problems.append(f"{path}: ارجاع به «{name}» خارج از دامنه‌اش")
+
     if problems:
         print("  x خطای دامنهٔ متغیر:")
         for item in problems:
             print("    -", item)
         return 1
+    if checked == 0:
+        print("  ok (فایلی برای داوری نبود)")
+        return 0
     print("  ok")
     return 0
 

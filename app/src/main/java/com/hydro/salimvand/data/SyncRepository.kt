@@ -166,7 +166,12 @@ class SyncRepository(
         // از ارتقا لازم است تا badgeهای کالاهای قدیمی هم تاریخ شمسی سرور بگیرند.
         val alreadyBootstrapped = syncDao.state(KEY_BOOTSTRAP) != null
         val hasPriceDates = syncDao.state(KEY_PRICE_DATE_BOOTSTRAP) != null
-        if (!force && alreadyBootstrapped && hasPriceDates) return
+        if (!force && alreadyBootstrapped && hasPriceDates) {
+            // نصب‌های قدیمی‌تر چیدمان قفسه‌ها را نداشتند؛ به‌جای اسنپ‌شات کامل، فقط
+            // فهرست مکان‌ها را سبک می‌گیریم (قفسهٔ تازه از sync-change نمی‌آید).
+            syncShelfLayoutIfNeeded()
+            return
+        }
         Log.i(TAG, "در حال دریافت bootstrap از سرور…")
         val data = try {
             api.bootstrap()
@@ -185,6 +190,7 @@ class SyncRepository(
             syncDao.upsertState(SyncStateEntity(KEY_PRICE_DATE_BOOTSTRAP, "1"))
         }
         Log.i(TAG, "bootstrap کامل شد: products=${data.products.size} inventory=${data.inventory.size} customers=${data.customers.size} cursor=${data.cursor}")
+        syncShelfLayoutIfNeeded()
         // دادهٔ واقعی موجودی و قیمت‌ها از /inventory/items می‌آید
         syncInventory()
     }
@@ -650,6 +656,39 @@ class SyncRepository(
     private suspend fun applyShelves(items: List<JsonElement>) {
         val now = System.currentTimeMillis()
         catalogDao.upsertShelves(items.map { EntityMapper.shelf(it, now) })
+    }
+
+    /**
+     * یک‌بار پس از ارتقا: چیدمان قفسه‌هاشاید در سرور بعد از bootstrap اولیه ساخته
+     * شده باشد و از مسیر sync-change هم منتشر نمی‌شود؛ پس یک بار از /locations
+     * گرفته و در کش نشانده می‌شود. اگر سرور فهرستی برنگرداند یا خطا بدهد، نشانه
+     * ثبت نمی‌شود تا در اجرای بعدی دوباره تلاش شود.
+     */
+    private suspend fun syncShelfLayoutIfNeeded() {
+        if (syncDao.state(KEY_SHELF_LAYOUT) != null) return
+        val count = try {
+            refreshShelves()
+        } catch (e: Exception) {
+            Log.i(TAG, "دریافت چیدمان قفسه‌ها در این اجرا ناموفق بود؛ اجرای بعدی تلاش می‌کند", e)
+            return
+        }
+        if (count > 0) syncDao.upsertState(SyncStateEntity(KEY_SHELF_LAYOUT, "1"))
+    }
+
+    /**
+     * به‌روزرسانی فهرست قفسه‌ها از GET /locations (مستقل از bootstrap).
+     *
+     * چرا لازم است: bootstrap فقط یک‌بار در عمر نصب اجرا می‌شود، ولی چیدمان
+     * قفسه‌ها در سرور می‌تواند بعداً ساخته/تغییر کند و از مسیر sync-change منتشر
+     * نمی‌شود. این متد همان فهرست را می‌گیرد و در کش محلی Upsert می‌کند.
+     *
+     * @return تعداد ردیف‌های دریافتی (۰ یعنی سرور فهرستی برنگرداند)
+     */
+    suspend fun refreshShelves(): Int {
+        val items = api.locations()
+        if (items.isNotEmpty()) applyShelves(items)
+        Log.i(TAG, "قفسه‌ها از /locations به‌روزرسانی شد: ${items.size} ردیف")
+        return items.size
     }
 
     private suspend fun applyCustomers(items: List<JsonElement>) {
@@ -1880,6 +1919,9 @@ class SyncRepository(
         private const val KEY_BOOTSTRAP = "last_bootstrap_at"
         /** نسخهٔ bootstrap لازم برای پرکردن badge قیمت در cacheهای قدیمی. */
         private const val KEY_PRICE_DATE_BOOTSTRAP = "price_date_bootstrap_v1"
+
+        /** نشانهٔ دریافت یک‌بارهٔ چیدمان قفسه‌ها (نصب‌های قدیمی بدون قفسه) */
+        private const val KEY_SHELF_LAYOUT = "shelf_layout_v1"
 
         /** Backoff پیشنهادی نقشهٔ راه: ۱، ۲، ۵، ۱۵، ۳۰ و ۶۰ دقیقه */
         private val BACKOFF_MS = longArrayOf(60_000L, 120_000L, 300_000L, 900_000L, 1_800_000L, 3_600_000L)

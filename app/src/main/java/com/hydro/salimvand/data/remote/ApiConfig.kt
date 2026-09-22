@@ -44,6 +44,13 @@ object ApiConfig {
     const val INVENTORY_ITEMS = "/inventory/items"
     const val INVENTORY_SUMMARY = "/inventory/summary"
     const val INVENTORY_LOW_STOCK = "/inventory/low-stock"
+
+    /**
+     * فهرست مکان‌ها/قفسه‌ها: GET /locations (نقش‌های manager و warehouse).
+     * قبلاً قفسه‌ها فقط از bootstrap (که یک‌بار در عمر نصب اجرا می‌شود) می‌آمدند؛
+     * با این اندپوینت فهرست قفسه‌ها مستقل از bootstrap به‌روزرسانی می‌شود.
+     */
+    const val LOCATIONS = "/locations"
     const val PRODUCTS = "/products"
 
     /** جست‌وجو با بارکد: GET /inventory/barcode/{barcode} */
