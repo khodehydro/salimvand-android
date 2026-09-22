@@ -1,11 +1,15 @@
 package com.hydro.salimvand.ui.screens
 
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -33,9 +37,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.CameraAlt
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Inbox
-import androidx.compose.material.icons.outlined.CameraAlt
+import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Remove
 import androidx.compose.material.icons.outlined.Search
@@ -45,6 +51,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -61,9 +68,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import coil.compose.AsyncImage
 import com.hydro.salimvand.data.Category
 import com.hydro.salimvand.data.InventorySummary
@@ -71,23 +80,26 @@ import com.hydro.salimvand.data.Product
 import com.hydro.salimvand.data.ProductSort
 import com.hydro.salimvand.data.StockFilter
 import com.hydro.salimvand.data.StockMode
+import com.hydro.salimvand.data.voice.VoiceProductMatcher
+import com.hydro.salimvand.data.voice.VoiceSearchQuery
 import com.hydro.salimvand.state.AppSheetState
 import com.hydro.salimvand.state.AppState
 import com.hydro.salimvand.state.AuthState
 import com.hydro.salimvand.ui.components.AppCard
 import com.hydro.salimvand.ui.components.AppFilterChip
-import com.hydro.salimvand.ui.components.bouncyClick
 import com.hydro.salimvand.ui.components.AppTextField
 import com.hydro.salimvand.ui.components.EmptyState
 import com.hydro.salimvand.ui.components.InfoPill
+import com.hydro.salimvand.ui.components.SquareIconButton
 import com.hydro.salimvand.ui.components.StockLevel
 import com.hydro.salimvand.ui.components.StockProgress
-import com.hydro.salimvand.ui.components.SquareIconButton
 import com.hydro.salimvand.ui.components.SyncBadge
+import com.hydro.salimvand.ui.components.bouncyClick
 import com.hydro.salimvand.ui.icons.categoryIcon
 import com.hydro.salimvand.ui.theme.Dimens
 import com.hydro.salimvand.ui.theme.LocalAppColors
 import com.hydro.salimvand.ui.theme.Motion
+import com.hydro.salimvand.ui.voice.VoiceSearchController
 import com.hydro.salimvand.util.fa
 import com.hydro.salimvand.util.moneyRial
 import com.hydro.salimvand.util.normalizeDigits
@@ -104,8 +116,77 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
     var brandFilter by rememberSaveable { mutableStateOf("all") }
     var brandFilterVisible by rememberSaveable { mutableStateOf(false) }
     var sort by rememberSaveable { mutableStateOf(ProductSort.NAME) }
+    /** عبارت جست‌وجوی صوتی (پاک‌شده با پارسر فارسی)؛ null یعنی جست‌وجوی صوتی فعال نیست */
+    var voiceQuery by rememberSaveable { mutableStateOf<String?>(null) }
+    var voiceListening by remember { mutableStateOf(false) }
+    var voicePartial by remember { mutableStateOf("") }
+    var voiceError by remember { mutableStateOf<String?>(null) }
 
     val colors = LocalAppColors.current
+    val context = LocalContext.current
+
+    // میکروفون سرچ‌باکس: یک عبارت می‌شنود و همان را در فیلد جست‌وجو می‌گذارد
+    val voiceController = remember {
+        VoiceSearchController(
+            context,
+            object : VoiceSearchController.Listener {
+                override fun onListeningChanged(listening: Boolean) {
+                    voiceListening = listening
+                    if (!listening) voicePartial = ""
+                }
+
+                override fun onPartial(text: String) {
+                    voicePartial = text
+                }
+
+                override fun onResult(text: String) {
+                    voiceError = null
+                    voicePartial = ""
+                    val phrase = VoiceSearchQuery.phrase(text)
+                    if (phrase.isBlank()) {
+                        voiceError = "چیزی برای جست‌وجو تشخیص داده نشد؛ دوباره بگویید."
+                        return
+                    }
+                    query = phrase
+                    voiceQuery = phrase
+                }
+
+                override fun onError(message: String) {
+                    voicePartial = ""
+                    voiceError = message
+                }
+            }
+        )
+    }
+    DisposableEffect(Unit) {
+        onDispose { voiceController.release() }
+    }
+
+    val micPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            voiceController.start()
+        } else {
+            voiceError = "بدون دسترسی میکروفون، جست‌وجوی صوتی ممکن نیست."
+        }
+    }
+
+    fun toggleVoiceSearch() {
+        if (voiceListening) {
+            voiceController.stop()
+            return
+        }
+        voiceError = null
+        if (!voiceController.available) {
+            voiceError = "تشخیص گفتار روی این دستگاه در دسترس نیست."
+            return
+        }
+        val granted = ContextCompat.checkSelfPermission(
+            context, Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
+        if (granted) voiceController.start() else micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+    }
 
     // آمار انبار یک بار پس از آماده شدن داده گرفته می‌شود
     LaunchedEffect(state.dataLoaded) {
@@ -119,6 +200,8 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
     // جست‌وجوی سروری (با مکث): نتیجه در کش Upsert و فیلتر محلی هم‌زمان اعمال می‌شود
     LaunchedEffect(query) {
         val q = query.normalizeDigits().trim()
+        // دست‌کاری دستی عبارت (نه نتیجهٔ صوتی) حالت جست‌وجوی صوتی را تمام می‌کند
+        if (voiceQuery != null && q != voiceQuery) voiceQuery = null
         if (q.length >= 2 && state.authState == AuthState.LOGGED_IN) {
             kotlinx.coroutines.delay(600)
             state.searchServerItems(query = q)
@@ -139,9 +222,11 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
         stockFilter,
         shelfFilter,
         brandFilter,
-        sort
+        sort,
+        voiceQuery
     ) {
         val q = query.normalizeDigits().trim()
+        val spoken = voiceQuery
         val matchingShelfValues = if (shelfFilter == "all") {
             emptySet()
         } else {
@@ -151,7 +236,24 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
                 .filter { it.isNotBlank() }
                 .toSet()
         }
-        val list = state.products.filter { product ->
+        // در جست‌وجوی صوتی، تطبیق با امتیاز توکنی انجام می‌شود تا ترتیب کلمات،
+        // چسبیدگی و ی/ک عربی مشکلی ایجاد نکند؛ ترتیب نتیجه هم بر اساس امتیاز است.
+        val voiceList = spoken?.let { phrase ->
+            VoiceProductMatcher.match(
+                query = phrase,
+                products = state.products,
+                haystackOf = { product ->
+                    VoiceProductMatcher.Haystack(
+                        name = product.name,
+                        brand = product.brand,
+                        code = product.code,
+                        partNumber = product.partNumber
+                    )
+                },
+                limit = state.products.size.coerceAtLeast(1)
+            ).map { it.product }
+        }
+        val list = voiceList ?: state.products.filter { product ->
             val matchesQuery = q.isEmpty() ||
                 product.name.contains(q, ignoreCase = true) ||
                 product.code.contains(q, ignoreCase = true) ||
@@ -170,7 +272,8 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
                 product.shelf == shelfFilter || product.shelf in matchingShelfValues
             matchesQuery && matchesCategory && matchesBrand && matchesStock && matchesShelf
         }
-        when (sort) {
+        // در حالت صوتی ترتیب بر اساس میزان تطبیق با گفتهٔ کاربر است، نه فیلتر مرتب‌سازی
+        if (spoken != null) list else when (sort) {
             ProductSort.NAME -> list.sortedBy { it.name }
             ProductSort.STOCK -> list.sortedByDescending { it.stock }
             ProductSort.PRICE -> list.sortedByDescending { it.sellPrice }
@@ -195,7 +298,7 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
             shadowElevation = 3.dp,
             tonalElevation = 0.dp
         ) {
-            Row(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(
@@ -203,27 +306,68 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
                         end = Dimens.ScreenPadding,
                         top = 10.dp,
                         bottom = 10.dp
-                    ),
-                verticalAlignment = Alignment.CenterVertically
+                    )
             ) {
-                AppTextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    placeholder = "جست‌وجو با نام، کد، بارکد یا شماره قطعه…",
-                    leadingIcon = Icons.Outlined.Search,
-                    modifier = Modifier.weight(1f),
-                    trailing = {
-                        SquareIconButton(
-                            icon = Icons.Outlined.CameraAlt,
-                            onClick = { state.openSheet(AppSheetState.Barcode) },
-                            contentDescription = "جست‌وجو با بارکد",
-                            size = 38.dp,
-                            iconSize = 19.dp,
-                            tint = colors.softFg,
-                            background = colors.surface3
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    AppTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        placeholder = if (voiceListening) "در حال شنیدن…" else "جست‌وجو با نام، کد، بارکد یا شماره قطعه…",
+                        leadingIcon = Icons.Outlined.Search,
+                        modifier = Modifier.weight(1f),
+                        trailing = {
+                            SquareIconButton(
+                                icon = Icons.Outlined.Mic,
+                                onClick = { toggleVoiceSearch() },
+                                contentDescription = if (voiceListening) "پایان شنیدن" else "جست‌وجوی صوتی",
+                                size = 38.dp,
+                                iconSize = 19.dp,
+                                tint = if (voiceListening) Color.White else colors.softFg,
+                                background = if (voiceListening) colors.danger else colors.surface3
+                            )
+                        }
+                    )
+                    // جست‌وجوی بارکدی هم در دسترس می‌ماند (دوربین از داخل فیلد برداشته شد)
+                    Spacer(modifier = Modifier.width(7.dp))
+                    SquareIconButton(
+                        icon = Icons.Outlined.CameraAlt,
+                        onClick = { state.openSheet(AppSheetState.Barcode) },
+                        contentDescription = "جست‌وجو با بارکد",
+                        size = 47.dp,
+                        iconSize = 20.dp,
+                        tint = colors.softFg,
+                        background = colors.surface3
+                    )
+                }
+
+                // وضعیت زندهٔ میکروفون / خطای تشخیص گفتار
+                if (voiceListening || voicePartial.isNotBlank()) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Outlined.Mic,
+                            contentDescription = null,
+                            tint = colors.danger,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = voicePartial.ifBlank { "بگویید چه کالایی را می‌خواهید…" },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.text2,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
-                )
+                }
+                voiceError?.let { message ->
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = message,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.danger
+                    )
+                }
             }
         }
 
@@ -241,6 +385,50 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
             ),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            // عبارت شنیده‌شده — با ✕ هم جست‌وجو و هم حالت صوتی پاک می‌شود
+            voiceQuery?.let { phrase ->
+                item {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(Dimens.RadiusControl))
+                            .background(colors.softBg)
+                            .padding(horizontal = 10.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Mic,
+                            contentDescription = null,
+                            tint = colors.softFg,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Spacer(modifier = Modifier.width(7.dp))
+                        Text(
+                            text = "جست‌وجوی صوتی: «$phrase»",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = colors.softFg,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        SquareIconButton(
+                            icon = Icons.Outlined.Close,
+                            onClick = {
+                                voiceQuery = null
+                                query = ""
+                                voiceError = null
+                            },
+                            contentDescription = "پاک کردن جست‌وجوی صوتی",
+                            size = 26.dp,
+                            iconSize = 15.dp,
+                            tint = colors.softFg,
+                            background = colors.surface
+                        )
+                    }
+                }
+            }
+
             if (!state.dataLoaded) {
                 items(6) { ProductSkeleton(alpha = skeletonAlpha) }
             } else {
@@ -396,7 +584,9 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
                         EmptyState(
                             icon = Icons.Outlined.Search,
                             message = "کالایی با این فیلترها پیدا نشد.",
-                            hint = "فیلترها را تغییر دهید یا عبارت جست‌وجو را پاک کنید."
+                            hint = if (voiceQuery != null)
+                                "با میکروفون دوباره و شمرده‌تر بگویید، یا فیلترها را تغییر دهید."
+                            else "فیلترها را تغییر دهید یا عبارت جست‌وجو را پاک کنید."
                         )
                     }
                 } else {

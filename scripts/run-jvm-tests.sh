@@ -105,7 +105,7 @@ echo "— کامپایل سورس‌های اصلی…"
   "$SRC/util/Format.kt" "$SRC/util/Jalali.kt" "$SRC/data/Models.kt" "$SRC/data/local/SyncEntities.kt" \
   "$SRC/data/remote/ApiConfig.kt" "$SRC/data/remote/ApiError.kt" "$SRC/data/remote/AckCursorPolicy.kt" "$SRC/data/remote/JsonPick.kt" \
   "$SRC/data/remote/OperationPayloads.kt" "$SRC/data/remote/EntityMapper.kt" \
-  "$SRC/data/voice/VoiceOrder.kt" "$SRC/data/voice/VoiceProductMatcher.kt" \
+  "$SRC/data/voice/VoiceOrder.kt" "$SRC/data/voice/VoiceProductMatcher.kt" "$SRC/data/voice/VoiceSearchQuery.kt" \
   "$SRC/data/barcode/BarcodeReader.kt" "$SRC/data/barcode/BarcodeCodes.kt" "$SRC/data/barcode/BarcodeCartRules.kt"
 
 echo "— کامپایل تست‌ها…"

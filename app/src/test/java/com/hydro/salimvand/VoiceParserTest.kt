@@ -2,6 +2,7 @@ package com.hydro.salimvand
 
 import com.hydro.salimvand.data.voice.VoiceProductMatcher
 import com.hydro.salimvand.data.voice.VoiceRuleParser
+import com.hydro.salimvand.data.voice.VoiceSearchQuery
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -119,6 +120,44 @@ class VoiceParserTest {
     @Test
     fun blankInputYieldsNothing() {
         assertTrue(VoiceRuleParser.parse("   ").isEmpty())
+    }
+
+    // ---------- VoiceSearchQuery (جست‌وجوی صوتی در تب محصولات) ----------
+
+    @Test
+    fun searchPhraseDropsQuantityAndCounters() {
+        assertEquals("لنت ترمز پراید", VoiceSearchQuery.phrase("سه تا لنت ترمز پراید"))
+        assertEquals("فیلتر روغن", VoiceSearchQuery.phrase("۲ عدد فیلتر روغن"))
+    }
+
+    @Test
+    fun searchPhraseKeepsModelNumberAndConvertsDigits() {
+        // «۴۰۵» در انتهای عبارت عدد مدل است، نه تعداد
+        assertEquals("فیلتر روغن پژو 405", VoiceSearchQuery.phrase("فیلتر روغن پژو ۴۰۵"))
+    }
+
+    @Test
+    fun searchPhraseJoinsMultipleItems() {
+        assertEquals(
+            "لنت ترمز فیلتر روغن",
+            VoiceSearchQuery.phrase("لنت ترمز و فیلتر روغن")
+        )
+    }
+
+    @Test
+    fun searchPhraseKeepsBrandPhrasesAndBlanks() {
+        // عبارتی که پارسر قلمی از آن نمی‌سازد، خام می‌ماند
+        assertEquals("بوش", VoiceSearchQuery.phrase(" بوش "))
+        assertEquals("", VoiceSearchQuery.phrase("   "))
+    }
+
+    @Test
+    fun searchPhraseMatchesCatalogEntry() {
+        // عبارت صوتی باید همان کالای کاتالوگ را پیدا کند
+        val phrase = VoiceSearchQuery.phrase("دو تا وایر شمع ۴۰۵ بوش")
+        assertEquals("وایر شمع 405 بوش", phrase)
+        val result = match(phrase)
+        assertEquals("وایر شمع پژو 405", result.first().product.name)
     }
 
     // ---------- VoiceProductMatcher ----------
