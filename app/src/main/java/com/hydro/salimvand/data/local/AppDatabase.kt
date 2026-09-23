@@ -20,7 +20,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         DraftInvoiceEntity::class,
         ServerInvoiceEntity::class
     ],
-    version = 12,
+    version = 13,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -132,6 +132,28 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * تخفیف کل فاکتور: ستون subtotal و discount روی فاکتورهای صادرشده و
+         * پیش‌نویس‌های محلی اضافه می‌شوند تا مبلغ تخفیف و جمع اقلام به‌صورت مجزا
+         * نمایش داده شود (و نه اینکه در total ادغام شوند). مقادیر قدیمی
+         * با total (برای subtotal) و صفر (برای discount) مقداردهی می‌شوند تا
+         * cache های قبلی ناسازگار نباشند.
+         */
+        private val MIGRATION_12_13 = object : Migration(12, 13) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE server_invoices ADD COLUMN subtotal INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE server_invoices ADD COLUMN discount INTEGER NOT NULL DEFAULT 0")
+                db.execSQL(
+                    "UPDATE server_invoices SET subtotal = total WHERE subtotal = 0"
+                )
+                db.execSQL("ALTER TABLE draft_invoices ADD COLUMN subtotal INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE draft_invoices ADD COLUMN discount INTEGER NOT NULL DEFAULT 0")
+                db.execSQL(
+                    "UPDATE draft_invoices SET subtotal = total WHERE subtotal = 0"
+                )
+            }
+        }
+
         fun build(context: Context): AppDatabase =
             Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, DB_NAME)
                 .addMigrations(
@@ -140,7 +162,8 @@ abstract class AppDatabase : RoomDatabase() {
                     MIGRATION_8_9,
                     MIGRATION_9_10,
                     MIGRATION_10_11,
-                    MIGRATION_11_12
+                    MIGRATION_11_12,
+                    MIGRATION_12_13
                 )
                 .fallbackToDestructiveMigration()
                 .build()

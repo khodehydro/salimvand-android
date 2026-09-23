@@ -294,7 +294,12 @@ private fun InvoiceCreateContent(
             }
         }
 
-        // ۶. توضیحات فاکتور
+        // ۶. تخفیف کل فاکتور (درصد)
+        item {
+            DiscountCard(state = state, locked = invoiceLocked)
+        }
+
+        // ۷. توضیحات فاکتور
         item {
             AppCard(modifier = Modifier.fillMaxWidth()) {
                 Text(
@@ -312,7 +317,12 @@ private fun InvoiceCreateContent(
             }
         }
 
-        // ۷. یادآوری وضعیت پیش‌نویس — دکمهٔ ثبت در نوار چسبان پایین است
+        // ۸. جمع‌بندی مبالغ فاکتور (جمع اقلام، تخفیف، مبلغ نهایی)
+        item {
+            InvoiceTotalsCard(state = state)
+        }
+
+        // ۹. یادآوری وضعیت پیش‌نویس — دکمهٔ ثبت در نوار چسبان پایین است
         item {
             Text(
                 text = "تا پیش از تأیید سرور، فاکتور فقط پیش‌نویس محلی است و شمارهٔ موقت دارد.",
@@ -321,12 +331,12 @@ private fun InvoiceCreateContent(
             )
         }
 
-        // ۸. کارت پرداخت فقط بعد از ثبت قطعی
+        // ۱۰. کارت پرداخت فقط بعد از ثبت قطعی
         if (state.officialNumber != null) {
             item { PaymentCard(state = state) }
         }
 
-        // ۹. پیش‌نویس‌های محلی
+        // ۱۱. پیش‌نویس‌های محلی
         if (state.authState == AuthState.LOGGED_IN) {
             item { DraftsSection(state = state) }
         }
@@ -399,9 +409,13 @@ private fun InvoiceStickyBar(state: AppState) {
                 )
             } else {
                 Column(modifier = Modifier.weight(1f)) {
+                    val hasDiscount = state.cartDiscountRial > 0L
                     Text(
-                        text = if (state.cart.isEmpty()) "سبد خالی — کالا اضافه کنید"
-                        else "جمع کل (${state.cartCount.num()} قلم)",
+                        text = when {
+                            state.cart.isEmpty() -> "سبد خالی — کالا اضافه کنید"
+                            hasDiscount -> "مبلغ نهایی پس از تخفیف (${state.cartCount.num()} قلم)"
+                            else -> "جمع کل (${state.cartCount.num()} قلم)"
+                        },
                         style = MaterialTheme.typography.labelSmall,
                         color = colors.text3
                     )
@@ -409,6 +423,14 @@ private fun InvoiceStickyBar(state: AppState) {
                         amount = state.cartTotal,
                         color = if (state.cart.isEmpty()) colors.text3 else colors.text
                     )
+                    if (hasDiscount) {
+                        Text(
+                            text = "جمع اقلام ${state.cartSubtotal.moneyRial()} − تخفیف ${state.cartDiscountRial.moneyRial()} تومان",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.text3,
+                            maxLines = 1
+                        )
+                    }
                 }
                 AppButton(
                     text = if (submitting) "در حال ارسال…" else "ثبت فاکتور",
@@ -689,7 +711,7 @@ private fun PaymentCard(state: AppState) {
         }
 
         Spacer(modifier = Modifier.height(12.dp))
-        PaymentSummaryRow(label = "جمع فاکتور", value = "${total.moneyRial()} تومان")
+        PaymentSummaryRow(label = "مبلغ نهایی فاکتور", value = "${total.moneyRial()} تومان")
         Spacer(modifier = Modifier.height(6.dp))
         PaymentSummaryRow(label = "پرداخت‌شده", value = "${paidAmount.moneyRial()} تومان")
         Spacer(modifier = Modifier.height(8.dp))
@@ -1096,6 +1118,118 @@ private fun IssuedInvoiceRow(state: AppState, invoice: ServerInvoice, onClick: (
                 enabled = !invoice.status.equals("voided", ignoreCase = true) &&
                     invoice.items.any { it.returnableQuantity > 0 },
                 modifier = Modifier.fillMaxWidth()
+            )
+        }
+    }
+}
+
+/** کارت درصد تخفیف کل فاکتور — دقیقاً مشابه پنل وب */
+@Composable
+private fun DiscountCard(state: AppState, locked: Boolean) {
+    val colors = LocalAppColors.current
+    if (state.cart.isEmpty()) return // بدون قلم، تخفیف معنی ندارد
+    var percentText by remember(state.invoiceDiscountPercent) {
+        mutableStateOf(
+            if (state.invoiceDiscountPercent > 0) state.invoiceDiscountPercent.toString() else ""
+        )
+    }
+    AppCard(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = "تخفیف کل فاکتور",
+            style = MaterialTheme.typography.labelMedium,
+            color = colors.text2
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Box(modifier = Modifier.weight(1f)) {
+                AppTextField(
+                    value = percentText,
+                    onValueChange = { raw ->
+                        val digits = raw.normalizeDigits().filter(Char::isDigit)
+                        val parsed = digits.toIntOrNull() ?: 0
+                        val clamped = parsed.coerceIn(0, 100)
+                        percentText = if (clamped == 0) "" else clamped.toString()
+                        state.invoiceDiscountPercent = clamped
+                    },
+                    placeholder = "0",
+                    label = "درصد تخفیف (۰ تا ۱۰۰)",
+                    enabled = !locked,
+                    keyboardType = androidx.compose.ui.text.input.KeyboardType.Number
+                )
+            }
+            Text(
+                text = "٪",
+                style = MaterialTheme.typography.titleMedium,
+                color = colors.text2
+            )
+        }
+        if (state.cartDiscountRial > 0L) {
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = "مبلغ تخفیف: ${state.cartDiscountRial.moneyRial()} تومان",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.ok
+            )
+        }
+    }
+}
+
+/** کارت خلاصهٔ مبالغ فاکتور پیش از ثبت: جمع اقلام، تخفیف و مبلغ نهایی */
+@Composable
+private fun InvoiceTotalsCard(state: AppState) {
+    val colors = LocalAppColors.current
+    if (state.cart.isEmpty()) return
+    AppCard(
+        modifier = Modifier.fillMaxWidth(),
+        containerColor = colors.surface2
+    ) {
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = "جمع اقلام (${state.cartCount.num()} قلم)",
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.text2,
+                modifier = Modifier.weight(1f)
+            )
+            Text(
+                text = "${state.cartSubtotal.moneyRial()} تومان",
+                style = MaterialTheme.typography.titleSmall,
+                color = colors.text
+            )
+        }
+        if (state.cartDiscountRial > 0L) {
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = "تخفیف (${state.invoiceDiscountPercent.num()}٪)",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.ok,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    text = "− ${state.cartDiscountRial.moneyRial()} تومان",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = colors.ok
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(4.dp))
+        AppDivider()
+        Spacer(modifier = Modifier.height(4.dp))
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = "مبلغ نهایی",
+                style = MaterialTheme.typography.titleMedium,
+                color = colors.text,
+                modifier = Modifier.weight(1f)
+            )
+            Text(
+                text = "${state.cartTotal.moneyRial()} تومان",
+                style = MaterialTheme.typography.titleLarge,
+                color = colors.brand600
             )
         }
     }

@@ -236,7 +236,11 @@ data class ServerInvoice(
     val customerPhone: String = "",
     val items: List<InvoiceItemView> = emptyList(),
     val itemCount: Int = 0,
-    /** جمع قیمت اقلام پیش از کسر مرجوعی‌ها */
+    /** جمع قیمت اقلام (قبل از تخفیف و قبل از مرجوعی) */
+    val subtotal: Long = 0L,
+    /** مبلغ تخفیف کل فاکتور (ریال) — از subtotal کم شده و total می‌سازد */
+    val discount: Long = 0L,
+    /** مبلغ نهایی پس از تخفیف (پیش از کسر مرجوعی‌ها) */
     val total: Long = 0L,
     /** مبلغی که با مرجوعی‌های ثبت‌شده از فاکتور کسر شده است */
     val returnedTotal: Long = 0L,
@@ -245,6 +249,16 @@ data class ServerInvoice(
     val createdAt: Long = 0L,
     val returns: List<InvoiceReturnRecord> = emptyList()
 ) {
+    /**
+     * مقدار subtotal برای نمایش در UI. چون سرورهای قدیمی ممکن است subtotal
+     * نفرستاده باشند، از total+discount و در نهایت از جمع ردیف‌ها محاسبه می‌شود.
+     */
+    val subtotalSafe: Long
+        get() = when {
+            subtotal > 0L -> subtotal
+            discount > 0L -> total + discount
+            else -> maxOf(total, items.sumOf { it.unitPrice * it.quantity })
+        }
     val netTotal: Long get() = (total - returnedTotal).coerceAtLeast(0L)
     val remaining: Long get() = (netTotal - paidAmount).coerceAtLeast(0L)
     val isPaid: Boolean get() = netTotal <= paidAmount

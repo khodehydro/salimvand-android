@@ -374,6 +374,17 @@ object EntityMapper {
         val returnedTotal = JsonPick.number(raw, "returnedTotal", "refundTotal")
             ?: returns.sumOf { JsonPick.number(it, "refundAmount", "amount") ?: 0L }
         val normalizedReturns = JsonArray(returns.map { normalizeInvoiceReturn(it) })
+        // subtotal جمع اقلام قبل از تخفیف است؛ سرورهای قدیمی ممکن است آن را نفرستاده
+        // باشند که در این صورت با total+discount و در غیاب discount با خود total
+        // پر می‌شود تا UI خطای عددی ندهد.
+        val rawSubtotal = JsonPick.number(raw, "subtotal", "subTotal", "itemsTotal", "grossTotal")
+        val rawDiscount = JsonPick.number(raw, "discount", "discountAmount") ?: 0L
+        val rawTotal = JsonPick.number(raw, "total", "totalAmount", "grandTotal", "amount", "finalAmount", "sum") ?: 0L
+        val subtotal = when {
+            rawSubtotal != null && rawSubtotal > 0L -> rawSubtotal
+            rawDiscount > 0L -> rawTotal + rawDiscount
+            else -> rawTotal
+        }
         return ServerInvoiceEntity(
             id = id,
             number = number,
@@ -384,7 +395,9 @@ object EntityMapper {
             itemCount = JsonPick.count(raw, "itemCount", "linesCount").let {
                 if (it != null && it > 0) it else items.size
             },
-            total = JsonPick.number(raw, "total", "totalAmount", "grandTotal", "amount", "finalAmount", "sum") ?: 0L,
+            subtotal = subtotal,
+            discount = rawDiscount,
+            total = rawTotal,
             returnedTotal = returnedTotal,
             returnsJson = normalizedReturns.toString(),
             paidAmount = JsonPick.number(raw, "paidAmount", "paid", "totalPaid", "payedAmount") ?: 0L,

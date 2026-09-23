@@ -228,6 +228,13 @@ class AppState(private val scope: CoroutineScope) {
     var customerAddress by mutableStateOf("")
     var paymentMethod by mutableStateOf(PaymentMethod.CASH)
     var invoiceNotes by mutableStateOf("")
+    /**
+     * درصد تخفیف کل فاکتور (۰ تا ۱۰۰). UI در این فیلد عدد می‌نویسد و مبلغ
+     * تخفیف خودکار از subtotal محاسبه می‌شود. سرور خودش مبلغ را در محدودهٔ
+     * [0, subtotal] کلیپ می‌کند، اما برای جلوگیری از غافل‌گیری کاربر ما هم
+     * سقف ۱۰۰٪ و عدم منفی شدن را اینجا اعمال می‌کنیم.
+     */
+    var invoiceDiscountPercent by mutableStateOf(0)
     var draftNumber by mutableStateOf<String?>(null)
         private set
     var officialNumber by mutableStateOf<String?>(null)
@@ -352,7 +359,27 @@ class AppState(private val scope: CoroutineScope) {
     val openConflictCount: Int get() = conflicts.count { it.isOpen }
 
     val cartCount: Int get() = cart.sumOf { it.quantity }
-    val cartTotal: Long get() = cart.sumOf { it.unitPrice * it.quantity }
+
+    /**
+     * جمع اقلام (قبل از تخفیف) — با توجه به اینکه unitPriceها ریال‌اند، خروجی ریال.
+     * برای UI تومان نمایش داده می‌شود (util.moneyRial).
+     */
+    val cartSubtotal: Long
+        get() = CartRules.mergeDuplicates(cart.toList()) { resolveItemId(it) }
+            .sumOf { it.unitPrice * it.quantity }
+
+    /** مبلغ تخفیف (ریال) — بر اساس درصد ورودی و جمع اقلام. هرگز از subtotal بیشتر نمی‌شود. */
+    val cartDiscountRial: Long
+        get() {
+            val subtotal = cartSubtotal
+            if (subtotal <= 0L) return 0L
+            val pct = invoiceDiscountPercent.coerceIn(0, 100)
+            if (pct <= 0) return 0L
+            return (subtotal * pct / 100).coerceIn(0L, subtotal)
+        }
+
+    /** مبلغ نهایی پس از تخفیف (ریال) — مبنای پرداخت و مبلغ sticky-bar. */
+    val cartTotal: Long get() = (cartSubtotal - cartDiscountRial).coerceAtLeast(0L)
 
     // ---------- اقدامات عمومی ----------
     fun toggleTheme() {
@@ -1285,7 +1312,12 @@ class AppState(private val scope: CoroutineScope) {
         // ورودی سبد ممکن است از نسخهٔ قدیمی اپ ردیف تکراری داشته باشد؛ سرور تکرار
         // «شناسهٔ قلم موجودی» را رد می‌کند، پس پیش از ارسال ادغام می‌شود.
         val lines = CartRules.mergeDuplicates(cart.toList()) { resolveItemId(it) }
-        val total = lines.sumOf { it.unitPrice * it.quantity }
+        val subtotal = lines.sumOf { it.unitPrice * it.quantity }
+        // محاسبهٔ مبلغ تخفیف — با همان قاعدهٔ getter عمومی (امن در برابر تکرار ردیف)
+        val safePercent = invoiceDiscountPercent.coerceIn(0, 100)
+        val discountRial: Long = if (subtotal <= 0L || safePercent <= 0) 0L
+            else (subtotal * safePercent / 100).coerceIn(0L, subtotal)
+        val total = (subtotal - discountRial).coerceAtLeast(0L)
         lastInvoiceTotal = total
 
         val repository = repositoryOrNull
@@ -1298,6 +1330,7 @@ class AppState(private val scope: CoroutineScope) {
                 customer = null
                 customerAddress = ""
                 invoiceNotes = ""
+                invoiceDiscountPercent = 0
                 showToast("فاکتور با شمارهٔ $officialNumber صادر شد.")
                 scope.launch {
                     delay(3400)
@@ -1402,6 +1435,8 @@ class AppState(private val scope: CoroutineScope) {
                     customerName = selected?.name.orEmpty(),
                     customerAddress = customerAddress,
                     itemsJson = draftJson.encodeToString(lines),
+                    subtotal = subtotal,
+                    discount = discountRial,
                     total = total,
                     notes = invoiceNotes,
                     paymentMethod = paymentMethod.apiValue,
@@ -1418,7 +1453,8 @@ class AppState(private val scope: CoroutineScope) {
                         notes = invoiceNotes.ifBlank { null },
                         customerName = typedName,
                         customerMobile = typedPhone,
-                        customerAddress = snapshotAddress
+                        customerAddress = snapshotAddress,
+                        discountRial = discountRial
                     ),
                     title = "صدور فاکتور ${lines.size} قلمی",
                     draft = draft
@@ -1583,6 +1619,7 @@ class AppState(private val scope: CoroutineScope) {
         customer = null
         customerAddress = ""
         invoiceNotes = ""
+        invoiceDiscountPercent = 0
         draftNumber = null
         officialNumber = null
         invoiceStatus = SyncStatus.NONE
@@ -1634,6 +1671,12 @@ class AppState(private val scope: CoroutineScope) {
             }
             customerAddress = entity.customerAddress
             invoiceNotes = entity.notes
+            // بازسازی درصد تخفیف از روی مبلغ ذخیره‌شده در پیش‌نویس تا اگر کاربر
+            // فاکتور را بعد از قطعی اینترنت ادامه داد، تخفیف هم حفظ شود.
+            val draftSubtotal = if (entity.subtotal > 0L) entity.subtotal else entity.total + entity.discount
+            invoiceDiscountPercent = if (draftSubtotal > 0L && entity.discount > 0L) {
+                ((entity.discount * 100L) / draftSubtotal).toInt().coerceIn(0, 100)
+            } else 0
             paymentMethod = PaymentMethod.values().firstOrNull { it.apiValue == entity.paymentMethod }
                 ?: PaymentMethod.CASH
             tab = AppTab.INVOICE
@@ -2333,6 +2376,7 @@ class AppState(private val scope: CoroutineScope) {
                     customer = null
                     customerAddress = ""
                     invoiceNotes = ""
+                    invoiceDiscountPercent = 0
                     showToast("فاکتور با شمارهٔ ${latest.officialNumber ?: latest.localNumber} صادر شد.")
                 }
             }
@@ -2787,6 +2831,8 @@ private fun ServerInvoiceEntity.toServerInvoice(): ServerInvoice {
         customerPhone = customerPhone,
         items = items,
         itemCount = itemCount,
+        subtotal = subtotal,
+        discount = discount,
         total = total,
         returnedTotal = returnedTotal,
         paidAmount = paidAmount,

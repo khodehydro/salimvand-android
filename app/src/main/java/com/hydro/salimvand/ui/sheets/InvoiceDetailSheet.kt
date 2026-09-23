@@ -172,11 +172,29 @@ fun InvoiceDetailContent(state: AppState, invoiceId: String) {
         Spacer(modifier = Modifier.height(8.dp))
 
         AppCard(modifier = Modifier.fillMaxWidth()) {
+            // جمع اقلام (subtotal) – با safe fallback برای cacheهای قدیمی که subtotal ندارند
             InvoiceTotalRow(
-                label = if (invoice.hasReturns) "جمع اولیهٔ فاکتور" else "جمع فاکتور",
-                value = "${invoice.total.moneyRial()} تومان"
+                label = "جمع اقلام",
+                value = "${invoice.subtotalSafe.moneyRial()} تومان"
             )
-            if (invoice.hasReturns) {
+            if (invoice.discount > 0L) {
+                Spacer(modifier = Modifier.height(6.dp))
+                InvoiceTotalRow(
+                    label = "تخفیف کل فاکتور",
+                    value = "− ${invoice.discount.moneyRial()} تومان",
+                    valueColor = colors.ok
+                )
+            }
+            val hasReturns = invoice.hasReturns
+            val showFinalLabel = hasReturns || invoice.discount > 0L
+            if (showFinalLabel) {
+                Spacer(modifier = Modifier.height(6.dp))
+                InvoiceTotalRow(
+                    label = if (hasReturns) "مبلغ نهایی (پیش از مرجوعی)" else "مبلغ نهایی",
+                    value = "${invoice.total.moneyRial()} تومان"
+                )
+            }
+            if (hasReturns) {
                 Spacer(modifier = Modifier.height(6.dp))
                 InvoiceTotalRow(
                     label = "کسر مرجوعی‌ها",

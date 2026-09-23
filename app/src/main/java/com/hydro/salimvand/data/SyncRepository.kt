@@ -542,6 +542,7 @@ class SyncRepository(
     ): com.hydro.salimvand.data.local.ServerInvoiceEntity {
         val hasReturnData = payload.containsKey("returnedTotal") || payload.containsKey("returns")
         val hasItemsData = payload.containsKey("items") || payload.containsKey("lines")
+        val hasTotalsData = payload.containsKey("subtotal") || payload.containsKey("discount")
         val cached = catalogDao.serverInvoice(remote.id)
         if (hasReturnData && hasItemsData) {
             return remote.copy(customerPhone = remote.customerPhone.ifBlank { cached?.customerPhone.orEmpty() })
@@ -559,6 +560,13 @@ class SyncRepository(
             itemsJson = if (hasItemsData) remote.itemsJson else (
                 if (cachedHasItems) cached.itemsJson else remote.itemsJson
             ),
+            // جمع و تخفیف در cacheهای قدیمی/خلاصه ممکن است صفر باشد — مقدار معتبر قبلی را نگه می‌داریم
+            subtotal = if (hasTotalsData && remote.subtotal > 0L) remote.subtotal else (
+                if (cached.subtotal > 0L) cached.subtotal else remote.subtotal
+            ),
+            discount = if (hasTotalsData) remote.discount else cached.discount,
+            // total همیشه authoritative است (ممکن است با پرداخت/مرجوعی عوض شود)
+            total = remote.total,
             // تعداد آیتم‌ها از سرور دقیق‌تر است مگر اینکه صفر باشد و ما داده‌ای در cache داشته باشیم
             itemCount = if (remote.itemCount > 0) remote.itemCount else cached.itemCount
         )
@@ -1622,7 +1630,9 @@ class SyncRepository(
             }
             if (lines.isEmpty()) return
             val now = System.currentTimeMillis()
-            val total = lines.sumOf { it.unitPrice * it.quantity }
+            val subtotal = lines.sumOf { it.unitPrice * it.quantity }
+            val discount = JsonPick.number(payload, "discount", "discountAmount") ?: 0L
+            val total = (subtotal - discount.coerceAtMost(subtotal)).coerceAtLeast(0L)
             catalogDao.upsertDraft(
                 DraftInvoiceEntity(
                     id = UUID.randomUUID().toString(),
@@ -1631,6 +1641,8 @@ class SyncRepository(
                     customerName = "",
                     customerAddress = JsonPick.text(payload, "customerAddress", "address").orEmpty(),
                     itemsJson = json.encodeToString(lines),
+                    subtotal = subtotal,
+                    discount = discount.coerceIn(0L, subtotal),
                     total = total,
                     notes = JsonPick.text(payload, "notes").orEmpty(),
                     status = ApiConfig.STATUS_DRAFT,

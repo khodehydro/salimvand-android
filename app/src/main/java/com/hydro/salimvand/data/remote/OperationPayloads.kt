@@ -139,7 +139,8 @@ object OperationPayloads {
         notes: String?,
         customerName: String? = null,
         customerMobile: String? = null,
-        customerAddress: String? = null
+        customerAddress: String? = null,
+        discountRial: Long = 0L
     ): JsonObject {
         val itemsArray = JsonArray(
             items.map { (itemId, quantity, unitPriceRial) ->
@@ -157,6 +158,9 @@ object OperationPayloads {
             if (!customerMobile.isNullOrBlank()) put("customerMobile", customerMobile.normalizeDigits().trim())
             if (!customerAddress.isNullOrBlank()) put("customerAddress", customerAddress.trim())
             if (!notes.isNullOrBlank()) put("notes", notes.trim())
+            // مبلغ تخفیف کل فاکتور به ریال؛ سرور خودش آن را در محدودهٔ [0, subtotal]
+            // کلیپ می‌کند و امنیت را رعایت می‌کند. مقدار صفر معادل «بدون تخفیف» است.
+            if (discountRial > 0L) put("discount", discountRial.toString())
         }
     }
 

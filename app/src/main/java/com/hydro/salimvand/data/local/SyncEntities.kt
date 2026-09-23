@@ -151,7 +151,11 @@ data class ServerInvoiceEntity(
     val customerPhone: String = "",
     val itemsJson: String = "[]",
     val itemCount: Int = 0,
-    /** جمع اولیهٔ فاکتور (پیش از مرجوعی‌ها) */
+    /** جمع قیمت اقلام (قبل از تخفیف و قبل از مرجوعی) */
+    val subtotal: Long = 0L,
+    /** مبلغ تخفیف کل فاکتور (ریال) */
+    val discount: Long = 0L,
+    /** جمع نهایی پس از تخفیف (پیش از مرجوعی‌ها) */
     val total: Long = 0L,
     val returnedTotal: Long = 0L,
     /** سوابق مرجوعی به‌شکل JSON کوچک برای نمایش آفلاین */
@@ -202,6 +206,8 @@ data class DraftInvoiceEntity(
     val customerName: String = "",
     val customerAddress: String = "",
     val itemsJson: String = "[]",
+    val subtotal: Long = 0L,
+    val discount: Long = 0L,
     val total: Long = 0L,
     val notes: String = "",
     val paymentMethod: String = "cash",
