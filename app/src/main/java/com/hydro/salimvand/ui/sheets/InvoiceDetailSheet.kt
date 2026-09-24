@@ -14,6 +14,7 @@ import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Receipt
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.Print
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -22,7 +23,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -49,6 +54,9 @@ import com.hydro.salimvand.util.normalizeDigits
 import com.hydro.salimvand.util.rialToTomanText
 import com.hydro.salimvand.util.num
 import com.hydro.salimvand.util.InvoiceShare
+import com.hydro.salimvand.util.ThermalPrinter
+import android.content.pm.PackageManager
+import androidx.core.content.ContextCompat
 
 /** جزئیات فاکتور صادرشده + پرداخت مانده */
 @Composable
@@ -66,6 +74,63 @@ fun InvoiceDetailContent(state: AppState, invoiceId: String) {
     val checksState = com.hydro.salimvand.ui.components.rememberCheckList(invoiceId)
     val paymentItems = remember {
         PaymentMethod.values().map { it to it.label }
+    }
+
+    // چاپ حرارتی — لیست پرینترهای paired شده + وضعیت چاپ
+    var printDialogVisible by remember(invoiceId) { mutableStateOf(false) }
+    var printStatus by remember(invoiceId) { mutableStateOf<String?>(null) }
+    val printScope = rememberCoroutineScope()
+    val pairedPrinters = remember(printDialogVisible) {
+        if (printDialogVisible) ThermalPrinter.listPairedPrinters(context) else emptyList()
+    }
+
+    if (printDialogVisible) {
+        AlertDialog(
+            onDismissRequest = { printDialogVisible = false },
+            title = { Text("چاپ روی پرینتر حرارتی") },
+            text = {
+                Column {
+                    if (pairedPrinters.isEmpty()) {
+                        Text("هیچ پرینتر حرارتی جفت‌شده‌ای پیدا نشد. ابتدا پرینتر را در تنظیمات بلوتوث گوشی pair کنید.")
+                    } else {
+                        Text("پرینتر مورد نظر را انتخاب کنید:")
+                        Spacer(modifier = Modifier.height(8.dp))
+                        pairedPrinters.forEach { printer ->
+                            TextButton(
+                                onClick = {
+                                    printDialogVisible = false
+                                    printStatus = "در حال ارسال به پرینتر…"
+                                    printScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                                        val result = ThermalPrinter.printInvoice(
+                                            context = context,
+                                            deviceAddress = printer.address,
+                                            invoice = invoice,
+                                            storeName = state.storeAddress.substringBefore("،").ifBlank { "Salimvand" },
+                                            storePhone = state.storePhone
+                                        )
+                                        withContext(kotlinx.coroutines.Dispatchers.Main) {
+                                            printStatus = when (result) {
+                                                ThermalPrinter.PrintResult.Success ->
+                                                    "فاکتور چاپ شد."
+                                                is ThermalPrinter.PrintResult.Error ->
+                                                    "خطای چاپ: ${result.message}"
+                                            }
+                                        }
+                                    }
+                                }
+                            ) { Text(printer.name) }
+                        }
+                    }
+                    printStatus?.let {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(it, color = colors.text2, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { printDialogVisible = false }) { Text("بستن") }
+            }
+        )
     }
 
     Column {
@@ -290,16 +355,37 @@ fun InvoiceDetailContent(state: AppState, invoiceId: String) {
         }
 
         Spacer(modifier = Modifier.height(10.dp))
-        AppButton(
-            text = "ارسال عکس فاکتور",
-            onClick = {
-                val intent = InvoiceShare.shareInvoice(context, invoice)
-                context.startActivity(android.content.Intent.createChooser(intent, "ارسال فاکتور"))
-            },
-            icon = Icons.Outlined.Share,
-            variant = com.hydro.salimvand.ui.components.AppButtonVariant.Soft,
-            modifier = Modifier.fillMaxWidth()
-        )
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            AppButton(
+                text = "ارسال عکس",
+                onClick = {
+                    val intent = InvoiceShare.shareInvoice(context, invoice)
+                    context.startActivity(android.content.Intent.createChooser(intent, "ارسال فاکتور"))
+                },
+                icon = Icons.Outlined.Share,
+                variant = com.hydro.salimvand.ui.components.AppButtonVariant.Soft,
+                modifier = Modifier.weight(1f)
+            )
+            AppButton(
+                text = "چاپ",
+                onClick = {
+                    // اگر دسترسی بلوتوث نداریم، درخواست کنیم؛ وگرنه مستقیم لیست پرینترها را نشان بدهیم
+                    val perms = ThermalPrinter.requirePermissions()
+                    val granted = perms.all {
+                        ContextCompat.checkSelfPermission(context, it) ==
+                            PackageManager.PERMISSION_GRANTED
+                    }
+                    if (granted) {
+                        printDialogVisible = true
+                    } else {
+                        state.showToast("برای چاپ، دسترسی بلوتوث را در تنظیمات فعال کنید.")
+                    }
+                },
+                icon = Icons.Outlined.Print,
+                variant = com.hydro.salimvand.ui.components.AppButtonVariant.Soft,
+                modifier = Modifier.weight(1f)
+            )
+        }
 
         Spacer(modifier = Modifier.height(10.dp))
         InvoicePublicLinkCard(

@@ -9,6 +9,14 @@
     <!-- اسکن بارکد با دوربین + بازخورد لرزشی -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- چاپ حرارتی روی پرینتر بلوتوث SPP (پروفایل سریال) -->
+    <uses-permission android:name="android.permission.BLUETOOTH"
+        android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN"
+        android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-permission android:name="android.permission.BLUETOOTH_SCAN"
+        android:usesPermissionFlags="neverForLocation" />
 
     <!-- دوربین اختیاری است: برنامه روی تبلت/گوشی بدون دوربین هم نصب می‌شود -->
     <uses-feature
