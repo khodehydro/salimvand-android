@@ -237,29 +237,57 @@ object InvoiceShare {
         roundRect(c, c0, metaTop, c1, metaBottom, CARD_R, surf)
         roundRect(c, c0, metaTop, c1, metaBottom, CARD_R, border)
 
-        // pill باید کاملاً داخل ناحیه مستطیل کارت (دور از گوشه‌های گرد) باشد
-        val cardInnerRight = c1 - CARD_R - 6f
-        val cardInnerLeft = c0 + CARD_R + 6f
-        val stLay = rtl(status.label, stPP, 2000)
-        val stW = stLay.width + 2 * stPadX
-        // عرض حداکثر pill تا جایی که برای status badge هم جا بماند
-        val maxPillW = (cardInnerRight - cardInnerLeft) - stW - 18f
-        val pillMaxTextW = (maxPillW - 2 * pillPadX).toInt().coerceAtLeast(200)
-        val noLay = rtl(noText, pillP, pillMaxTextW)
-        val pillW = noLay.width + 2 * pillPadX
+        // pill + status badge: همه در یک خط، داخل کارت، بدون wrap
+        val cardInnerRight = c1 - 28f
+        val cardInnerLeft = c0 + 28f
+        val avail = cardInnerRight - cardInnerLeft
+        val gapPillSt = 14f
+
+        // ابتدا متن را در عرض بسیار بزرگ اندازه‌گیری می‌کنیم تا تک‌خط بماند
+        val baseNoLay = rtl(noText, pillP, 2000)
+        val baseStLay = rtl(status.label, stPP, 2000)
+        var pillPadXCur = pillPadX
+        var pillPadYCur = pillPadY
+        var pillHCur = pillH
+        var stPadXCur = stPadX
+        var curNoLay: StaticLayout = baseNoLay
+        var curStLay: StaticLayout = baseStLay
+        var pillWcur = baseNoLay.width + 2 * pillPadXCur
+        var stWcur = baseStLay.width + 2 * stPadXCur
+
+        // اگر جا نشد، اول پدینگ‌ها را کم می‌کنیم
+        while (pillWcur + gapPillSt + stWcur > avail && pillPadXCur > 10f) {
+            pillPadXCur -= 2f
+            stPadXCur -= 2f
+            pillWcur = baseNoLay.width + 2 * pillPadXCur
+            stWcur = baseStLay.width + 2 * stPadXCur
+        }
+        // اگر بازهم جا نشد، فونت را کوچک می‌کنیم
+        var pillPCur = pillP
+        var stPPCur = stPP
+        while (pillWcur + gapPillSt + stWcur > avail && pillPCur.textSize > 10f * 2.6f) {
+            pillPCur = tp((pillPCur.textSize / 2.6f) - 0.5f, BRAND_500, true)
+            stPPCur = tp((stPPCur.textSize / 2.6f) - 0.5f, status.fg, true)
+            curNoLay = rtl(noText, pillPCur, 2000)
+            curStLay = rtl(status.label, stPPCur, 2000)
+            pillWcur = curNoLay.width + 2 * pillPadXCur
+            stWcur = curStLay.width + 2 * stPadXCur
+        }
+
         val pillTop = metaTop + metaTopPad
         val pillRight = cardInnerRight
-        val pillLeft = pillRight - pillW
-        roundRect(c, pillLeft, pillTop, pillRight, pillTop + pillH, 999f,
+        val pillLeft = pillRight - pillWcur
+        roundRect(c, pillLeft, pillTop, pillRight, pillTop + pillHCur, 999f,
             Paint(Paint.ANTI_ALIAS_FLAG).apply { color = BRAND_50 })
-        c.save(); c.translate(pillLeft + pillPadX, pillTop + pillPadY); noLay.draw(c); c.restore()
-        val stRight = pillLeft - 14f; val stLeft = stRight - stW
-        roundRect(c, stLeft, pillTop, stRight, pillTop + pillH, 999f,
+        c.save(); c.translate(pillLeft + pillPadXCur, pillTop + pillPadYCur); curNoLay.draw(c); c.restore()
+        val stRight = pillLeft - gapPillSt
+        val stLeft = stRight - stWcur
+        roundRect(c, stLeft, pillTop, stRight, pillTop + pillHCur, 999f,
             Paint(Paint.ANTI_ALIAS_FLAG).apply { color = status.bg })
-        c.save(); c.translate(stLeft + stPadX, pillTop + pillPadY + 2f); stLay.draw(c); c.restore()
+        c.save(); c.translate(stLeft + stPadXCur, pillTop + pillPadYCur + 2f); curStLay.draw(c); c.restore()
 
-        dashedLine(c, c0 + 50f, pillTop + pillH + 16f, c1 - 50f, DASHED)
-        val infoY = pillTop + pillH + 28f
+        dashedLine(c, c0 + 50f, pillTop + pillHCur + 16f, c1 - 50f, DASHED)
+        val infoY = pillTop + pillHCur + 28f
         pairs.forEachIndexed { i, (l, v) ->
             val col = i % cols; val row = i / cols
             val cx = c1 - 50f - (col + 1) * cellW - col * colGap
