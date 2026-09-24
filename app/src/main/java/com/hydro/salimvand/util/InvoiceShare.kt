@@ -165,8 +165,9 @@ object InvoiceShare {
             else -> DANGER_SOFT
         }
         val noText = "فاکتور شمارهٔ ${invoice.number.fa()}"
-        val noLayout = rtl(noText, pillP, innerW - 300)
-        val statusLayout = rtl(statusLabel, tp(12f, statusColor, bold = true), 300)
+        val pillTextWidth = (innerW - 300).toInt().coerceAtLeast(200)
+        val noLayout = rtl(noText, pillP, pillTextWidth)
+        val statusLayout = rtl(statusLabel, tp(12f, statusColor, bold = true), 280)
 
         val metaTopPad = 50f
         val metaHeadH = max(noLayout.height, statusLayout.height).toFloat() + 22f
