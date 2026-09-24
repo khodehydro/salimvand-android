@@ -368,11 +368,11 @@ private fun InvoiceCreateContent(
 
         // ۱۳. فهرست بدهکاران — ۵ بدهکار بزرگ برای دسترسی سریع و هشدار
         if (state.authState == AuthState.LOGGED_IN) {
-            val debtors = remember(state.serverInvoices, state.customers, state.serverCustomers) {
-                state.debtorsList().take(5)
-            }
-            if (debtors.isNotEmpty()) {
-                item { TopDebtorsCard(debtors = debtors, onPick = { c -> state.selectCustomer(c) }) }
+            item {
+                val debtors = state.debtorsList().take(5)
+                if (debtors.isNotEmpty()) {
+                    TopDebtorsCard(debtors = debtors, onPick = { c -> state.selectCustomer(c) })
+                }
             }
         }
     }
@@ -1167,7 +1167,6 @@ private fun IssuedInvoiceRow(state: AppState, invoice: ServerInvoice, onClick: (
 private fun QuickScanBar(state: AppState, locked: Boolean) {
     val colors = LocalAppColors.current
     val focusRequester = remember { FocusRequester() }
-    val scope = rememberCoroutineScope()
     var code by remember { mutableStateOf("") }
 
     // وقتی حالت روشن می‌شود خودکار focus بگیرد؛ در حالت قفل (ارسال فاکتور)
@@ -1237,10 +1236,7 @@ private fun QuickScanBar(state: AppState, locked: Boolean) {
                                 // اگر focus را از دست داد (مثلاً روی دکمه زده شد)
                                 // دوباره focus را برگردان تا اسکن بعدی هم برسد.
                                 if (!fs.isFocused && state.quickScanMode && !locked) {
-                                    scope.launch {
-                                        kotlinx.coroutines.delay(200)
-                                        focusRequester.requestFocus()
-                                    }
+                                    focusRequester.requestFocus()
                                 }
                             },
                         onDone = {

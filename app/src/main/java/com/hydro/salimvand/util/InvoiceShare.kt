@@ -8,11 +8,12 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.Typeface
-import android.net.Uri
 import androidx.core.content.FileProvider
-import com.hydro.salimvand.BuildConfig
 import com.hydro.salimvand.data.InvoiceItemView
 import com.hydro.salimvand.data.ServerInvoice
+import com.hydro.salimvand.util.dateTimeFa
+import com.hydro.salimvand.util.moneyRial
+import com.hydro.salimvand.util.num
 import java.io.File
 import java.io.FileOutputStream
 
@@ -238,7 +239,7 @@ object InvoiceShare {
         FileOutputStream(file).use { out ->
             bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
         }
-        val uri = FileProvider.getUriForFile(context, "${BuildConfig.APPLICATION_ID}.fileprovider", file)
+        val uri = FileProvider.getUriForFile(context, "com.hydro.salimvand.fileprovider", file)
         return Intent(Intent.ACTION_SEND).apply {
             type = "image/png"
             putExtra(Intent.EXTRA_STREAM, uri)

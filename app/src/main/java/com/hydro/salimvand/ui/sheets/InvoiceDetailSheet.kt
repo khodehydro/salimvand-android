@@ -98,13 +98,14 @@ fun InvoiceDetailContent(state: AppState, invoiceId: String) {
                         pairedPrinters.forEach { printer ->
                             TextButton(
                                 onClick = {
+                                    val inv = invoice ?: return@TextButton
                                     printDialogVisible = false
                                     printStatus = "در حال ارسال به پرینتر…"
                                     printScope.launch(kotlinx.coroutines.Dispatchers.IO) {
                                         val result = ThermalPrinter.printInvoice(
                                             context = context,
                                             deviceAddress = printer.address,
-                                            invoice = invoice,
+                                            invoice = inv,
                                             storeName = state.storeAddress.substringBefore("،").ifBlank { "Salimvand" },
                                             storePhone = state.storePhone
                                         )
@@ -355,12 +356,15 @@ fun InvoiceDetailContent(state: AppState, invoiceId: String) {
         }
 
         Spacer(modifier = Modifier.height(10.dp))
+        val invoiceForShare = invoice
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             AppButton(
                 text = "ارسال عکس",
                 onClick = {
-                    val intent = InvoiceShare.shareInvoice(context, invoice)
-                    context.startActivity(android.content.Intent.createChooser(intent, "ارسال فاکتور"))
+                    if (invoiceForShare != null) {
+                        val intent = InvoiceShare.shareInvoice(context, invoiceForShare)
+                        context.startActivity(android.content.Intent.createChooser(intent, "ارسال فاکتور"))
+                    }
                 },
                 icon = Icons.Outlined.Share,
                 variant = com.hydro.salimvand.ui.components.AppButtonVariant.Soft,
