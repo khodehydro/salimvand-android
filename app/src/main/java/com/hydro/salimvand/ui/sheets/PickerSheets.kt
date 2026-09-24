@@ -252,6 +252,7 @@ fun CustomerPickerContent(state: AppState) {
             state.serverCustomers.forEach { customer ->
                 CustomerRow(
                     customer = customer,
+                    debtRial = state.customerDebt(customer),
                     onSelect = { state.selectCustomer(customer) }
                 )
             }
@@ -279,6 +280,7 @@ fun CustomerPickerContent(state: AppState) {
         state.customers.forEach { customer ->
             CustomerRow(
                 customer = customer,
+                debtRial = state.customerDebt(customer),
                 onSelect = { state.selectCustomer(customer) }
             )
         }
@@ -347,8 +349,15 @@ fun CustomerPickerContent(state: AppState) {
 
 /** سطر انتخاب مشتری (هم برای کش محلی، هم نتایج سرور) */
 @Composable
-private fun CustomerRow(customer: Customer, onSelect: () -> Unit) {
+private fun CustomerRow(customer: Customer, debtRial: Long = 0L, onSelect: () -> Unit) {
     val colors = LocalAppColors.current
+    // مقدار بدهی از محاسبهٔ محلی (دقیق و تازه) اولویت دارد؛ در غیر این صورت از
+    // فیلد balance سرور (که در endpoint مشتریان می‌آید) استفاده می‌شود.
+    val displayDebt = when {
+        debtRial > 0L -> debtRial
+        customer.balance > 0L -> customer.balance
+        else -> 0L
+    }
     AppCard(
         modifier = Modifier
             .fillMaxWidth()
@@ -393,11 +402,11 @@ private fun CustomerRow(customer: Customer, onSelect: () -> Unit) {
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            if (customer.balance > 0L) {
+            if (displayDebt > 0L) {
                 InfoPill(
-                    text = "بدهکار ${customer.balance.moneyRial()}",
-                    tint = colors.warn,
-                    background = colors.warnSoft
+                    text = "بدهکار ${displayDebt.moneyRial()}",
+                    tint = if (debtRial > 0L) colors.danger else colors.warn,
+                    background = if (debtRial > 0L) colors.dangerSoft else colors.warnSoft
                 )
                 Spacer(modifier = Modifier.width(6.dp))
             }

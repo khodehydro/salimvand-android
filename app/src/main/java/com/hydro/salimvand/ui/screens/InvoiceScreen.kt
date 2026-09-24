@@ -39,6 +39,7 @@ import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Receipt
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Warning
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -218,6 +219,21 @@ private fun InvoiceCreateContent(
             CustomerSelectionCard(state = state)
         }
 
+        // هشدار بدهی مشتری (اگر انتخاب شده و بدهی دارد) بلافاصله بعد از انتخاب مشتری
+        state.customer?.let { customer ->
+            val debt = state.customerDebt(customer)
+            val unpaidCount = state.customerUnpaidCount(customer)
+            if (debt > 0L) {
+                item {
+                    CustomerDebtBanner(
+                        customerName = customer.name.ifBlank { "این مشتری" },
+                        debtRial = debt,
+                        unpaidCount = unpaidCount
+                    )
+                }
+            }
+        }
+
         // ۴. افزودن کالا: انتخاب دستی، افزودن صوتی (میکروفون) و اسکن بارکد
         item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -339,6 +355,16 @@ private fun InvoiceCreateContent(
         // ۱۱. پیش‌نویس‌های محلی
         if (state.authState == AuthState.LOGGED_IN) {
             item { DraftsSection(state = state) }
+        }
+
+        // ۱۲. فهرست بدهکاران — ۵ بدهکار بزرگ برای دسترسی سریع و هشدار
+        if (state.authState == AuthState.LOGGED_IN) {
+            val debtors = remember(state.serverInvoices, state.customers, state.serverCustomers) {
+                state.debtorsList().take(5)
+            }
+            if (debtors.isNotEmpty()) {
+                item { TopDebtorsCard(debtors = debtors, onPick = { c -> state.selectCustomer(c) }) }
+            }
         }
     }
 }
@@ -1119,6 +1145,122 @@ private fun IssuedInvoiceRow(state: AppState, invoice: ServerInvoice, onClick: (
                     invoice.items.any { it.returnableQuantity > 0 },
                 modifier = Modifier.fillMaxWidth()
             )
+        }
+    }
+}
+
+/** هشدار بدهی مشتری — درست زیر کارت انتخاب مشتری نشان داده می‌شود */
+@Composable
+private fun CustomerDebtBanner(
+    customerName: String,
+    debtRial: Long,
+    unpaidCount: Int
+) {
+    val colors = LocalAppColors.current
+    AppCard(
+        modifier = Modifier.fillMaxWidth(),
+        containerColor = colors.dangerSoft,
+        borderColor = colors.danger
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.Warning,
+                contentDescription = null,
+                tint = colors.danger,
+                modifier = Modifier.size(22.dp)
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = buildString {
+                        append(customerName)
+                        append(" مانده حساب دارد")
+                    },
+                    style = MaterialTheme.typography.titleSmall,
+                    color = colors.danger
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = buildString {
+                        append(unpaidCount.num())
+                        append(" فاکتور پرداخت‌نشده • مجموع بدهی ")
+                        append(debtRial.moneyRial())
+                        append(" تومان")
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.text
+                )
+            }
+        }
+    }
+}
+
+/** فهرست کوتاه ۵ بدهکار بزرگ انتهای صفحه فاکتور */
+@Composable
+private fun TopDebtorsCard(
+    debtors: List<Pair<com.hydro.salimvand.data.Customer, Long>>,
+    onPick: (com.hydro.salimvand.data.Customer) -> Unit
+) {
+    val colors = LocalAppColors.current
+    AppCard(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = "بدهکاران برتر",
+            style = MaterialTheme.typography.titleSmall,
+            color = colors.text
+        )
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(
+            text = "برای صدور فاکتور جدید و یادآوری بدهی روی نام بزنید.",
+            style = MaterialTheme.typography.labelSmall,
+            color = colors.text3
+        )
+        Spacer(modifier = Modifier.height(10.dp))
+        debtors.forEachIndexed { index, (customer, debt) ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable { onPick(customer) }
+                    .padding(horizontal = 4.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "${index + 1}.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.text3,
+                    modifier = Modifier.width(22.dp)
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = customer.name.ifBlank { "بدون نام" },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.text,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (customer.phone.isNotBlank()) {
+                        Text(
+                            text = customer.phone,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.text3
+                        )
+                    }
+                }
+                Text(
+                    text = "${debt.moneyRial()} ت",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = colors.danger
+                )
+            }
+            if (index < debtors.lastIndex) {
+                Spacer(modifier = Modifier.height(2.dp))
+                AppDivider(modifier = Modifier.padding(start = 26.dp))
+                Spacer(modifier = Modifier.height(2.dp))
+            }
         }
     }
 }

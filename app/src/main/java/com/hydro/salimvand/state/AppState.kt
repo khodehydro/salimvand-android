@@ -335,6 +335,54 @@ class AppState(private val scope: CoroutineScope) {
         }
     }
 
+    // ---------- بدهی مشتری (از کش محلی فاکتورها) ----------
+
+    /**
+     * تطبیق فاکتور با مشتری: بر اساس customerId اولویت دارد، اما خیلی از
+     * فاکتورهای حضوری customerId خالی دارند و فقط customerPhone/customerName
+     * ثبت شده است. با شماره موبایل (که منحصر به فرد است) تطبیق می‌دهیم تا
+     * فاکتورهایی که قبل از sync مشتریان یا به صورت «حضوری» ثبت شده‌اند هم
+     * در جمع بدهی بیایند.
+     */
+    private fun invoicesOfCustomer(c: Customer?): List<ServerInvoice> {
+        if (c == null) return emptyList()
+        if (c.id.isNotBlank() && !c.id.startsWith("c-new-") && c.id != "walkin" && !c.isWalkIn) {
+            val byId = serverInvoices.filter { it.customerId == c.id }
+            if (byId.isNotEmpty()) return byId
+        }
+        val phone = c.phone.normalizeDigits().trim().trimStart('0')
+        val name = c.name.trim()
+        val phoneMatches = if (phone.length >= 4) {
+            serverInvoices.filter { inv ->
+                val invPhone = inv.customerPhone.normalizeDigits().trim().trimStart('0')
+                invPhone.isNotBlank() &&
+                    invPhone.length >= 4 &&
+                    (invPhone == phone || invPhone.endsWith(phone) || phone.endsWith(invPhone))
+            }
+        } else emptyList()
+        // اگر شماره مشتری خالی بود (مشتری ثبت‌شدهٔ قدیمی) به ناچار روی نام تطبیق می‌دهیم
+        val fallbackName = if (phone.isBlank() && name.isNotBlank()) {
+            serverInvoices.filter { it.customerName.trim() == name }
+        } else emptyList()
+        return (phoneMatches + fallbackName).distinctBy { it.id }
+    }
+
+    /** مانده بدهی مشتری (ریال) — صفر یعنی بستانکار یا بی‌حساب */
+    fun customerDebt(c: Customer?): Long = invoicesOfCustomer(c).sumOf { it.remaining }
+
+    /** تعداد فاکتورهای پرداخت‌نشده این مشتری (مانده > ۰) */
+    fun customerUnpaidCount(c: Customer?): Int = invoicesOfCustomer(c).count { it.remaining > 0L }
+
+    /** فهرست مشتریان بدهکار مرتب‌شده بر اساس مانده نزولی (برای داشبورد/تب مشتریان) */
+    fun debtorsList(): List<Pair<Customer, Long>> {
+        // همه مشتریانی که می‌شناسیم (هم سروری هم محلی‌های draft)
+        val allCustomers = (customers + serverCustomers).distinctBy { it.id }
+        return allCustomers
+            .map { it to customerDebt(it) }
+            .filter { (_, debt) -> debt > 0L }
+            .sortedByDescending { it.second }
+    }
+
     // ---------- شناسه‌ها ----------
     private val fallbackDeviceId: String = "android-${UUID.randomUUID()}"
 
