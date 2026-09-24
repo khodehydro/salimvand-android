@@ -13,6 +13,7 @@ import androidx.compose.material.icons.outlined.CreditCard
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Receipt
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -47,6 +48,7 @@ import com.hydro.salimvand.util.moneyInputFa
 import com.hydro.salimvand.util.normalizeDigits
 import com.hydro.salimvand.util.rialToTomanText
 import com.hydro.salimvand.util.num
+import com.hydro.salimvand.util.InvoiceShare
 
 /** جزئیات فاکتور صادرشده + پرداخت مانده */
 @Composable
@@ -286,6 +288,18 @@ fun InvoiceDetailContent(state: AppState, invoiceId: String) {
                 modifier = Modifier.fillMaxWidth()
             )
         }
+
+        Spacer(modifier = Modifier.height(10.dp))
+        AppButton(
+            text = "ارسال عکس فاکتور",
+            onClick = {
+                val intent = InvoiceShare.shareInvoice(context, invoice)
+                context.startActivity(android.content.Intent.createChooser(intent, "ارسال فاکتور"))
+            },
+            icon = Icons.Outlined.Share,
+            variant = com.hydro.salimvand.ui.components.AppButtonVariant.Soft,
+            modifier = Modifier.fillMaxWidth()
+        )
 
         Spacer(modifier = Modifier.height(10.dp))
         InvoicePublicLinkCard(
