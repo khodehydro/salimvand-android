@@ -243,48 +243,62 @@ object InvoiceShare {
         val avail = cardInnerRight - cardInnerLeft
         val gapPillSt = 14f
 
-        // ابتدا متن را در عرض بسیار بزرگ اندازه‌گیری می‌کنیم تا تک‌خط بماند
-        val baseNoLay = rtl(noText, pillP, 2000)
-        val baseStLay = rtl(status.label, stPP, 2000)
+        // روش درست برای سنجش عرض واقعی متن تک‌خط:
+        // StaticLayout.width خودش برابر width پارامتر است نه عرض متن!
+        fun textWidth(text: String, p: TextPaint): Float {
+            val lay = rtl(text, p, 2000)
+            return lay.getLineWidth(0)
+        }
+        val baseNoTw = textWidth(noText, pillP)
+        val baseStTw = textWidth(status.label, stPP)
         var pillPadXCur = pillPadX
         var pillPadYCur = pillPadY
-        var pillHCur = pillH
         var stPadXCur = stPadX
-        var curNoLay: StaticLayout = baseNoLay
-        var curStLay: StaticLayout = baseStLay
-        var pillWcur = baseNoLay.width + 2 * pillPadXCur
-        var stWcur = baseStLay.width + 2 * stPadXCur
-
-        // اگر جا نشد، اول پدینگ‌ها را کم می‌کنیم
-        while (pillWcur + gapPillSt + stWcur > avail && pillPadXCur > 10f) {
-            pillPadXCur -= 2f
-            stPadXCur -= 2f
-            pillWcur = baseNoLay.width + 2 * pillPadXCur
-            stWcur = baseStLay.width + 2 * stPadXCur
-        }
-        // اگر بازهم جا نشد، فونت را کوچک می‌کنیم
         var pillPCur = pillP
         var stPPCur = stPP
-        while (pillWcur + gapPillSt + stWcur > avail && pillPCur.textSize > 10f * 2.6f) {
+        var noTw = baseNoTw
+        var stTw = baseStTw
+        var pillWcur = noTw + 2 * pillPadXCur
+        var stWcur = stTw + 2 * stPadXCur
+
+        // اگر جا نشد، اول پدینگ‌ها را کم می‌کنیم
+        while (pillWcur + gapPillSt + stWcur > avail && pillPadXCur > 8f) {
+            pillPadXCur -= 2f
+            stPadXCur -= 2f
+            pillWcur = noTw + 2 * pillPadXCur
+            stWcur = stTw + 2 * stPadXCur
+        }
+        // اگر بازهم جا نشد، فونت را کوچک می‌کنیم
+        while (pillWcur + gapPillSt + stWcur > avail && pillPCur.textSize > 9f * 2.6f) {
             pillPCur = tp((pillPCur.textSize / 2.6f) - 0.5f, BRAND_500, true)
             stPPCur = tp((stPPCur.textSize / 2.6f) - 0.5f, status.fg, true)
-            curNoLay = rtl(noText, pillPCur, 2000)
-            curStLay = rtl(status.label, stPPCur, 2000)
-            pillWcur = curNoLay.width + 2 * pillPadXCur
-            stWcur = curStLay.width + 2 * stPadXCur
+            noTw = textWidth(noText, pillPCur)
+            stTw = textWidth(status.label, stPPCur)
+            pillWcur = noTw + 2 * pillPadXCur
+            stWcur = stTw + 2 * stPadXCur
         }
 
+        // حالا StaticLayout واقعی را در متناظر با همین عرض (noTw+کمی فضا) می‌سازیم
+        val curNoLay = rtl(noText, pillPCur, (noTw + 4f).toInt())
+        val curStLay = rtl(status.label, stPPCur, (stTw + 4f).toInt())
+        val pillHCur = pillH
         val pillTop = metaTop + metaTopPad
         val pillRight = cardInnerRight
         val pillLeft = pillRight - pillWcur
-        roundRect(c, pillLeft, pillTop, pillRight, pillTop + pillHCur, 999f,
+        roundRect(c, pillLeft, pillTop, pillRight, pillTop + pillHCur, pillHCur / 2f,
             Paint(Paint.ANTI_ALIAS_FLAG).apply { color = BRAND_50 })
-        c.save(); c.translate(pillLeft + pillPadXCur, pillTop + pillPadYCur); curNoLay.draw(c); c.restore()
+        c.save()
+        c.translate(pillLeft + pillPadXCur, pillTop + pillPadYCur)
+        curNoLay.draw(c)
+        c.restore()
         val stRight = pillLeft - gapPillSt
         val stLeft = stRight - stWcur
-        roundRect(c, stLeft, pillTop, stRight, pillTop + pillHCur, 999f,
+        roundRect(c, stLeft, pillTop, stRight, pillTop + pillHCur, pillHCur / 2f,
             Paint(Paint.ANTI_ALIAS_FLAG).apply { color = status.bg })
-        c.save(); c.translate(stLeft + stPadXCur, pillTop + pillPadYCur + 2f); curStLay.draw(c); c.restore()
+        c.save()
+        c.translate(stLeft + stPadXCur, pillTop + pillPadYCur + 2f)
+        curStLay.draw(c)
+        c.restore()
 
         dashedLine(c, c0 + 50f, pillTop + pillHCur + 16f, c1 - 50f, DASHED)
         val infoY = pillTop + pillHCur + 28f
