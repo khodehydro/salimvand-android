@@ -86,6 +86,7 @@ import com.hydro.salimvand.state.AppSheetState
 import com.hydro.salimvand.state.AppState
 import com.hydro.salimvand.state.AuthState
 import com.hydro.salimvand.ui.components.AppCard
+import com.hydro.salimvand.ui.components.AppDivider
 import com.hydro.salimvand.ui.components.AppFilterChip
 import com.hydro.salimvand.ui.components.AppTextField
 import com.hydro.salimvand.ui.components.EmptyState
@@ -471,6 +472,11 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
                     item {
                         InventorySummaryCard(summary = summary)
                     }
+                }
+
+                // گزارش فروش امروز (کش محلی؛ برای پایان شیفت)
+                if (state.authState == AuthState.LOGGED_IN) {
+                    item { DailyReportCard(state = state) }
                 }
 
                 // دسته‌بندی و فیلترها همراه فهرست حرکت می‌کنند
@@ -1130,6 +1136,82 @@ private fun InventorySummaryCard(summary: InventorySummary) {
                 }
             }
         }
+    }
+}
+
+/** کارت گزارش پایان روز (شیفت جاری) — کاملاً از کش محلی */
+@Composable
+private fun DailyReportCard(state: AppState) {
+    val colors = LocalAppColors.current
+    // محاسبه در هر ترکیب مجدد انجام می‌شود (لیست‌ها معمولاً کوچک و < ۱۰۰۰ رکورد هستند)
+    val report = state.dailyReport()
+    AppCard(modifier = Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "گزارش فروش امروز",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = colors.text
+                )
+                Text(
+                    text = "محاسبه از کش محلی — برای پایان شیفت",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.text3
+                )
+            }
+            InfoPill(text = "${report.invoiceCount} فاکتور")
+        }
+        if (report.invoiceCount == 0) {
+            Spacer(modifier = Modifier.height(10.dp))
+            Text(
+                text = "امروز هنوز فاکتوری ثبت نشده است.",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.text3
+            )
+            return@AppCard
+        }
+        Spacer(modifier = Modifier.height(10.dp))
+        ReportRow(label = "فروش ناخالص (جمع اقلام)", value = report.grossSales, color = colors.text2)
+        if (report.totalDiscount > 0L) {
+            Spacer(modifier = Modifier.height(4.dp))
+            ReportRow(label = "تخفیف داده شده", value = -report.totalDiscount, color = colors.ok)
+        }
+        Spacer(modifier = Modifier.height(4.dp))
+        ReportRow(
+            label = "فروش خالص",
+            value = report.netSales,
+            color = colors.text,
+            bold = true
+        )
+        if (report.returnsDeducted > 0L) {
+            Spacer(modifier = Modifier.height(4.dp))
+            ReportRow(label = "کسر مرجوعی‌ها", value = -report.returnsDeducted, color = colors.warn)
+        }
+        Spacer(modifier = Modifier.height(6.dp))
+        AppDivider()
+        Spacer(modifier = Modifier.height(6.dp))
+        ReportRow(label = "دریافتی امروز", value = report.paidTotal, color = colors.brand600)
+        Spacer(modifier = Modifier.height(4.dp))
+        ReportRow(label = "نسیه جدید", value = report.newDebt, color = colors.danger)
+    }
+}
+
+@Composable
+private fun ReportRow(label: String, value: Long, color: Color, bold: Boolean = false) {
+    val sign = if (value < 0) "− " else ""
+    val abs = kotlin.math.abs(value)
+    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            text = label,
+            style = if (bold) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodySmall,
+            color = color,
+            modifier = Modifier.weight(1f)
+        )
+        Text(
+            text = "$sign${abs.moneyRial()} تومان",
+            style = if (bold) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodyMedium,
+            color = color
+        )
     }
 }
 

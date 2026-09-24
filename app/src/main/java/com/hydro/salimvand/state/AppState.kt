@@ -391,6 +391,50 @@ class AppState(private val scope: CoroutineScope) {
             .sortedByDescending { it.second }
     }
 
+    /**
+     * گزارش فروش امروز (از ابتدای روز شمسی تا کنون) — کاملاً از کش محلی.
+     * شروع روز با مرز ساعت ۰۰:۰۰ منطقهٔ زمانی دستگاه محاسبه می‌شود تا بدون نیاز
+     * به تاریخ شمسی دقیق، روی تمام دستگاه‌ها نتیجهٔ یکسان بدهد.
+     */
+    data class DailyReport(
+        val invoiceCount: Int,
+        val grossSales: Long,    // جمع اقلام قبل از تخفیف
+        val totalDiscount: Long,// تخفیف داده شده
+        val netSales: Long,     // فروش پس از تخفیف (مبلغ نهایی فاکتورها)
+        val returnsDeducted: Long, // کسر مرجوعی‌ها
+        val paidTotal: Long,    // جمع دریافت‌شده
+        val newDebt: Long       // خالص نسیه جدید فروش امروز
+    )
+
+    fun dailyReport(): DailyReport {
+        // مرز شروع امروز به میلی‌ثانیه (نیمه‌شب منطقهٔ دستگاه)
+        val cal = java.util.Calendar.getInstance()
+        cal.set(java.util.Calendar.HOUR_OF_DAY, 0)
+        cal.set(java.util.Calendar.MINUTE, 0)
+        cal.set(java.util.Calendar.SECOND, 0)
+        cal.set(java.util.Calendar.MILLISECOND, 0)
+        val startOfDay = cal.timeInMillis
+        val todayInvoices = serverInvoices.filter { it.createdAt >= startOfDay }
+        val invoiceCount = todayInvoices.size
+        val grossSales = todayInvoices.sumOf { it.subtotalSafe }
+        val totalDiscount = todayInvoices.sumOf { it.discount.coerceAtLeast(0L) }
+        val netSales = todayInvoices.sumOf { it.total }
+        val returnsDeducted = todayInvoices.sumOf { it.returnedTotal.coerceAtLeast(0L) }
+        // دریافت امروز: مبلغ پرداخت‌شده فاکتورهای امروز (تقریب اولیه — نسخه دقیق‌تر
+        // بعداً با برچسب method روی پرداخت‌ها تکمیل می‌شود)
+        val paidTotal = todayInvoices.sumOf { it.paidAmount.coerceAtLeast(0L) }
+        val newDebt = todayInvoices.sumOf { it.remaining.coerceAtLeast(0L) }
+        return DailyReport(
+            invoiceCount = invoiceCount,
+            grossSales = grossSales,
+            totalDiscount = totalDiscount,
+            netSales = netSales,
+            returnsDeducted = returnsDeducted,
+            paidTotal = paidTotal,
+            newDebt = newDebt
+        )
+    }
+
     // ---------- شناسه‌ها ----------
     private val fallbackDeviceId: String = "android-${UUID.randomUUID()}"
 
