@@ -235,6 +235,14 @@ class AppState(private val scope: CoroutineScope) {
      * سقف ۱۰۰٪ و عدم منفی شدن را اینجا اعمال می‌کنیم.
      */
     var invoiceDiscountPercent by mutableStateOf(0)
+
+    /**
+     * حالت «بارکدخوان رومیزی»: وقتی روشن است، صفحه فاکتور یک فیلد تایپ همیشه
+     * focus‌شده دارد و هر کدِ خوانده‌شده از بارکدخوان بلوتوث (HID) که با Enter
+     * تمام می‌شود، مستقیم به سبد افزوده می‌شود؛ بدون باز کردن شیت اسکن.
+     */
+    var quickScanMode by mutableStateOf(false)
+
     var draftNumber by mutableStateOf<String?>(null)
         private set
     var officialNumber by mutableStateOf<String?>(null)

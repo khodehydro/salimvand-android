@@ -49,9 +49,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
@@ -234,7 +238,12 @@ private fun InvoiceCreateContent(
             }
         }
 
-        // ۴. افزودن کالا: انتخاب دستی، افزودن صوتی (میکروفون) و اسکن بارکد
+        // ۴. حالت بارکدخوان رومیزی (فیلد focus‌شده که HID reader مستقیم در آن می‌نویسد)
+        if (state.authState == AuthState.LOGGED_IN) {
+            item { QuickScanBar(state = state, locked = invoiceLocked) }
+        }
+
+        // ۵. افزودن کالا: انتخاب دستی، افزودن صوتی (میکروفون) و اسکن بارکد
         item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 AppButton(
@@ -282,7 +291,7 @@ private fun InvoiceCreateContent(
             }
         }
 
-        // ۵. لیست اقلام سبد
+        // ۶. لیست اقلام سبد
         if (state.cart.isEmpty()) {
             item {
                 AppCard(modifier = Modifier.fillMaxWidth()) {
@@ -310,12 +319,12 @@ private fun InvoiceCreateContent(
             }
         }
 
-        // ۶. تخفیف کل فاکتور (درصد)
+        // ۷. تخفیف کل فاکتور (درصد)
         item {
             DiscountCard(state = state, locked = invoiceLocked)
         }
 
-        // ۷. توضیحات فاکتور
+        // ۸. توضیحات فاکتور
         item {
             AppCard(modifier = Modifier.fillMaxWidth()) {
                 Text(
@@ -333,12 +342,12 @@ private fun InvoiceCreateContent(
             }
         }
 
-        // ۸. جمع‌بندی مبالغ فاکتور (جمع اقلام، تخفیف، مبلغ نهایی)
+        // ۹. جمع‌بندی مبالغ فاکتور (جمع اقلام، تخفیف، مبلغ نهایی)
         item {
             InvoiceTotalsCard(state = state)
         }
 
-        // ۹. یادآوری وضعیت پیش‌نویس — دکمهٔ ثبت در نوار چسبان پایین است
+        // ۱۰. یادآوری وضعیت پیش‌نویس — دکمهٔ ثبت در نوار چسبان پایین است
         item {
             Text(
                 text = "تا پیش از تأیید سرور، فاکتور فقط پیش‌نویس محلی است و شمارهٔ موقت دارد.",
@@ -347,17 +356,17 @@ private fun InvoiceCreateContent(
             )
         }
 
-        // ۱۰. کارت پرداخت فقط بعد از ثبت قطعی
+        // ۱۱. کارت پرداخت فقط بعد از ثبت قطعی
         if (state.officialNumber != null) {
             item { PaymentCard(state = state) }
         }
 
-        // ۱۱. پیش‌نویس‌های محلی
+        // ۱۲. پیش‌نویس‌های محلی
         if (state.authState == AuthState.LOGGED_IN) {
             item { DraftsSection(state = state) }
         }
 
-        // ۱۲. فهرست بدهکاران — ۵ بدهکار بزرگ برای دسترسی سریع و هشدار
+        // ۱۳. فهرست بدهکاران — ۵ بدهکار بزرگ برای دسترسی سریع و هشدار
         if (state.authState == AuthState.LOGGED_IN) {
             val debtors = remember(state.serverInvoices, state.customers, state.serverCustomers) {
                 state.debtorsList().take(5)
@@ -1144,6 +1153,120 @@ private fun IssuedInvoiceRow(state: AppState, invoice: ServerInvoice, onClick: (
                 enabled = !invoice.status.equals("voided", ignoreCase = true) &&
                     invoice.items.any { it.returnableQuantity > 0 },
                 modifier = Modifier.fillMaxWidth()
+            )
+        }
+    }
+}
+
+/**
+ * نوار «بارکدخوان رومیزی»: یک تاگل کوچک + یک فیلد همیشه focus‌شده که
+ * بارکدخوان بلوتوث/HID مستقیم در آن می‌نویسد. با هر Enter یک `submitBarcode`
+ * صدا زده می‌شود و فیلد پاک می‌گردد، درست مثل صندوق فروشگاهی.
+ */
+@Composable
+private fun QuickScanBar(state: AppState, locked: Boolean) {
+    val colors = LocalAppColors.current
+    val focusRequester = remember { FocusRequester() }
+    val scope = rememberCoroutineScope()
+    var code by remember { mutableStateOf("") }
+
+    // وقتی حالت روشن می‌شود خودکار focus بگیرد؛ در حالت قفل (ارسال فاکتور)
+    // فیلد بسته شود تا به اسکن تصادفی واکنش نشان ندهد.
+    androidx.compose.runtime.LaunchedEffect(state.quickScanMode, locked) {
+        if (state.quickScanMode && !locked) {
+            kotlinx.coroutines.delay(150)
+            focusRequester.requestFocus()
+        }
+    }
+
+    AppCard(
+        modifier = Modifier.fillMaxWidth(),
+        containerColor = if (state.quickScanMode) colors.softBg else colors.surface,
+        borderColor = if (state.quickScanMode) colors.brand400 else colors.border,
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(
+            horizontal = 12.dp, vertical = 10.dp
+        )
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            // تاگل فعال/غیرفعال
+            androidx.compose.material3.Surface(
+                onClick = { state.quickScanMode = !state.quickScanMode },
+                shape = RoundedCornerShape(20.dp),
+                color = if (state.quickScanMode) colors.brand600 else colors.surface2,
+                contentColor = if (state.quickScanMode) Color.White else colors.text3,
+                border = androidx.compose.foundation.BorderStroke(
+                    1.dp,
+                    if (state.quickScanMode) colors.brand600 else colors.border
+                )
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.QrCodeScanner,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = if (state.quickScanMode) "بارکدخوان: روشن" else "بارکدخوان رومیزی",
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                }
+            }
+
+            if (state.quickScanMode) {
+                // فیلد تایپ — فشرده و بدون label، با onDone برای Enter بارکدخوان
+                Box(modifier = Modifier.weight(1f)) {
+                    AppTextField(
+                        value = code,
+                        onValueChange = { code = it },
+                        placeholder = if (locked) "در حال ارسال فاکتور…" else "اسکن کنید…",
+                        leadingIcon = Icons.Outlined.Search,
+                        enabled = !locked,
+                        keyboardType = androidx.compose.ui.text.input.KeyboardType.Text,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .focusRequester(focusRequester)
+                            .onFocusChanged { fs ->
+                                // اگر focus را از دست داد (مثلاً روی دکمه زده شد)
+                                // دوباره focus را برگردان تا اسکن بعدی هم برسد.
+                                if (!fs.isFocused && state.quickScanMode && !locked) {
+                                    scope.launch {
+                                        kotlinx.coroutines.delay(200)
+                                        focusRequester.requestFocus()
+                                    }
+                                }
+                            },
+                        onDone = {
+                            val raw = code.trim()
+                            if (raw.isNotBlank()) {
+                                code = ""
+                                state.submitBarcode(raw)
+                            }
+                        }
+                    )
+                }
+            } else {
+                Spacer(modifier = Modifier.weight(1f))
+                Text(
+                    text = "برای اسکن پیاپی با بارکدخوان روشن کنید",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.text3
+                )
+            }
+        }
+        if (state.quickScanMode) {
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = "هر اسکن مستقیم به سبد افزوده می‌شود و تعداد همان قلم یکی زیاد می‌گردد.",
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.text3
             )
         }
     }
