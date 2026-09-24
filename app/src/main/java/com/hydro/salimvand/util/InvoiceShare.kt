@@ -206,10 +206,6 @@ object InvoiceShare {
         val pillPadX = 20f; val pillPadY = 12f
         val stPadX = 20f
         val stPP = tp(11.5f, status.fg, true)
-        val noLay = rtl(noText, pillP, 2000)
-        val pillW = noLay.width + 2 * pillPadX
-        val stLay = rtl(status.label, stPP, 2000)
-        val stW = stLay.width + 2 * stPadX
         val pillH = 44f
         val metaTopPad = 40f
         val metaHeadH = pillH + 18f
@@ -241,8 +237,18 @@ object InvoiceShare {
         roundRect(c, c0, metaTop, c1, metaBottom, CARD_R, surf)
         roundRect(c, c0, metaTop, c1, metaBottom, CARD_R, border)
 
+        // pill باید کاملاً داخل ناحیه مستطیل کارت (دور از گوشه‌های گرد) باشد
+        val cardInnerRight = c1 - CARD_R - 6f
+        val cardInnerLeft = c0 + CARD_R + 6f
+        val stLay = rtl(status.label, stPP, 2000)
+        val stW = stLay.width + 2 * stPadX
+        // عرض حداکثر pill تا جایی که برای status badge هم جا بماند
+        val maxPillW = (cardInnerRight - cardInnerLeft) - stW - 18f
+        val pillMaxTextW = (maxPillW - 2 * pillPadX).toInt().coerceAtLeast(200)
+        val noLay = rtl(noText, pillP, pillMaxTextW)
+        val pillW = noLay.width + 2 * pillPadX
         val pillTop = metaTop + metaTopPad
-        val pillRight = c1 - 28f
+        val pillRight = cardInnerRight
         val pillLeft = pillRight - pillW
         roundRect(c, pillLeft, pillTop, pillRight, pillTop + pillH, 999f,
             Paint(Paint.ANTI_ALIAS_FLAG).apply { color = BRAND_50 })
