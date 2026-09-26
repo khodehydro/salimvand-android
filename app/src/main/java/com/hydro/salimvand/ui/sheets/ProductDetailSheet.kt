@@ -132,6 +132,9 @@ fun ProductDetailContent(state: AppState, productId: String) {
                 DetailRow(label = "شماره قطعه", value = product.partNumber.ifEmpty { "—" })
                 DetailRow(label = "بارکد", value = product.barcode.ifEmpty { "—" })
                 DetailRow(label = "قفسه", value = product.shelf.fa().ifEmpty { "—" })
+                if (product.basket.isNotBlank()) {
+                    DetailRow(label = "سبد", value = product.basket.fa())
+                }
                 if (product.warehouse.isNotBlank()) {
                     DetailRow(label = "انبار", value = product.warehouse.fa())
                 }
@@ -413,7 +416,7 @@ fun EditProductContent(state: AppState, productId: String) {
 
         Spacer(modifier = Modifier.height(6.dp))
         Text(
-            text = "موجودی فقط با عملیات دریافت/اصلاح و قفسه فقط با انتقال تغییر می‌کند.",
+            text = "موجودی فقط با عملیات دریافت/اصلاح و قفسه/سبد فقط با انتقال تغییر می‌کند.",
             style = MaterialTheme.typography.labelSmall,
             color = colors.text3
         )

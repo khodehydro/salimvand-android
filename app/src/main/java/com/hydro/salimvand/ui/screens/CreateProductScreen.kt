@@ -108,7 +108,9 @@ fun CreateProductScreen(state: AppState, listState: LazyListState) {
                     "stock" to l.stock,
                     "minStock" to l.minStock,
                     "shelfId" to l.shelfId,
-                    "shelfLabel" to l.shelfLabel
+                    "shelfLabel" to l.shelfLabel,
+                    "basketId" to l.basketId,
+                    "basketLabel" to l.basketLabel
                 )
             }
         },
@@ -123,7 +125,9 @@ fun CreateProductScreen(state: AppState, listState: LazyListState) {
                     stock = m["stock"].orEmpty(),
                     minStock = m["minStock"].orEmpty().ifBlank { "۳" },
                     shelfId = m["shelfId"].orEmpty(),
-                    shelfLabel = m["shelfLabel"].orEmpty()
+                    shelfLabel = m["shelfLabel"].orEmpty(),
+                    basketId = m["basketId"].orEmpty(),
+                    basketLabel = m["basketLabel"].orEmpty()
                 )
             }.toMutableList()
         }
@@ -135,10 +139,12 @@ fun CreateProductScreen(state: AppState, listState: LazyListState) {
     var submitted by rememberSaveable { mutableStateOf(false) }
     var creating by rememberSaveable { mutableStateOf(false) }
 
-    // پیش‌انتخاب قفسه برای همهٔ خطوطی که هنوز قفسه ندارند وقتی shelves لود شد
+    // پیش‌انتخاب قفسه برای همهٔ خطوطی که هنوز قفسه ندارند وقتی shelves لود شد.
+    // فقط قفسه‌های واقعی (نه انبار و نه سبد) مقصدِ ثبت‌اند — سبد بعداً زیر همان
+    // قفسه و به‌صورت جداگانه انتخاب می‌شود.
     LaunchedEffect(state.shelves) {
-        if (state.shelves.isNotEmpty()) {
-            val first = state.shelves.first()
+        val first = state.shelves.firstOrNull { it.isTransferTarget }
+        if (first != null) {
             lines = lines.map { line ->
                 if (line.shelfId.isBlank()) line.copy(shelfId = first.id, shelfLabel = shelfLabel(first)) else line
             }.toMutableList()
@@ -301,7 +307,7 @@ fun CreateProductScreen(state: AppState, listState: LazyListState) {
                 if (lines.size > 1) {
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "هر برند/ردیف یک قلم موجودی مجزا با قیمت و قفسه می‌سازد.",
+                        text = "هر برند/ردیف یک قلم موجودی مجزا با قیمت و قفسه/سبد می‌سازد.",
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.text3
                     )
@@ -441,12 +447,59 @@ fun CreateProductScreen(state: AppState, listState: LazyListState) {
                     placeholder = line.shelfId.isBlank(),
                     onClick = {}
                 ) { dismiss ->
-                    state.shelves.forEach { shelf ->
+                    // فقط قفسه‌های واقعی؛ انبار مقصد ثبت نیست و سبد زیر قفسه جدا انتخاب می‌شود
+                    state.shelves.filter { it.isTransferTarget }.forEach { shelf ->
                         DropdownMenuItem(
                             text = { Text(shelfLabel(shelf)) },
                             onClick = {
                                 lines = lines.toMutableList().apply {
-                                    this[index] = this[index].copy(shelfId = shelf.id, shelfLabel = shelfLabel(shelf))
+                                    val current = this[index]
+                                    // سبدی که متعلق به قفسهٔ جدید نیست کنار گذاشته می‌شود
+                                    val basketKept = state.shelves.any {
+                                        it.isBasket && it.parentId == shelf.id && it.id == current.basketId
+                                    }
+                                    this[index] = current.copy(
+                                        shelfId = shelf.id,
+                                        shelfLabel = shelfLabel(shelf),
+                                        basketId = if (basketKept) current.basketId else "",
+                                        basketLabel = if (basketKept) current.basketLabel else ""
+                                    )
+                                }
+                                dismiss()
+                            }
+                        )
+                    }
+                }
+
+                // سبد (اختیاری) — فقط سبدهای زیر همان قفسهٔ این قلم
+                val lineBaskets = state.shelves.filter { it.isBasket && it.parentId == line.shelfId }
+                Label(label = "سبد (اختیاری)")
+                PickerField(
+                    value = line.basketId.let { bid ->
+                        if (bid.isBlank()) "بدون سبد (روی قفسه)"
+                        else state.shelves.firstOrNull { it.id == bid }?.let(::shelfLabel) ?: line.basketLabel
+                    },
+                    placeholder = false,
+                    onClick = {}
+                ) { dismiss ->
+                    DropdownMenuItem(
+                        text = { Text("بدون سبد (روی قفسه)") },
+                        onClick = {
+                            lines = lines.toMutableList().apply {
+                                this[index] = this[index].copy(basketId = "", basketLabel = "")
+                            }
+                            dismiss()
+                        }
+                    )
+                    lineBaskets.forEach { basket ->
+                        DropdownMenuItem(
+                            text = { Text(shelfLabel(basket)) },
+                            onClick = {
+                                lines = lines.toMutableList().apply {
+                                    this[index] = this[index].copy(
+                                        basketId = basket.id,
+                                        basketLabel = shelfLabel(basket)
+                                    )
                                 }
                                 dismiss()
                             }
@@ -461,7 +514,8 @@ fun CreateProductScreen(state: AppState, listState: LazyListState) {
             AppButton(
                 text = "افزودن برند/قلم دیگر",
                 onClick = {
-                    val defaultShelf = state.shelves.firstOrNull()?.let { it.id to shelfLabel(it) } ?: ("" to "")
+                    val defaultShelf = state.shelves.firstOrNull { it.isTransferTarget }
+                        ?.let { it.id to shelfLabel(it) } ?: ("" to "")
                     lines = lines.toMutableList().apply {
                         add(
                             InventoryLineDraft(

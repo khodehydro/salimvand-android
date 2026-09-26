@@ -68,12 +68,36 @@ fun StockSheetContent(
     var note by remember(productId) { mutableStateOf("") }
     // انتقال با قفسهٔ فعلی شروع می‌شود، نه اولین مقصد دیگر؛ کاربر وضعیت واقعی کالا را
     // می‌بیند و باید آگاهانه مقصد جدید انتخاب کند. مقدار می‌تواند code/نام/id باشد.
+    // (سبد خودش مقصد نیست؛ فقط زیرِ قفسه انتخاب می‌شود.)
     val currentShelfCode = state.shelves.firstOrNull { shelf ->
-        shelf.code == product.shelf || shelf.id == product.shelf || shelf.name == product.shelf
+        !shelf.isBasket &&
+            (shelf.code == product.shelf || shelf.id == product.shelf || shelf.name == product.shelf)
     }?.code ?: product.shelf
     var destination by remember(productId, currentShelfCode) { mutableStateOf(currentShelfCode) }
+    // شناسهٔ سبد فعلیِ کالا؛ در کش‌های قدیمی فقط برچسب هست و از روی فهرست مکان‌ها پیدا می‌شود
+    val currentBasketId = product.basketId.ifBlank {
+        if (product.basket.isBlank()) {
+            ""
+        } else {
+            state.shelves.firstOrNull { shelf ->
+                shelf.isBasket &&
+                    (shelf.name == product.basket || shelf.code == product.basket ||
+                        ShelfTargets.shortLabel(shelf) == product.basket)
+            }?.id.orEmpty()
+        }
+    }
+    var destinationBasketId by remember(productId) { mutableStateOf(currentBasketId) }
     // جلوگیری از ثبت تکراری با لمس سریع و دوباره (همان operationId حفظ می‌شود)
     var submitting by remember(productId) { mutableStateOf(false) }
+
+    val destinationShelf = ShelfTargets.resolve(state.shelves, destination)
+    val destinationBaskets = ShelfTargets.basketsOf(state.shelves, destinationShelf?.id)
+    // با عوض شدن قفسهٔ مقصد، سبدِ متعلق به قفسهٔ قبل کنار گذاشته می‌شود
+    LaunchedEffect(destination) {
+        if (destinationBasketId.isNotBlank() && destinationBaskets.none { it.id == destinationBasketId }) {
+            destinationBasketId = ""
+        }
+    }
 
     val delta = when (mode) {
         StockMode.RECEIVE -> quantity
@@ -119,6 +143,11 @@ fun StockSheetContent(
                 currentShelf = currentShelfCode,
                 destination = destination,
                 onSelect = { destination = it }
+            )
+            BasketDestinationPicker(
+                baskets = destinationBaskets,
+                selectedBasketId = destinationBasketId,
+                onSelect = { destinationBasketId = it }
             )
         } else {
             Row(
@@ -249,6 +278,19 @@ fun StockSheetContent(
                     style = MaterialTheme.typography.labelSmall,
                     color = colors.text3
                 )
+                // فقط وقتی سبدی در کار است نشان داده می‌شود تا فهرست‌های بدون سبد شلوغ نشوند
+                if (destinationBaskets.isNotEmpty() || product.basket.isNotBlank() || destinationBasketId.isNotBlank()) {
+                    val currentBasketLabel = product.basket.ifBlank { "بدون سبد" }
+                    val targetBasketLabel = state.shelves
+                        .firstOrNull { it.id == destinationBasketId }
+                        ?.let { ShelfTargets.shortLabel(it) }
+                        ?: "بدون سبد"
+                    Text(
+                        text = "سبد: ${currentBasketLabel.fa()} → ${targetBasketLabel.fa()}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.text3
+                    )
+                }
             }
         }
 
@@ -273,8 +315,11 @@ fun StockSheetContent(
                 },
                 onClick = {
                     if (submitting) return@AppButton
-                    if (mode == StockMode.TRANSFER && destination == currentShelfCode) {
-                        state.showToast("برای انتقال، یک قفسهٔ مقصد متفاوت انتخاب کنید.")
+                    if (mode == StockMode.TRANSFER &&
+                        destination == currentShelfCode &&
+                        destinationBasketId == currentBasketId
+                    ) {
+                        state.showToast("برای انتقال، یک قفسه یا سبدِ مقصد متفاوت انتخاب کنید.")
                         return@AppButton
                     }
                     submitting = true
@@ -285,7 +330,8 @@ fun StockSheetContent(
                         reason = reason,
                         note = note,
                         destination = destination,
-                        adjustIncrease = adjustIncrease
+                        adjustIncrease = adjustIncrease,
+                        destinationBasketId = destinationBasketId
                     )
                     if (ok) {
                         state.closeSheet()
@@ -293,11 +339,84 @@ fun StockSheetContent(
                         submitting = false
                     }
                 },
-                enabled = !submitting && (mode != StockMode.TRANSFER || destination != currentShelfCode),
+                enabled = !submitting && (
+                    mode != StockMode.TRANSFER ||
+                        destination != currentShelfCode ||
+                        destinationBasketId != currentBasketId
+                    ),
                 modifier = Modifier.weight(1f)
             )
         }
     }
+}
+
+/**
+ * انتخاب سبدِ مقصد زیرِ قفسهٔ انتخابی (درخت سه‌سطحی: انبار › قفسه › سبد).
+ *
+ * سرور فقط سبدِ متعلق به قفسهٔ مقصد را می‌پذیرد («سبد انتخاب‌شده متعلق به این
+ * قفسه نیست»)، پس فهرست همیشه از روی قفسهٔ مقصد ساخته می‌شود. «بدون سبد» یعنی
+ * کالا روی خودِ قفسه است. اگر قفسه‌ای سبد نداشته باشد یا سرور قدیمی باشد،
+ * این بخش نمایش داده نمی‌شود.
+ */
+@Composable
+private fun BasketDestinationPicker(
+    baskets: List<com.hydro.salimvand.data.Shelf>,
+    selectedBasketId: String,
+    onSelect: (String) -> Unit
+) {
+    if (baskets.isEmpty()) return
+    val colors = LocalAppColors.current
+
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            text = "سبد مقصد (اختیاری)",
+            style = MaterialTheme.typography.labelMedium,
+            color = colors.text2,
+            modifier = Modifier.weight(1f)
+        )
+        Text(
+            text = "${baskets.size.num()} سبد برای این قفسه",
+            style = MaterialTheme.typography.labelSmall,
+            color = colors.text3
+        )
+    }
+    Spacer(modifier = Modifier.height(8.dp))
+    AppFilterChip(
+        text = "بدون سبد (روی قفسه)",
+        selected = selectedBasketId.isBlank(),
+        onClick = { onSelect("") },
+        modifier = Modifier.fillMaxWidth()
+    )
+    Spacer(modifier = Modifier.height(6.dp))
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(max = 160.dp)
+            .verticalScroll(rememberScrollState())
+    ) {
+        baskets.chunked(4).forEach { row ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                row.forEach { basket ->
+                    Box(modifier = Modifier.weight(1f)) {
+                        AppFilterChip(
+                            text = ShelfTargets.shortLabel(basket),
+                            selected = selectedBasketId == basket.id,
+                            onClick = { onSelect(basket.id) },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+                repeat(4 - row.size) {
+                    Spacer(modifier = Modifier.weight(1f))
+                }
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+        }
+    }
+    Spacer(modifier = Modifier.height(6.dp))
 }
 
 /**
@@ -307,6 +426,8 @@ fun StockSheetContent(
  * chip جواب نمی‌دهد: اینجا جست‌وجو + گروه‌بندی زیر انبار + دکمهٔ به‌روزرسانی هست.
  * فهرست از GET /locations می‌آید و اگر خالی باشد دلیلش با دکمهٔ تلاش دوباره
  * گفته می‌شود (نقش seller اجازهٔ دیدن این فهرست را ندارد).
+ * سبدها در همین فهرست هستند اما مقصدِ مستقل نیستند؛ انتخاب سبد با
+ * [BasketDestinationPicker] زیرِ قفسهٔ مقصد انجام می‌شود.
  */
 @Composable
 private fun ShelfDestinationPicker(

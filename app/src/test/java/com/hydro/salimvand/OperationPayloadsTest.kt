@@ -29,6 +29,23 @@ class OperationPayloadsTest {
         val transfer = OperationPayloads.inventoryTransfer("item-1", "loc-9")
         assertEquals("loc-9", transfer.getValue("locationId").jsonPrimitive.content)
         assertNull(transfer["quantity"])
+        // بدون انتخاب سبد، فیلد اصلاً ارسال نمی‌شود (سازگار با سرور قدیمی)
+        assertNull(transfer["basketId"])
+    }
+
+    @Test
+    fun `انتقال با سبد مقصد basketId را می‌فرستد`() {
+        val transfer = OperationPayloads.inventoryTransfer("item-1", "loc-9", "bas-2")
+        assertEquals("loc-9", transfer.getValue("locationId").jsonPrimitive.content)
+        assertEquals("bas-2", transfer.getValue("basketId").jsonPrimitive.content)
+    }
+
+    @Test
+    fun `انتقال با basketId خالی فیلد را حذف می‌کند`() {
+        val transfer = OperationPayloads.inventoryTransfer("item-1", "loc-9", "")
+        assertNull(transfer["basketId"])
+        val transferNull = OperationPayloads.inventoryTransfer("item-1", "loc-9", null)
+        assertNull(transferNull["basketId"])
     }
 
     @Test
@@ -194,6 +211,39 @@ class OperationPayloadsTest {
         assertNull(payload["locationId"])
         assertNull(payload["minStock"])
         assertEquals("active", payload.getValue("status").jsonPrimitive.content)
+    }
+
+    @Test
+    fun `ایجاد محصول قفسه و سبد هر قلم را در items می‌فرستد`() {
+        val payload = OperationPayloads.productCreate(
+            name = "لنت ترمز",
+            categoryId = "category-1",
+            partNumber = null,
+            description = null,
+            status = "active",
+            items = listOf(
+                OperationPayloads.InventoryDraft(
+                    brandId = "brand-1",
+                    salePrice = 2_450_000L,
+                    locationId = "loc-11",
+                    basketId = "bas-2",
+                    initialQuantity = 10
+                ),
+                OperationPayloads.InventoryDraft(
+                    brandId = "brand-2",
+                    locationId = "loc-11"
+                    // بدون سبد → فیلد basketId در payload نیست
+                )
+            )
+        )
+        val items = payload.getValue("items").jsonArray
+        assertEquals(2, items.size)
+        val first = items[0].jsonObject
+        assertEquals("loc-11", first.getValue("locationId").jsonPrimitive.content)
+        assertEquals("bas-2", first.getValue("basketId").jsonPrimitive.content)
+        val second = items[1].jsonObject
+        assertEquals("loc-11", second.getValue("locationId").jsonPrimitive.content)
+        assertNull(second["basketId"])
     }
 
     @Test

@@ -124,4 +124,78 @@ class ShelfTargetsTest {
     fun unknownTypeIsTreatedAsShelfForLegacyRows() {
         assertTrue(ShelfTargets.isShelf(Shelf(code = "B-2", id = "loc-legacy", name = "ب-۲")))
     }
+
+    // ------------------------------------------------------------------ سبد
+
+    private val basket11 = Shelf(
+        code = "S-1", id = "bas-11", name = "سبد ۱", parentId = "loc-11", type = "basket"
+    )
+    private val basket12 = Shelf(
+        code = "S-1", id = "bas-12", name = "سبد ۱", parentId = "loc-12", type = "basket"
+    )
+
+    @Test
+    fun basketIsNotAnIndependentTransferTarget() {
+        // سبد فقط زیر قفسه انتخاب می‌شود؛ مقصدِ مستقل انتقال نیست
+        assertFalse(ShelfTargets.isShelf(basket11))
+        assertFalse(basket11.isTransferTarget)
+        assertTrue(basket11.isBasket)
+        assertNull(ShelfTargets.resolve(shelves + basket11, "S-1"))
+        assertEquals("سبد", basket11.typeLabel)
+        assertEquals("سبد", ShelfSyncReport.typeLabelOf("basket"))
+    }
+
+    @Test
+    fun basketsOfOnlyReturnsChildrenOfTheGivenShelf() {
+        val all = shelves + basket11 + basket12
+        assertEquals(listOf("bas-11"), ShelfTargets.basketsOf(all, "loc-11").map { it.id })
+        assertEquals(listOf("bas-12"), ShelfTargets.basketsOf(all, "loc-12").map { it.id })
+        assertTrue(ShelfTargets.basketsOf(all, "wh-1").isEmpty())
+        assertTrue(ShelfTargets.basketsOf(all, null).isEmpty())
+        assertTrue(ShelfTargets.basketsOf(all, "").isEmpty())
+    }
+
+    @Test
+    fun resolveBasketRequiresBasketOfThatExactShelf() {
+        val all = shelves + basket11
+        assertEquals("bas-11", ShelfTargets.resolveBasket(all, "bas-11", shelf11)?.id)
+        // سبدِ قفسهٔ دیگر → رد (سرور: «سبد انتخاب‌شده متعلق به این قفسه نیست»)
+        assertNull(ShelfTargets.resolveBasket(all, "bas-11", shelf12))
+        // شناسهٔ قفسه به‌جای سبد، شناسهٔ ناشناس و ورودی خالی همه رد می‌شوند
+        assertNull(ShelfTargets.resolveBasket(all, "loc-11", shelf11))
+        assertNull(ShelfTargets.resolveBasket(all, "missing", shelf11))
+        assertNull(ShelfTargets.resolveBasket(all, null, shelf11))
+        assertNull(ShelfTargets.resolveBasket(all, "bas-11", null))
+    }
+
+    @Test
+    fun sameBasketComparesIdFirstAndFallsBackToLegacyLabel() {
+        // بدون سبد
+        assertTrue(ShelfTargets.sameBasket("", "", null))
+        assertFalse(ShelfTargets.sameBasket("bas-11", "سبد ۱", null))
+        assertFalse(ShelfTargets.sameBasket("", "", basket11))
+        // شناسهٔ سرور مرجع اول است
+        assertTrue(ShelfTargets.sameBasket("bas-11", "", basket11))
+        assertFalse(ShelfTargets.sameBasket("bas-12", "", basket11))
+        // کش‌های قدیمی فقط برچسب دارند
+        assertTrue(ShelfTargets.sameBasket("", "سبد ۱", basket11))
+        assertFalse(ShelfTargets.sameBasket("", "سبد ۲", basket11))
+    }
+
+    @Test
+    fun basketAloneDoesNotMakeASelectableShelfList() {
+        assertFalse(ShelfTargets.hasSelectableShelves(listOf(basket11)))
+        assertTrue(ShelfTargets.hasSelectableShelves(shelves + basket11))
+    }
+
+    @Test
+    fun reportSummaryCountsBasketsSeparately() {
+        val report = ShelfSyncReport(
+            total = 5,
+            byType = mapOf("warehouse" to 1, "shelf" to 1, "basket" to 3)
+        )
+        assertEquals(5, report.active)
+        assertTrue(report.summary.contains("سبد ۳"))
+        assertFalse(report.summary.contains("انبار ۱"))
+    }
 }

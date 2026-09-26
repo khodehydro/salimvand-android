@@ -166,6 +166,8 @@ data class InventoryDto(
     val productId: String? = null,
     val itemId: String? = null,
     val locationId: String? = null,
+    /** سبدِ زیر قفسهٔ این قلم (null یعنی روی خود قفسه) — قرارداد inventory-baskets */
+    val basketId: String? = null,
     val quantity: JsonElement? = null,
     val updatedAt: String? = null,
     val deletedAt: String? = null

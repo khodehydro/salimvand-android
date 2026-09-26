@@ -42,6 +42,38 @@ object ShelfTargets {
         return location.code == reference || location.name == reference || location.id == reference
     }
 
+    // ---------------------------------------------------------------- سبدها
+
+    /**
+     * سبدهای یک قفسه (درخت سه‌سطحی انبار › قفسه › سبد). سبد فقط زیرِ همان
+     * قفسه قابل انتخاب است — سرور «سبد انتخاب‌شده متعلق به این قفسه نیست» می‌گوید.
+     */
+    fun basketsOf(shelves: List<Shelf>, shelfId: String?): List<Shelf> =
+        if (shelfId.isNullOrBlank()) emptyList()
+        else shelves
+            .filter { it.isBasket && it.parentId == shelfId }
+            .sortedBy { it.key.lowercase() }
+
+    /**
+     * اعتبارسنجی سبد مقصد: باید سبد باشد و والدش همان قفسهٔ انتخابی باشد.
+     * `null` برگردانده یعنی انتخاب نامعتبر است (نِه سبد است، نه متعلق به قفسه).
+     */
+    fun resolveBasket(shelves: List<Shelf>, basketId: String?, within: Shelf?): Shelf? {
+        if (basketId.isNullOrBlank() || within == null) return null
+        return shelves.firstOrNull { it.isBasket && it.id == basketId && it.parentId == within.id }
+    }
+
+    /**
+     * آیا سبد انتخابی همان سبد فعلیِ کالاست؟ برای کش‌های قدیمی که فقط برچسب
+     * دارند (basketId خالی)، برچسب نمایشی هم مقایسه می‌شود.
+     */
+    fun sameBasket(currentId: String, currentLabel: String, target: Shelf?): Boolean {
+        if (target == null) return currentId.isBlank() && currentLabel.isBlank()
+        if (currentId.isNotBlank()) return currentId == target.id
+        if (currentLabel.isNotBlank()) return shortLabel(target) == currentLabel || target.key == currentLabel
+        return false
+    }
+
     /**
      * برچسب کامل مکان برای فهرست‌های انتخاب (مثل فرم ایجاد محصول):
      * «نام (کد)» و اگر یکی خالی بود همان یکی.

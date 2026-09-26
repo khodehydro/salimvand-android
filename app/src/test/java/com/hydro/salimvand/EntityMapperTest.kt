@@ -2,6 +2,7 @@ package com.hydro.salimvand
 
 import com.hydro.salimvand.data.local.ProductEntity
 import com.hydro.salimvand.data.remote.EntityMapper
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -384,5 +385,108 @@ class EntityMapperTest {
         assertTrue(first.id.isNotBlank())
         assertTrue(second.id.isNotBlank())
         assertTrue(first.id != second.id)
+    }
+
+    // ------------------------------------------------------------------ سبد
+
+    @Test
+    fun `سبد قلم موجودی از basketId و نمایهٔ مکان‌ها نگاشت می‌شود`() {
+        // شکل دقیق buildInventoryItemSyncPayload: locationId + basketId صریح
+        val row = buildJsonObject {
+            put("id", "row-1")
+            put("productId", "p-1")
+            put("locationId", "shelf-a1")
+            put("basketId", "basket-a1-2")
+        }
+        val entity = EntityMapper.product(
+            row,
+            emptyMap(),
+            emptyMap(),
+            mapOf("shelf-a1" to "A-01", "basket-a1-2" to "سبد ۲"),
+            1_000L
+        )
+        assertEquals("shelf-a1", entity.locationId)
+        assertEquals("basket-a1-2", entity.basketId)
+        assertEquals("سبد ۲", entity.basket)
+    }
+
+    @Test
+    fun `بدون کلید basketId یا با مقدار null صریح، سبد خالی است`() {
+        val noKey = EntityMapper.product(
+            buildJsonObject { put("id", "p-1") },
+            emptyMap(), emptyMap(), emptyMap(), 1L
+        )
+        assertEquals("", noKey.basketId)
+        assertEquals("", noKey.basket)
+
+        val explicitNull = EntityMapper.product(
+            buildJsonObject {
+                put("id", "p-1")
+                put("basketId", JsonNull)
+            },
+            emptyMap(), emptyMap(), emptyMap(), 1L
+        )
+        assertEquals("", explicitNull.basketId)
+        assertEquals("", explicitNull.basket)
+    }
+
+    @Test
+    fun `شیء تو در توی basket وقتی نمایهٔ مکان‌ها خالی برچسب می‌دهد`() {
+        val row = buildJsonObject {
+            put("id", "row-1")
+            put("productId", "p-1")
+            put("basketId", "basket-x")
+            put("basket", buildJsonObject {
+                put("id", "basket-x")
+                put("name", "سبد ۳")
+            })
+        }
+        val entity = EntityMapper.product(row, emptyMap(), emptyMap(), emptyMap(), 1L)
+        assertEquals("basket-x", entity.basketId)
+        assertEquals("سبد ۳", entity.basket)
+    }
+
+    @Test
+    fun `رویداد کاتالوگ سبد کش‌شده را نگه می‌دارد`() {
+        val cached = ProductEntity(
+            id = "p-1",
+            name = "قدیمی",
+            shelf = "A-01",
+            basket = "سبد ۲",
+            basketId = "basket-2"
+        )
+        val remote = EntityMapper.product(
+            buildJsonObject {
+                put("id", "p-1")
+                put("name", "جدید")
+            },
+            emptyMap(), emptyMap(), emptyMap(), 1L
+        )
+        val merged = EntityMapper.mergeCatalogSnapshot(remote, cached)
+        assertEquals("جدید", merged.name)
+        assertEquals("سبد ۲", merged.basket)
+        assertEquals("basket-2", merged.basketId)
+        assertEquals("A-01", merged.shelf)
+    }
+
+    @Test
+    fun `انبار از والدِ قفسهٔ داخل payload حل می‌شود`() {
+        // GET /inventory/items مکان را با parent (انبار) می‌فرستد
+        val row = buildJsonObject {
+            put("id", "row-1")
+            put("productId", "p-1")
+            put("location", buildJsonObject {
+                put("id", "shelf-a1")
+                put("name", "A-01")
+                put("parentId", "wh-1")
+                put("parent", buildJsonObject {
+                    put("id", "wh-1")
+                    put("name", "انبار اصلی")
+                })
+            })
+        }
+        val entity = EntityMapper.product(row, emptyMap(), emptyMap(), emptyMap(), 1L)
+        assertEquals("انبار اصلی", entity.warehouse)
+        assertEquals("shelf-a1", entity.locationId)
     }
 }

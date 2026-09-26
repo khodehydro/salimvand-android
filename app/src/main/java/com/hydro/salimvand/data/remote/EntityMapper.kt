@@ -120,6 +120,36 @@ object EntityMapper {
         val categoryNode = pickChild(scopes, "category", "categoryInfo")
         val locationNode = pickChild(scopes, "location", "shelf", "locationInfo")
 
+        // سبد: شناسه از basketId (یا شیء تو در توی basket) و برچسب از نمایهٔ مکان‌ها؛
+        // نامِ داخل خود payload (GET /inventory/items سبد را include می‌کند) پشتیبان
+        // است تا آدرس بدون bootstrap هم خوانا بماند.
+        val basketNode = pickChild(scopes, "basket")
+        val basketId = pickText(scopes, "basketId", "basket_id")
+            ?: idOf(basketNode).ifBlank { null }
+        val basket = if (basketId.isNullOrBlank()) {
+            ""
+        } else {
+            locationNames[basketId]
+                ?: basketNode?.let { JsonPick.text(it, "name", "title", "label", "code") }
+                ?: ""
+        }
+
+        // انبار: عبارت مستقیم، وگرنه والدِ قفسه (شیء parent یا parentId زیر location)؛
+        // پنل سرور آدرس را «انبار · قفسه · سبد» نشان می‌دهد و اپ همان را می‌سازد.
+        val warehouse = pickText(
+            scopes, "warehouse", "warehouseName", "parentLocation", "parentLocationName", "locationParent"
+        ).orEmpty().ifBlank {
+            // فقط وقتی location شیء است؛ اگر رشتهٔ ساده (فرمت‌های قدیمی) باشد
+            // نباید همان قفسه به‌جای انبار خوانده شود.
+            val locationObject = locationNode as? JsonObject
+            val parentFromNode = locationObject?.let { JsonPick.child(it, "parent") }
+            val nameOfParent = parentFromNode?.let { JsonPick.text(it, "name", "code") }
+            val nameOfParentId = locationObject
+                ?.let { JsonPick.text(it, "parentId", "parent_id") }
+                ?.let { parentId -> locationNames[parentId] }
+            nameOfParent ?: nameOfParentId ?: ""
+        }
+
         // تصویر: اول فیلد مستقیم imageUrl، بعد اولین عضو آرایهٔ images (طبق کاتالوگ رسمی API)
         val directImage = pickText(scopes, "imageUrl", "image", "thumbnail", "photo", "picture")
         val arrayImage = scopes.firstNotNullOfOrNull { scope ->
@@ -139,7 +169,9 @@ object EntityMapper {
                 .ifBlank { idOf(categoryNode) },
             brand = pickText(scopes, "brand", "brandName", "brandTitle", "manufacturer", "make").orEmpty(),
             shelf = shelf,
-            warehouse = pickText(scopes, "warehouse", "warehouseName", "parentLocation", "parentLocationName", "locationParent").orEmpty(),
+            warehouse = warehouse,
+            basket = basket,
+            basketId = basketId.orEmpty(),
             buyPrice = buyPrice,
             sellPrice = sellPrice,
             priceUpdatedAtJalali = priceUpdatedAtJalali,
@@ -175,6 +207,8 @@ object EntityMapper {
         brand = cached.brand,
         shelf = cached.shelf,
         warehouse = cached.warehouse,
+        basket = cached.basket,
+        basketId = cached.basketId,
         buyPrice = cached.buyPrice,
         sellPrice = cached.sellPrice,
         priceUpdatedAtJalali = cached.priceUpdatedAtJalali,

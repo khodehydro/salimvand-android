@@ -40,7 +40,9 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import com.hydro.salimvand.util.normalizeDigits
@@ -341,6 +343,9 @@ class SyncRepository(
                     brand = brandName.ifBlank { existing?.brand ?: "" },
                     shelf = shelfName.ifBlank { locationNames[locationId] ?: existing?.shelf ?: "" },
                     warehouse = existing?.warehouse ?: "",
+                    // invoice options سبد ندارد؛ آدرس قفسه/سبدِ cache نباید پاک شود
+                    basket = existing?.basket ?: "",
+                    basketId = existing?.basketId ?: "",
                     buyPrice = existing?.buyPrice ?: 0L,
                     sellPrice = if (sellPrice > 0) sellPrice else existing?.sellPrice ?: 0L,
                     priceUpdatedAtJalali = existing?.priceUpdatedAtJalali ?: "",
@@ -521,7 +526,7 @@ class SyncRepository(
                 // شکل را می‌پذیریم. بدون این حالت، Cursor جلو می‌رفت اما تغییر تعداد
                 // (مثلاً ۹ به ۱۰ از پنل وب) هرگز روی کش Room اعمال نمی‌شد.
                 "inventory", "inventory_item" -> if (payload != null) {
-                    applyInventory(listOf(payload), now)
+                    applyInventory(listOf(payload), now, buildLocationNames())
                 }
                 "location", "shelf" -> if (payload != null) {
                     catalogDao.upsertShelves(listOf(EntityMapper.shelf(payload, now)))
@@ -600,7 +605,9 @@ class SyncRepository(
         if (entities.isNotEmpty()) catalogDao.upsertProducts(entities)
         // Bootstrap inventory payload includes the server-formatted price date.
         // Apply it after product snapshots exist so no badge is lost on first launch.
-        applyInventory(inventory, now)
+        // locationNames همان نمایهٔ locations بوت‌استرپ است تا برچسب سبد (basketId)
+        // حتی قبل از نوشتن جدول shelves هم به‌درستی حل شود.
+        applyInventory(inventory, now, locationNames)
         if (entities.isNotEmpty() && !sampleLogged) {
             sampleLogged = true
             Log.d(TAG, "کلیدهای محصول نمونه از سرور: ${(products.first() as? JsonObject)?.keys}")
@@ -619,7 +626,11 @@ class SyncRepository(
      * باید هم مبلغ و هم تاریخ شمسیِ مؤثر را با هم بروز کند؛ product payload این
      * دو فیلد را ندارد و نباید جایگزین این منبع حقیقت شود.
      */
-    private suspend fun applyInventory(inventory: List<JsonElement>, now: Long = System.currentTimeMillis()) {
+    private suspend fun applyInventory(
+        inventory: List<JsonElement>,
+        now: Long = System.currentTimeMillis(),
+        locationNames: Map<String, String> = emptyMap()
+    ) {
         inventory.forEach { raw ->
             val productId = JsonPick.text(raw, "productId", "product_id").orEmpty()
             if (productId.isBlank()) return@forEach
@@ -627,6 +638,25 @@ class SyncRepository(
             val mapped = EntityMapper.product(raw, emptyMap(), emptyMap(), emptyMap(), now)
             val rawObject = raw as? JsonObject
             val hasPriceTimestamp = rawObject?.containsKey("priceUpdatedAtJalali") == true
+            // سبد (قرارداد inventory-baskets): کلید غایب یعنی «بدون تغییر» (سرور
+            // قدیمی/payload جزئی)، null صریح یعنی «بدون سبد» و مقدار رشته‌ای یعنی
+            // شناسهٔ سبد جدید که باید به نامِ خوانا ترجمه شود.
+            val basketElement = rawObject?.get("basketId")
+            val (basketId, basketLabel) = when {
+                basketElement == null -> current.basketId to current.basket
+                basketElement is JsonNull -> "" to ""
+                else -> {
+                    val id = (basketElement as? JsonPrimitive)?.content?.trim().orEmpty()
+                        .takeIf { it.isNotBlank() && it != "null" }
+                        .orEmpty()
+                    val label = if (id.isBlank()) {
+                        ""
+                    } else {
+                        locationNames[id] ?: if (id == current.basketId) current.basket else ""
+                    }
+                    id to label
+                }
+            }
             catalogDao.upsertProducts(
                 listOf(
                     current.copy(
@@ -637,6 +667,8 @@ class SyncRepository(
                         minStock = JsonPick.count(raw, "minStock", "minimumStock") ?: current.minStock,
                         locationId = JsonPick.text(raw, "locationId", "location_id").orEmpty()
                             .ifBlank { current.locationId },
+                        basketId = basketId,
+                        basket = basketLabel,
                         // تاریخ شمسی قیمت فقط جلو می‌رود و هرگز به‌صورت مشروع «حذف»
                         // نمی‌شود؛ بازنویسی با خالی/null (payloadهای بدون تاریخ یا
                         // قلم‌های دیگرِ همان محصول) badge را می‌پراند در حالی که پنل
@@ -1965,8 +1997,12 @@ class SyncRepository(
         /** نسخهٔ bootstrap لازم برای پرکردن badge قیمت در cacheهای قدیمی. */
         private const val KEY_PRICE_DATE_BOOTSTRAP = "price_date_bootstrap_v1"
 
-        /** نشانهٔ دریافت یک‌بارهٔ چیدمان قفسه‌ها (نصب‌های قدیمی بدون قفسه) */
-        private const val KEY_SHELF_LAYOUT = "shelf_layout_v2"
+        /**
+         * نشانهٔ دریافت یک‌بارهٔ چیدمان مکان‌ها (نصب‌های قدیمی بدون قفسه).
+         * v3: با افزودن سبد به درخت مکان‌ها، نصب‌هایی که قبلاً یک‌بار این فهرست
+         * را گرفته‌اند باید دوباره GET /locations را بگیرند تا سبدها دیده شوند.
+         */
+        private const val KEY_SHELF_LAYOUT = "shelf_layout_v3"
 
         /** Backoff پیشنهادی نقشهٔ راه: ۱، ۲، ۵، ۱۵، ۳۰ و ۶۰ دقیقه */
         private val BACKOFF_MS = longArrayOf(60_000L, 120_000L, 300_000L, 900_000L, 1_800_000L, 3_600_000L)

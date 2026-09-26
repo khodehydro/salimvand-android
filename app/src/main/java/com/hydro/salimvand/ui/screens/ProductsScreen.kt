@@ -280,7 +280,8 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
                 product.partNumber.contains(q, ignoreCase = true) ||
                 product.barcode.contains(q, ignoreCase = true) ||
                 product.brand.contains(q, ignoreCase = true) ||
-                product.shelf.contains(q, ignoreCase = true)
+                product.shelf.contains(q, ignoreCase = true) ||
+                product.basket.contains(q, ignoreCase = true)
             val matchesCategory = categoryId == "all" || product.categoryId == categoryId
             val matchesBrand = brandFilter == "all" || product.brand == brandFilter
             val matchesStock = when (stockFilter) {
@@ -568,8 +569,9 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
 
                 if (shelfFilterVisible) {
                     item {
+                        // فقط قفسه‌ها مقصدِ آدرس کالا هستند؛ انبار و سبد فیلترِ مرده می‌سازند
                         ShelfFilterGrid(
-                            shelves = state.shelves.map { it.code },
+                            shelves = state.shelves.filter { it.isTransferTarget }.map { it.code },
                             selected = shelfFilter,
                             onSelect = { shelfFilter = it },
                             onClear = { shelfFilter = "all" }
@@ -913,12 +915,9 @@ private fun ProductCard(
                     overflow = TextOverflow.Ellipsis
                 )
                 Spacer(modifier = Modifier.height(5.dp))
+                // آدرس کامل: «انبار · قفسه · سبد» — بخش‌های خالی خودکار حذف می‌شوند
                 InfoPill(
-                    text = if (product.warehouse.isNotBlank()) {
-                        "${product.warehouse} • ${product.shelf}".fa()
-                    } else {
-                        product.shelf.fa()
-                    },
+                    text = product.address.fa().ifBlank { product.shelf.fa() },
                     icon = Icons.Outlined.Inbox,
                     tint = colors.text2,
                     background = colors.surface3

@@ -32,10 +32,18 @@ object OperationPayloads {
             if (!reason.isNullOrBlank()) put("reason", reason.trim())
         }
 
-    fun inventoryTransfer(itemId: String, locationId: String): JsonObject =
+    /**
+     * انتقال به قفسه/مکان جدید. `basketId` اختیاری است و فقط وقتی فرستاده می‌شود
+     * که کاربر سبد مقصد را انتخاب کرده باشد؛ سرور (قرارداد inventory-baskets)
+     * سبد باید متعلق به همان قفسهٔ مقصد باشد و حذف فیلد یعنی «بدون سبد».
+     * سرورهای قدیمی فیلد ناشناخته را با 400 رد می‌کنند (forbidNonWhitelisted)،
+     * پس فقط در انتخابِ واقعیِ سبد — که خودش به سرور جدید نیاز دارد — ارسال می‌شود.
+     */
+    fun inventoryTransfer(itemId: String, locationId: String, basketId: String? = null): JsonObject =
         buildJsonObject {
             put("itemId", itemId)
             put("locationId", locationId)
+            if (!basketId.isNullOrBlank()) put("basketId", basketId)
         }
 
     /**
@@ -85,6 +93,9 @@ object OperationPayloads {
                         if (inv.minStock != null && inv.minStock >= 0)
                             put("minStock", inv.minStock)
                         if (!inv.locationId.isNullOrBlank()) put("locationId", inv.locationId)
+                        // سبدِ زیر همان قفسه (قرارداد inventory-baskets)؛ فقط وقتی
+                        // انتخاب شده باشد ارسال می‌شود تا سرور قدیمی 400 ندهد.
+                        if (!inv.basketId.isNullOrBlank()) put("basketId", inv.basketId)
                         put("initialQuantity", inv.initialQuantity ?: 0)
                     }
                 }
@@ -92,7 +103,7 @@ object OperationPayloads {
         }
     }
 
-    /** یک ردیف موجودی (برند/بارکد/قیمت/قفسه/موجودی) در آرایه items برای product.create. */
+    /** یک ردیف موجودی (برند/بارکد/قیمت/قفسه/سبد/موجودی) در آرایه items برای product.create. */
     data class InventoryDraft(
         val brandId: String? = null,
         val barcode: String? = null,
@@ -100,6 +111,7 @@ object OperationPayloads {
         val salePrice: Long? = null,
         val minStock: Int? = null,
         val locationId: String? = null,
+        val basketId: String? = null,
         val initialQuantity: Int? = 0
     )
 

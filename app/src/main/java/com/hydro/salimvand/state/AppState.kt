@@ -523,7 +523,9 @@ class AppState(private val scope: CoroutineScope) {
         reason: StockReason,
         note: String,
         destination: String?,
-        adjustIncrease: Boolean = false
+        adjustIncrease: Boolean = false,
+        /** شناسهٔ سبدِ مقصد (فقط انتقال) — خالی یعنی انتقال به قفسه بدون سبد */
+        destinationBasketId: String? = null
     ): Boolean {
         val product = productById(productId) ?: return false
         val delta = when (mode) {
@@ -541,9 +543,30 @@ class AppState(private val scope: CoroutineScope) {
             product.shelf
         }
 
+        // مقصد انتقال = قفسه + سبدِ همان قفسه (درخت سه‌سطحی: انبار › قفسه › سبد).
+        // سبد فقط وقتی عوض می‌شود که کاربر واقعاً انتخابش کرده باشد؛ در بقیه
+        // عملیات‌ها سبد فعلی دست‌نخورده می‌ماند.
+        val transferTarget =
+            if (mode == StockMode.TRANSFER) ShelfTargets.resolve(shelves, destination) else null
+        val transferBasketTarget = if (mode == StockMode.TRANSFER) {
+            ShelfTargets.resolveBasket(shelves, destinationBasketId, transferTarget)
+        } else null
+        val newBasket = if (mode == StockMode.TRANSFER) {
+            transferBasketTarget?.let { ShelfTargets.shortLabel(it) }.orEmpty()
+        } else product.basket
+        val newBasketId = if (mode == StockMode.TRANSFER) {
+            transferBasketTarget?.id.orEmpty()
+        } else product.basketId
+
         // نمایش خوش‌بینانهٔ محلی؛ مقدار قطعی بعد از تأیید سرور اعمال می‌شود
         updateProduct(productId) {
-            it.copy(stock = it.stock + delta, shelf = newShelf, syncStatus = SyncStatus.PENDING)
+            it.copy(
+                stock = it.stock + delta,
+                shelf = newShelf,
+                basket = newBasket,
+                basketId = newBasketId,
+                syncStatus = SyncStatus.PENDING
+            )
         }
 
         val title = when (mode) {
@@ -553,7 +576,10 @@ class AppState(private val scope: CoroutineScope) {
             } else {
                 "اصلاح کاهشی ${quantity.farsi()} ${product.unit} ${product.name}"
             }
-            StockMode.TRANSFER -> "انتقال ${product.name} به قفسهٔ ${newShelf.farsi()}"
+            StockMode.TRANSFER -> buildString {
+                append("انتقال ${product.name} به قفسهٔ ${newShelf.farsi()}")
+                if (newBasket.isNotBlank()) append(" · سبد ${newBasket.farsi()}")
+            }
         }
 
         val repository = repositoryOrNull
@@ -568,11 +594,20 @@ class AppState(private val scope: CoroutineScope) {
             return true
         }
 
+        /** بازگرداندن آدرس قبلی (قفسه + سبد) وقتی عملیات رد یا ناتمام می‌شود */
+        fun restorePlacement(status: SyncStatus) = updateProduct(productId) {
+            it.copy(
+                stock = it.stock - delta,
+                shelf = product.shelf,
+                basket = product.basket,
+                basketId = product.basketId,
+                syncStatus = status
+            )
+        }
+
         if (product.itemId.isBlank()) {
             // سرور منبع حقیقت است؛ بدون شناسهٔ آیتم موجودی نمی‌توان عملیات معتبر فرستاد
-            updateProduct(productId) {
-                it.copy(stock = it.stock - delta, shelf = product.shelf, syncStatus = SyncStatus.NONE)
-            }
+            restorePlacement(SyncStatus.NONE)
             showToast("این کالا هنوز شناسهٔ موجودی سرور را ندارد؛ پس از همگام‌سازی دوباره تلاش کنید.")
             return false
         }
@@ -580,20 +615,26 @@ class AppState(private val scope: CoroutineScope) {
         // قرارداد سرور: inventory.transfer فقط «شناسهٔ UUID مکان» را می‌پذیرد
         // (locationId غیرمعتبر → 400 «موقعیت انبار نامعتبر است»). پس مقصد باید
         // قفسه‌ای از فهرست سرور با شناسهٔ غیرخالی باشد، نه کد یا قفسهٔ نمونه.
-        val transferTarget =
-            if (mode == StockMode.TRANSFER) ShelfTargets.resolve(shelves, destination) else null
         if (mode == StockMode.TRANSFER) {
             if (transferTarget == null) {
-                updateProduct(productId) {
-                    it.copy(shelf = product.shelf, syncStatus = SyncStatus.NONE)
-                }
+                restorePlacement(SyncStatus.NONE)
                 showToast(
                     if (!shelvesFromServer) "فهرست مکان‌های سرور دریافت نشده؛ با «به‌روزرسانی فهرست» دوباره تلاش کنید."
                     else "مکان مقصد در فهرست سرور نیست؛ یک مکان معتبر انتخاب کنید."
                 )
                 return false
             }
-            if (ShelfTargets.matches(transferTarget, product.shelf)) {
+            // سبد باید واقعاً سبد و متعلق به قفسهٔ مقصد باشد (سرور هم همین را
+            // با 400 «سبد انتخاب‌شده متعلق به این قفسه نیست» رد می‌کند).
+            if (!destinationBasketId.isNullOrBlank() && transferBasketTarget == null) {
+                restorePlacement(SyncStatus.NONE)
+                showToast("سبد انتخاب‌شده متعلق به این قفسه نیست یا در فهرست سرور نیست؛ دوباره انتخاب کنید.")
+                return false
+            }
+            val sameShelf = ShelfTargets.matches(transferTarget, product.shelf)
+            val sameBasket = ShelfTargets.sameBasket(product.basketId, product.basket, transferBasketTarget)
+            if (sameShelf && sameBasket) {
+                restorePlacement(SyncStatus.NONE)
                 showToast("کالا همین حالا در این مکان است.")
                 return false
             }
@@ -607,7 +648,11 @@ class AppState(private val scope: CoroutineScope) {
         val payload = when (mode) {
             StockMode.RECEIVE -> OperationPayloads.inventoryReceive(product.itemId, quantity, detail)
             StockMode.ADJUST -> OperationPayloads.inventoryAdjust(product.itemId, delta, detail)
-            StockMode.TRANSFER -> OperationPayloads.inventoryTransfer(product.itemId, locationId)
+            StockMode.TRANSFER -> OperationPayloads.inventoryTransfer(
+                product.itemId,
+                locationId,
+                transferBasketTarget?.id
+            )
         }
 
         scope.launch {
@@ -623,9 +668,7 @@ class AppState(private val scope: CoroutineScope) {
                 // ارسال بی‌درنگ به سرور و دریافت مقدار قطعی (رِیل‌تایم)
                 runCatching { repository.pushNow() }
             } catch (e: Exception) {
-                updateProduct(productId) {
-                    it.copy(stock = it.stock - delta, shelf = product.shelf, syncStatus = SyncStatus.FAILED)
-                }
+                restorePlacement(SyncStatus.FAILED)
                 showToast("ثبت عملیات ناموفق بود: ${errorMessage(e)}")
             }
         }
@@ -653,7 +696,11 @@ class AppState(private val scope: CoroutineScope) {
         val first = lines.first()
         val firstBrand = brands.firstOrNull { it.id == first.brandId }?.name
             ?: first.brandName.ifBlank { "بدون برند" }
-        val firstShelf = first.shelfLabel.ifBlank { shelves.firstOrNull()?.code.orEmpty() }
+        val firstShelf = first.shelfLabel.ifBlank {
+            shelves.firstOrNull { it.isTransferTarget }?.code.orEmpty()
+        }
+        val firstBasketLabel = first.basketLabel
+        val firstBasketId = first.basketId
         val firstSellPrice = EntityMapper.tomanToRial(first.sellPrice.normDigits().filter(Char::isDigit).toLongOrNull() ?: 0L)
         val firstBuyPrice = EntityMapper.tomanToRial(first.buyPrice.normDigits().filter(Char::isDigit).toLongOrNull() ?: 0L)
         val firstStock = first.stock.normDigits().filter(Char::isDigit).toIntOrNull() ?: 0
@@ -669,6 +716,8 @@ class AppState(private val scope: CoroutineScope) {
             categoryId = draft.categoryId,
             brand = if (lines.size > 1) "$firstBrand +${lines.size - 1}" else firstBrand,
             shelf = firstShelf,
+            basket = firstBasketLabel,
+            basketId = firstBasketId,
             buyPrice = firstBuyPrice,
             sellPrice = firstSellPrice,
             stock = firstStock,
@@ -702,6 +751,8 @@ class AppState(private val scope: CoroutineScope) {
                 salePrice = sellRial.takeIf { it > 0 },
                 minStock = minS.takeIf { it > 0 },
                 locationId = locationIdResolved,
+                // سبدِ زیر همان قفسهٔ این قلم (قرارداد inventory-baskets)
+                basketId = line.basketId.trim().ifBlank { null },
                 initialQuantity = stockQty
             )
         }
@@ -737,6 +788,8 @@ class AppState(private val scope: CoroutineScope) {
                         categoryId = product.categoryId,
                         brand = product.brand,
                         shelf = product.shelf,
+                        basket = product.basket,
+                        basketId = product.basketId,
                         buyPrice = product.buyPrice,
                         sellPrice = product.sellPrice,
                         stock = product.stock,
@@ -2887,6 +2940,8 @@ private fun ProductEntity.toProduct(): Product = Product(
     isLocalDraft = isLocalDraft,
     imageUrl = imageUrl,
     thumbUrl = thumbUrl,
+    basket = basket,
+    basketId = basketId,
     pendingImagePath = pendingImagePath,
     description = description,
     priceUpdatedAtJalali = priceUpdatedAtJalali

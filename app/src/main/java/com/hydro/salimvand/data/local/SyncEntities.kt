@@ -84,6 +84,10 @@ data class ProductEntity(
     val shelf: String = "",
     /** انبار/مکان والد قفسه */
     val warehouse: String = "",
+    /** برچسب سبدِ زیر قفسه (خالی یعنی روی خود قفسه) */
+    val basket: String = "",
+    /** شناسهٔ سبد در سرور — برای انتقالِ قفسه+سبد لازم است */
+    val basketId: String = "",
     /** قیمت‌ها به ریال (قرارداد بک‌اند 5d71ef4: تبدیل به تومان فقط در UI) */
     val buyPrice: Long = 0L,
     val sellPrice: Long = 0L,

@@ -66,20 +66,25 @@ data class Shelf(
     val name: String = "",
     /** شناسهٔ انبار/مکان والد (از سرور) — برای گروه‌بندی قفسه‌ها زیر انبار */
     val parentId: String = "",
-    /** نوع مکان: warehouse | aisle | shelf | level | box (خالی برای دادهٔ نمونهٔ قدیمی) */
+    /** نوع مکان: warehouse | aisle | shelf | level | box | basket (خالی برای دادهٔ نمونهٔ قدیمی) */
     val type: String = ""
 ) {
     /**
-     * انبار خودش مقصد انتقال نیست؛ بقیهٔ انواع مکان (قفسه/راهرو/طبقه/جعبه) مقصد
-     * معتبرند — سرور این پنج نوع را می‌پذیرد و محدودکردن به «shelf» باعث می‌شد
-     * بخشی از مکان‌های واقعی فروشگاه در فهرست اپ دیده نشوند.
+     * انبار خودش مقصد انتقال نیست؛ سبد هم مقصدِ مستقل نیست (همیشه زیرِ یک قفسه
+     * انتخاب می‌شود)؛ بقیهٔ انواع مکان (قفسه/راهرو/طبقه/جعبه) مقصد معتبرند —
+     * سرور این انواع را می‌پذیرد و محدودکردن به «shelf» باعث می‌شد بخشی از
+     * مکان‌های واقعی فروشگاه در فهرست اپ دیده نشوند.
      */
     val isWarehouse: Boolean
         get() = type.equals("warehouse", ignoreCase = true)
 
-    /** آیا این مکان می‌تواند مقصد انتقال کالا باشد؟ */
+    /** سبد (ظرف) زیرِ یک قفسه — درخت مکان‌ها سه سطحی است: انبار › قفسه › سبد */
+    val isBasket: Boolean
+        get() = type.equals("basket", ignoreCase = true)
+
+    /** آیا این مکان می‌تواند مقصد انتقال کالا باشد؟ (خودِ قفسه، نه سبد) */
     val isTransferTarget: Boolean
-        get() = !isWarehouse
+        get() = !isWarehouse && !isBasket
 
     /** کلید نمایش/انتخاب: کد، و اگر خالی بود نام (برچسب سرور) */
     val key: String
@@ -93,6 +98,7 @@ data class Shelf(
             "aisle" -> "راهرو"
             "level" -> "طبقه"
             "box" -> "جعبه"
+            "basket" -> "سبد"
             "" -> "مکان"
             else -> type
         }
@@ -132,6 +138,7 @@ data class ShelfSyncReport(
             "aisle" -> "راهرو"
             "level" -> "طبقه"
             "box" -> "جعبه"
+            "basket" -> "سبد"
             "" -> "نامشخص"
             else -> type
         }
@@ -149,6 +156,10 @@ data class Product(
     val shelf: String,
     /** انبار/مکان والد قفسه (از سرور) */
     val warehouse: String = "",
+    /** سبدِ زیر قفسه — برچسب نمایشی؛ خالی یعنی کالا روی خودِ قفسه است */
+    val basket: String = "",
+    /** شناسهٔ سبد در سرور (برای payload انتقال) */
+    val basketId: String = "",
     /** مبالغ دامین همیشه ریال‌اند؛ تبدیل به تومان فقط در UI */
     val buyPrice: Long,
     val sellPrice: Long,
@@ -172,7 +183,16 @@ data class Product(
     val description: String = "",
     /** تاریخ شمسی‌ای که قیمت فروش فعلی از آن مؤثر است؛ از InventoryItem سرور می‌آید. */
     val priceUpdatedAtJalali: String = ""
-)
+) {
+    /**
+     * آدرس کامل مکان کالا طبق قرارداد سرور: «انبار · قفسه · سبد»
+     * (بخش‌های خالی کنار گذاشته می‌شوند).
+     */
+    val address: String
+        get() = listOf(warehouse, shelf, basket)
+            .filter { it.isNotBlank() }
+            .joinToString(" · ")
+}
 
 /** واحدهای شمارش کالا */
 val PRODUCT_UNITS = listOf("عدد", "لیتر", "بسته", "کارتن", "متر", "کیلوگرم", "جفت", "حلقه")
@@ -372,7 +392,10 @@ data class InventoryLineDraft(
     val stock: String = "",
     val minStock: String = "3",
     val shelfId: String = "",
-    val shelfLabel: String = ""
+    val shelfLabel: String = "",
+    /** سبدِ انتخاب‌شدهٔ زیر همین قفسه (اختیاری) */
+    val basketId: String = "",
+    val basketLabel: String = ""
 )
 
 data class ProductDraft(
