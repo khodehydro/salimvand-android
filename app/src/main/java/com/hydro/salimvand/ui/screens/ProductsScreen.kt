@@ -45,6 +45,7 @@ import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Remove
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.ShoppingBasket
 import androidx.compose.material.icons.outlined.TrendingDown
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -915,13 +916,41 @@ private fun ProductCard(
                     overflow = TextOverflow.Ellipsis
                 )
                 Spacer(modifier = Modifier.height(5.dp))
-                // آدرس کامل: «انبار · قفسه · سبد» — بخش‌های خالی خودکار حذف می‌شوند
-                InfoPill(
-                    text = product.address.fa().ifBlank { product.shelf.fa() },
-                    icon = Icons.Outlined.Inbox,
-                    tint = colors.text2,
-                    background = colors.surface3
-                )
+                // قفسه و سبد در دو بجِ جدا تا آدرس‌ها با هم قاطی نشوند:
+                // قفسه (با انبار) خاکستری با آیکن قفسه، سبد رنگی با آیکن سبد.
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    val shelfAddress = listOf(product.warehouse, product.shelf)
+                        .filter { it.isNotBlank() }
+                        .joinToString(" · ")
+                    if (shelfAddress.isNotBlank()) {
+                        InfoPill(
+                            text = shelfAddress.fa(),
+                            icon = Icons.Outlined.Inbox,
+                            tint = colors.text2,
+                            background = colors.surface3,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                    }
+                    if (product.basket.isNotBlank()) {
+                        // پیشوند «سبد» فقط وقتی نام خودش «سبد» ندارد (جلوگیری از «سبد سبد ۲»)
+                        val basketText = if (product.basket.startsWith("سبد")) {
+                            product.basket
+                        } else {
+                            "سبد ${product.basket}"
+                        }
+                        InfoPill(
+                            text = basketText.fa(),
+                            icon = Icons.Outlined.ShoppingBasket,
+                            tint = colors.brand700,
+                            background = colors.infoSoft,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                    }
+                }
                 Spacer(modifier = Modifier.height(6.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
