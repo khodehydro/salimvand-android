@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Campaign
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Inbox
@@ -139,7 +140,12 @@ fun ProductDetailContent(state: AppState, productId: String) {
                     DetailRow(label = "انبار", value = product.warehouse.fa())
                 }
                 DetailRow(label = "واحد", value = product.unit)
-                DetailRow(label = "برند", value = product.brand.ifEmpty { "—" }, last = true)
+                DetailRow(label = "برند", value = product.brand.ifEmpty { "—" })
+                DetailRow(
+                    label = "تأمین‌کننده",
+                    value = product.supplierName.ifBlank { "ثبت نشده" },
+                    last = true
+                )
             }
             if (detailImage.isNotBlank()) {
                 AsyncImage(
@@ -238,6 +244,35 @@ fun ProductDetailContent(state: AppState, productId: String) {
                 Text(text = "توضیحات", style = MaterialTheme.typography.labelMedium, color = colors.text2)
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(text = product.description, style = MaterialTheme.typography.bodyMedium, color = colors.text)
+            }
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        val isPublishing = state.publishingProductId == productId
+        AppButton(
+            text = if (isPublishing) "در حال انتشار در کانال‌ها…" else "انتشار محصول در کانال‌ها",
+            onClick = { state.publishProductToChannels(productId) },
+            icon = Icons.Outlined.Campaign,
+            variant = AppButtonVariant.Soft,
+            enabled = !isPublishing && !product.isLocalDraft && !product.id.startsWith("local-"),
+            modifier = Modifier.fillMaxWidth()
+        )
+        if (product.isLocalDraft) {
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "پس از همگام‌سازی محصول امکان انتشار فراهم می‌شود.",
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.text3
+            )
+        } else {
+            state.productPublishFeedbackFor(productId)?.let { feedback ->
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = feedback,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (feedback.contains("ناموفق") || feedback.contains("خطا")) colors.danger else colors.text2
+                )
             }
         }
 

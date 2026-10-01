@@ -17,6 +17,7 @@ import com.hydro.salimvand.data.ProductStatus
 import com.hydro.salimvand.data.SecureStore
 import com.hydro.salimvand.data.ShelfSyncReport
 import com.hydro.salimvand.data.ShelfTargets
+import com.hydro.salimvand.data.Supplier
 import com.hydro.salimvand.data.ServerInvoice
 import com.hydro.salimvand.data.ServiceLocator
 import com.hydro.salimvand.data.StockTransaction
@@ -120,6 +121,16 @@ class AppState(private val scope: CoroutineScope) {
     var toast by mutableStateOf<String?>(null)
         private set
 
+    /** وضعیت فراخوانی مستقیم انتشار محصول در کانال‌ها. */
+    var publishingProductId by mutableStateOf<String?>(null)
+        private set
+    var productPublishFeedback by mutableStateOf<String?>(null)
+        private set
+    private var productPublishFeedbackId by mutableStateOf<String?>(null)
+
+    fun productPublishFeedbackFor(productId: String): String? =
+        productPublishFeedback.takeIf { productPublishFeedbackId == productId }
+
     // ---------- داده ----------
     var products by mutableStateOf(DemoData.products)
         private set
@@ -128,6 +139,7 @@ class AppState(private val scope: CoroutineScope) {
     val shelves = mutableStateListOf<Shelf>().apply { addAll(DemoData.shelves) }
     val customers = mutableStateListOf<Customer>().apply { addAll(DemoData.customers) }
     val brands = mutableStateListOf<Brand>()
+    val suppliers = mutableStateListOf<Supplier>()
 
     /**
      * آیا این فهرست‌ها از سرور آمده‌اند یا هنوز نمونه‌اند؟
@@ -706,6 +718,8 @@ class AppState(private val scope: CoroutineScope) {
         val firstStock = first.stock.normDigits().filter(Char::isDigit).toIntOrNull() ?: 0
         val firstMinStock = first.minStock.normDigits().filter(Char::isDigit).toIntOrNull() ?: 0
         val firstShelfId = first.shelfId
+        val firstSupplierId = first.supplierId.ifBlank { draft.supplierId }
+        val firstSupplierName = suppliers.firstOrNull { it.id == firstSupplierId }?.name.orEmpty()
 
         val product = Product(
             id = id,
@@ -715,6 +729,8 @@ class AppState(private val scope: CoroutineScope) {
             barcode = first.barcode.trim(), // پس از sync با snapshot authoritative جایگزین می‌شود
             categoryId = draft.categoryId,
             brand = if (lines.size > 1) "$firstBrand +${lines.size - 1}" else firstBrand,
+            supplierId = firstSupplierId,
+            supplierName = firstSupplierName,
             shelf = firstShelf,
             basket = firstBasketLabel,
             basketId = firstBasketId,
@@ -739,6 +755,8 @@ class AppState(private val scope: CoroutineScope) {
         // تبدیل خط‌های فرم به InventoryDraft های سرور
         val itemsPayload = lines.map { line ->
             val brandIdResolved = line.brandId.ifBlank { null }
+            val supplierIdResolved = line.supplierId.ifBlank { draft.supplierId }
+                .takeIf { it.isNotBlank() }
             val locationIdResolved = line.shelfId.ifBlank { null }
             val buyRial = EntityMapper.tomanToRial(line.buyPrice.normDigits().filter(Char::isDigit).toLongOrNull() ?: 0L)
             val sellRial = EntityMapper.tomanToRial(line.sellPrice.normDigits().filter(Char::isDigit).toLongOrNull() ?: 0L)
@@ -746,6 +764,7 @@ class AppState(private val scope: CoroutineScope) {
             val minS = line.minStock.normDigits().filter(Char::isDigit).toIntOrNull() ?: 0
             OperationPayloads.InventoryDraft(
                 brandId = brandIdResolved,
+                supplierId = supplierIdResolved,
                 barcode = line.barcode.trim().ifBlank { null },
                 purchasePrice = buyRial.takeIf { it > 0 },
                 salePrice = sellRial.takeIf { it > 0 },
@@ -776,6 +795,7 @@ class AppState(private val scope: CoroutineScope) {
                         partNumber = product.partNumber.takeIf { it.isNotBlank() && it != "—" },
                         description = product.description.takeIf { it.isNotBlank() },
                         status = product.status.name.lowercase(),
+                        supplierId = draft.supplierId.takeIf { it.isNotBlank() },
                         items = itemsPayload
                     ),
                     title = "ایجاد محصول ${product.name}",
@@ -787,6 +807,8 @@ class AppState(private val scope: CoroutineScope) {
                         barcode = product.barcode,
                         categoryId = product.categoryId,
                         brand = product.brand,
+                        supplierId = product.supplierId,
+                        supplierName = product.supplierName,
                         shelf = product.shelf,
                         basket = product.basket,
                         basketId = product.basketId,
@@ -895,6 +917,43 @@ class AppState(private val scope: CoroutineScope) {
             }
         }
         return true
+    }
+
+    /** انتشار مستقیم محصول در کانال‌های پیکربندی‌شده، مطابق endpoint پنل وب. */
+    fun publishProductToChannels(productId: String) {
+        if (publishingProductId != null) return
+        val product = productById(productId)
+        if (product == null) {
+            showToast("محصول برای انتشار پیدا نشد.")
+            return
+        }
+        if (product.isLocalDraft || product.id.startsWith("local-")) {
+            showToast("ابتدا منتظر همگام‌سازی محصول بمانید؛ سپس آن را منتشر کنید.")
+            return
+        }
+        val repository = repositoryOrNull
+        if (repository == null || !repository.isLoggedIn()) {
+            showToast("برای انتشار محصول، ورود و اتصال به سرور لازم است.")
+            return
+        }
+
+        publishingProductId = productId
+        productPublishFeedbackId = productId
+        productPublishFeedback = null
+        scope.launch {
+            try {
+                val result = repository.publishProduct(productId)
+                val message = result.summary(product.name)
+                productPublishFeedback = message
+                showToast(message)
+            } catch (e: Exception) {
+                val message = "انتشار ناموفق بود: ${errorMessage(e)}"
+                productPublishFeedback = message
+                showToast(message)
+            } finally {
+                if (publishingProductId == productId) publishingProductId = null
+            }
+        }
     }
 
     // ---------- فاکتور ----------
@@ -2377,10 +2436,14 @@ class AppState(private val scope: CoroutineScope) {
             repositoryOrNull?.logout()
             authState = AuthState.LOGGED_OUT
             authError = null
+            publishingProductId = null
+            productPublishFeedback = null
+            productPublishFeedbackId = null
             operations.clear()
             conflicts.clear()
             cart.clear()
             brands.clear()
+            suppliers.clear()
             serverInvoices.clear()
             invoiceDrafts.clear()
             invoicePublicLinks.clear()
@@ -2469,6 +2532,12 @@ class AppState(private val scope: CoroutineScope) {
             repository.observeBrands().collect { list ->
                 brands.clear()
                 brands.addAll(list.map { Brand(id = it.id, name = it.name) })
+            }
+        }
+        scope.launch {
+            repository.observeSuppliers().collect { list ->
+                suppliers.clear()
+                suppliers.addAll(list.map { Supplier(id = it.id, name = it.name) })
             }
         }
         scope.launch {
@@ -2924,6 +2993,8 @@ private fun ProductEntity.toProduct(): Product = Product(
     barcode = barcode,
     categoryId = categoryId,
     brand = brand,
+    supplierId = supplierId,
+    supplierName = supplierName,
     shelf = shelf,
     warehouse = warehouse,
     itemId = itemId,

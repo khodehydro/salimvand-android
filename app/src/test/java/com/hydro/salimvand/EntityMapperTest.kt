@@ -135,6 +135,24 @@ class EntityMapperTest {
     }
 
     @Test
+    fun `تأمین‌کنندهٔ قلم موجودی از شناسه و relation نام‌دار نگاشت می‌شود`() {
+        val row = buildJsonObject {
+            put("id", "item-1")
+            put("productId", "product-1")
+            put("supplierId", "supplier-1")
+            put("supplier", buildJsonObject {
+                put("id", "supplier-1")
+                put("name", "تأمین قطعهٔ نمونه")
+            })
+        }
+
+        val entity = EntityMapper.product(row, emptyMap(), emptyMap(), emptyMap(), 1L)
+
+        assertEquals("supplier-1", entity.supplierId)
+        assertEquals("تأمین قطعهٔ نمونه", entity.supplierName)
+    }
+
+    @Test
     fun `تصویر از imageUrl یا آرایه images خوانده و مطلق می‌شود`() {
         val direct = buildJsonObject {
             put("id", "p-1")
@@ -451,6 +469,8 @@ class EntityMapperTest {
         val cached = ProductEntity(
             id = "p-1",
             name = "قدیمی",
+            supplierId = "supplier-1",
+            supplierName = "تأمین‌کنندهٔ نمونه",
             shelf = "A-01",
             basket = "سبد ۲",
             basketId = "basket-2"
@@ -464,6 +484,8 @@ class EntityMapperTest {
         )
         val merged = EntityMapper.mergeCatalogSnapshot(remote, cached)
         assertEquals("جدید", merged.name)
+        assertEquals("supplier-1", merged.supplierId)
+        assertEquals("تأمین‌کنندهٔ نمونه", merged.supplierName)
         assertEquals("سبد ۲", merged.basket)
         assertEquals("basket-2", merged.basketId)
         assertEquals("A-01", merged.shelf)

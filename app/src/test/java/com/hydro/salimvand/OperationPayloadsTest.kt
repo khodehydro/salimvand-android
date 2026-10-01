@@ -214,6 +214,25 @@ class OperationPayloadsTest {
     }
 
     @Test
+    fun `ایجاد محصول تامین‌کنندهٔ پیش‌فرض و override هر قلم را می‌فرستد`() {
+        val payload = OperationPayloads.productCreate(
+            name = "لنت ترمز",
+            categoryId = "category-1",
+            partNumber = null,
+            description = null,
+            supplierId = "supplier-default",
+            items = listOf(
+                OperationPayloads.InventoryDraft(supplierId = "supplier-specific"),
+                OperationPayloads.InventoryDraft()
+            )
+        )
+        assertEquals("supplier-default", payload.getValue("supplierId").jsonPrimitive.content)
+        val items = payload.getValue("items").jsonArray
+        assertEquals("supplier-specific", items[0].jsonObject.getValue("supplierId").jsonPrimitive.content)
+        assertNull(items[1].jsonObject["supplierId"])
+    }
+
+    @Test
     fun `ایجاد محصول قفسه و سبد هر قلم را در items می‌فرستد`() {
         val payload = OperationPayloads.productCreate(
             name = "لنت ترمز",

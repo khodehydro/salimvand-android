@@ -86,6 +86,7 @@ fun CreateProductScreen(state: AppState, listState: LazyListState) {
 
     var name by rememberSaveable { mutableStateOf("") }
     var categoryId by rememberSaveable { mutableStateOf("") }
+    var supplierId by rememberSaveable { mutableStateOf("") }
     var partNumber by rememberSaveable { mutableStateOf("") }
     var description by rememberSaveable { mutableStateOf("") }
     var imagePath by rememberSaveable { mutableStateOf("") }
@@ -110,7 +111,8 @@ fun CreateProductScreen(state: AppState, listState: LazyListState) {
                     "shelfId" to l.shelfId,
                     "shelfLabel" to l.shelfLabel,
                     "basketId" to l.basketId,
-                    "basketLabel" to l.basketLabel
+                    "basketLabel" to l.basketLabel,
+                    "supplierId" to l.supplierId
                 )
             }
         },
@@ -127,7 +129,8 @@ fun CreateProductScreen(state: AppState, listState: LazyListState) {
                     shelfId = m["shelfId"].orEmpty(),
                     shelfLabel = m["shelfLabel"].orEmpty(),
                     basketId = m["basketId"].orEmpty(),
-                    basketLabel = m["basketLabel"].orEmpty()
+                    basketLabel = m["basketLabel"].orEmpty(),
+                    supplierId = m["supplierId"].orEmpty()
                 )
             }.toMutableList()
         }
@@ -160,7 +163,7 @@ fun CreateProductScreen(state: AppState, listState: LazyListState) {
     val recentLocal = state.products.filter { it.isLocalDraft || it.syncStatus != com.hydro.salimvand.data.SyncStatus.NONE }
 
     fun resetForm() {
-        name = ""; partNumber = ""; description = ""; imagePath = ""
+        name = ""; supplierId = ""; partNumber = ""; description = ""; imagePath = ""
         lines = mutableListOf(InventoryLineDraft(minStock = "۳"))
         submitted = false
     }
@@ -234,6 +237,37 @@ fun CreateProductScreen(state: AppState, listState: LazyListState) {
                     )
                 }
                 Spacer(modifier = Modifier.height(12.dp))
+                Label(label = "تأمین‌کنندهٔ پیش‌فرض (اختیاری)")
+                PickerField(
+                    value = state.suppliers.firstOrNull { it.id == supplierId }?.name
+                        ?: if (supplierId.isBlank()) "انتخاب تأمین‌کننده" else "تأمین‌کنندهٔ انتخاب‌شده",
+                    placeholder = supplierId.isBlank(),
+                    onClick = {}
+                ) { dismiss ->
+                    DropdownMenuItem(
+                        text = { Text("بدون تأمین‌کننده") },
+                        onClick = {
+                            supplierId = ""
+                            dismiss()
+                        }
+                    )
+                    state.suppliers.forEach { supplier ->
+                        DropdownMenuItem(
+                            text = { Text(supplier.name) },
+                            onClick = {
+                                supplierId = supplier.id
+                                dismiss()
+                            }
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(5.dp))
+                Text(
+                    text = "این انتخاب برای قلم‌ها پیش‌فرض است؛ تأمین‌کنندهٔ هر قلم را می‌توانید جداگانه تغییر دهید.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.text3
+                )
+                Spacer(modifier = Modifier.height(12.dp))
                 Text(text = "وضعیت نمایش", style = MaterialTheme.typography.labelMedium, color = colors.text2)
                 Spacer(modifier = Modifier.height(6.dp))
                 AppSegmented(
@@ -284,6 +318,11 @@ fun CreateProductScreen(state: AppState, listState: LazyListState) {
 
         // ========== اقلام انبار (چند برند) ==========
         itemsIndexed(lines, key = { idx, _ -> idx }) { index, line ->
+            val supplierOverride = state.suppliers.firstOrNull { it.id == line.supplierId }
+            val defaultSupplier = state.suppliers.firstOrNull { it.id == supplierId }
+            val supplierLabel = supplierOverride?.name
+                ?: defaultSupplier?.let { "${it.name} (پیش‌فرض)" }
+                ?: "بدون تأمین‌کننده"
             AppCard(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(14.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
@@ -339,6 +378,40 @@ fun CreateProductScreen(state: AppState, listState: LazyListState) {
                             onClick = {
                                 lines = lines.toMutableList().apply {
                                     this[index] = this[index].copy(brandId = brand.id, brandName = brand.name)
+                                }
+                                dismiss()
+                            }
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+
+                Label(label = "تأمین‌کنندهٔ این قلم")
+                PickerField(
+                    value = supplierLabel,
+                    placeholder = supplierOverride == null && defaultSupplier == null,
+                    onClick = {}
+                ) { dismiss ->
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                defaultSupplier?.let { "استفاده از پیش‌فرض: ${it.name}" }
+                                    ?: "بدون تأمین‌کننده"
+                            )
+                        },
+                        onClick = {
+                            lines = lines.toMutableList().apply {
+                                this[index] = this[index].copy(supplierId = "")
+                            }
+                            dismiss()
+                        }
+                    )
+                    state.suppliers.forEach { supplier ->
+                        DropdownMenuItem(
+                            text = { Text(supplier.name) },
+                            onClick = {
+                                lines = lines.toMutableList().apply {
+                                    this[index] = this[index].copy(supplierId = supplier.id)
                                 }
                                 dismiss()
                             }
@@ -559,6 +632,7 @@ fun CreateProductScreen(state: AppState, listState: LazyListState) {
                         ProductDraft(
                             name = name,
                             categoryId = categoryId,
+                            supplierId = supplierId,
                             partNumber = partNumber,
                             status = status,
                             description = description,

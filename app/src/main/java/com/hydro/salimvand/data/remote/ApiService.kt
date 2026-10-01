@@ -306,6 +306,18 @@ class ApiService(private val store: SecureStore) {
     /** مشخصات کامل یک محصول: GET /products/{id}. */
     suspend fun productDetail(productId: String): JsonObject = get(ApiConfig.productDetail(productId))
 
+    /** انتشار محصول در کانال‌های تلگرام و بله؛ endpoint مطابق پنل وب است. */
+    suspend fun publishProduct(productId: String): ProductPublishResult {
+        val raw = responseBodyOrThrow(
+            call(ApiConfig.url(ApiConfig.productPublish(productId)), "POST", "{}")
+        )
+        val element = if (raw.isBlank()) JsonObject(emptyMap()) else json.parseToJsonElement(raw)
+        return json.decodeFromJsonElement(
+            json.serializersModule.serializer<ProductPublishResult>(),
+            dataNode(element)
+        )
+    }
+
     /** جست‌وجو با بارکد: GET /inventory/barcode/{barcode}. */
     suspend fun barcodeLookup(barcode: String): JsonObject = get(ApiConfig.barcodeLookup(barcode))
 

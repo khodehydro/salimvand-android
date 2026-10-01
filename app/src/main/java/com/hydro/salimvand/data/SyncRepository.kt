@@ -89,6 +89,7 @@ class SyncRepository(
     fun observeProducts() = catalogDao.observeProducts()
     fun observeCategories() = catalogDao.observeCategories()
     fun observeBrands() = catalogDao.observeBrands()
+    fun observeSuppliers() = catalogDao.observeSuppliers()
     fun observeServerInvoices() = catalogDao.observeServerInvoices()
     fun observeShelves() = catalogDao.observeShelves()
     fun observeCustomers() = catalogDao.observeCustomers()
@@ -168,7 +169,8 @@ class SyncRepository(
         // از ارتقا لازم است تا badgeهای کالاهای قدیمی هم تاریخ شمسی سرور بگیرند.
         val alreadyBootstrapped = syncDao.state(KEY_BOOTSTRAP) != null
         val hasPriceDates = syncDao.state(KEY_PRICE_DATE_BOOTSTRAP) != null
-        if (!force && alreadyBootstrapped && hasPriceDates) {
+        val hasSupplierBootstrap = syncDao.state(KEY_SUPPLIER_BOOTSTRAP) != null
+        if (!force && alreadyBootstrapped && hasPriceDates && hasSupplierBootstrap) {
             // نصب‌های قدیمی‌تر چیدمان قفسه‌ها را نداشتند؛ به‌جای اسنپ‌شات کامل، فقط
             // فهرست مکان‌ها را سبک می‌گیریم (قفسهٔ تازه از sync-change نمی‌آید).
             syncShelfLayoutIfNeeded()
@@ -182,6 +184,7 @@ class SyncRepository(
             throw e
         }
         db.withTransaction {
+            data.suppliers?.let { applySuppliers(it) }
             applyProducts(data.products, data.inventory, data.locations)
             applyCategories(data.categories)
             applyBrands(data.brands)
@@ -190,6 +193,7 @@ class SyncRepository(
             syncDao.upsertState(SyncStateEntity(KEY_CURSOR, data.cursor))
             syncDao.upsertState(SyncStateEntity(KEY_BOOTSTRAP, System.currentTimeMillis().toString()))
             syncDao.upsertState(SyncStateEntity(KEY_PRICE_DATE_BOOTSTRAP, "1"))
+            syncDao.upsertState(SyncStateEntity(KEY_SUPPLIER_BOOTSTRAP, "1"))
         }
         Log.i(TAG, "bootstrap کامل شد: products=${data.products.size} inventory=${data.inventory.size} customers=${data.customers.size} cursor=${data.cursor}")
         syncShelfLayoutIfNeeded()
@@ -262,10 +266,15 @@ class SyncRepository(
 
     private suspend fun upsertFetchedInventory(rows: List<JsonElement>, isFullSnapshot: Boolean) {
         val locationNames = buildLocationNames()
+        val supplierNames = catalogDao.suppliersOnce().associate { it.id to it.name }
         val now = System.currentTimeMillis()
         val mapped = rows
             .map { EntityMapper.product(it, emptyMap(), emptyMap(), locationNames, now) }
             .filter { it.id.isNotBlank() }
+            .map { entity ->
+                if (entity.supplierName.isNotBlank()) entity
+                else entity.copy(supplierName = supplierNames[entity.supplierId].orEmpty())
+            }
         db.withTransaction {
             // رفرش سرور نباید فایل تصویرِ آمادهٔ آپلود را که فقط در دستگاه است پاک کند.
             val entities = mapped.map { preservePendingImage(it) }
@@ -341,6 +350,8 @@ class SyncRepository(
                     barcode = barcode.ifBlank { existing?.barcode ?: "" },
                     categoryId = existing?.categoryId ?: "",
                     brand = brandName.ifBlank { existing?.brand ?: "" },
+                    supplierId = existing?.supplierId ?: "",
+                    supplierName = existing?.supplierName ?: "",
                     shelf = shelfName.ifBlank { locationNames[locationId] ?: existing?.shelf ?: "" },
                     warehouse = existing?.warehouse ?: "",
                     // invoice options سبد ندارد؛ آدرس قفسه/سبدِ cache نباید پاک شود
@@ -631,6 +642,7 @@ class SyncRepository(
         now: Long = System.currentTimeMillis(),
         locationNames: Map<String, String> = emptyMap()
     ) {
+        val supplierNames = catalogDao.suppliersOnce().associate { it.id to it.name }
         inventory.forEach { raw ->
             val productId = JsonPick.text(raw, "productId", "product_id").orEmpty()
             if (productId.isBlank()) return@forEach
@@ -657,11 +669,25 @@ class SyncRepository(
                     id to label
                 }
             }
+            val supplierElement = rawObject?.get("supplierId")
+            val supplierId = when {
+                supplierElement == null -> mapped.supplierId.ifBlank { current.supplierId }
+                supplierElement is JsonNull -> ""
+                else -> (supplierElement as? JsonPrimitive)?.content?.trim().orEmpty()
+            }.takeIf { it.isNotBlank() && it != "null" }.orEmpty()
+            val supplierName = when {
+                supplierId.isBlank() -> ""
+                mapped.supplierName.isNotBlank() -> mapped.supplierName
+                else -> supplierNames[supplierId]
+                    ?: if (supplierId == current.supplierId) current.supplierName else ""
+            }
             catalogDao.upsertProducts(
                 listOf(
                     current.copy(
                         stock = JsonPick.count(raw, "quantity", "qty", "stock") ?: current.stock,
                         itemId = mapped.itemId.ifBlank { current.itemId },
+                        supplierId = supplierId,
+                        supplierName = supplierName,
                         buyPrice = JsonPick.number(raw, "purchasePrice", "buyPrice") ?: current.buyPrice,
                         sellPrice = JsonPick.number(raw, "salePrice", "sellPrice") ?: current.sellPrice,
                         minStock = JsonPick.count(raw, "minStock", "minimumStock") ?: current.minStock,
@@ -691,6 +717,14 @@ class SyncRepository(
         val now = System.currentTimeMillis()
         val entities = items.map { EntityMapper.brand(it, now) }.filter { it.name.isNotBlank() }
         if (entities.isNotEmpty()) catalogDao.upsertBrands(entities)
+    }
+
+    private suspend fun applySuppliers(items: List<JsonElement>) {
+        val entities = items.map { EntityMapper.supplier(it) }
+            .filter { it.id.isNotBlank() && it.name.isNotBlank() }
+            .distinctBy { it.id }
+        catalogDao.clearSuppliers()
+        if (entities.isNotEmpty()) catalogDao.upsertSuppliers(entities)
     }
 
     private suspend fun applyShelves(items: List<JsonElement>) {
@@ -1719,6 +1753,9 @@ class SyncRepository(
     suspend fun fetchPriceHistory(itemId: String): List<PriceHistoryEntry> =
         api.itemPriceHistory(itemId).map { EntityMapper.priceHistory(it) }
 
+    /** ارسال اعلان یک محصول به کانال‌های فعال، با endpoint مستقیم مشابه پنل سایت. */
+    suspend fun publishProduct(productId: String) = api.publishProduct(productId)
+
     /**
      * جست‌وجوی بارکد: اول کش محلی، بعد سرور.
      * نتیجهٔ سرور برای دفعات بعد کش می‌شود.
@@ -1996,6 +2033,8 @@ class SyncRepository(
         private const val KEY_BOOTSTRAP = "last_bootstrap_at"
         /** نسخهٔ bootstrap لازم برای پرکردن badge قیمت در cacheهای قدیمی. */
         private const val KEY_PRICE_DATE_BOOTSTRAP = "price_date_bootstrap_v1"
+        /** نسخهٔ bootstrap لازم برای آوردن تأمین‌کنندگان روی نصب‌های قبلی اپ. */
+        private const val KEY_SUPPLIER_BOOTSTRAP = "supplier_bootstrap_v1"
 
         /**
          * نشانهٔ دریافت یک‌بارهٔ چیدمان مکان‌ها (نصب‌های قدیمی بدون قفسه).
@@ -2038,6 +2077,7 @@ private fun ProductDto.toEntity(now: Long, serverStock: Int? = null, itemId: Str
         barcode = barcode.orEmpty(),
         categoryId = categoryId.orEmpty(),
         brand = brand.orEmpty(),
+        supplierId = supplierId.orEmpty(),
         shelf = shelfId ?: locationId.orEmpty(),
         buyPrice = buyPrice.asLongOrNull() ?: 0L,
         sellPrice = (sellPrice ?: price).asLongOrNull() ?: 0L,

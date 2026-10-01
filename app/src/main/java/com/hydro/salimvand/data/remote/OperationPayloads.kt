@@ -70,6 +70,7 @@ object OperationPayloads {
         partNumber: String?,
         description: String?,
         status: String? = null,
+        supplierId: String? = null,
         items: List<InventoryDraft> = emptyList()
     ): JsonObject = buildJsonObject {
         put("name", name.trim())
@@ -77,11 +78,13 @@ object OperationPayloads {
         if (!partNumber.isNullOrBlank()) put("partNumber", partNumber.trim())
         if (!description.isNullOrBlank()) put("description", description.trim())
         if (!status.isNullOrBlank()) put("status", status)
+        if (!supplierId.isNullOrBlank()) put("supplierId", supplierId)
         if (items.isNotEmpty()) {
             putJsonArray("items") {
                 items.forEach { inv ->
                     addJsonObject {
                         if (!inv.brandId.isNullOrBlank()) put("brandId", inv.brandId)
+                        if (!inv.supplierId.isNullOrBlank()) put("supplierId", inv.supplierId)
                         if (!inv.barcode.isNullOrBlank()) {
                             val digits = inv.barcode.filter(Char::isDigit)
                             if (digits.length in 4..20) put("barcode", digits)
@@ -106,6 +109,7 @@ object OperationPayloads {
     /** یک ردیف موجودی (برند/بارکد/قیمت/قفسه/سبد/موجودی) در آرایه items برای product.create. */
     data class InventoryDraft(
         val brandId: String? = null,
+        val supplierId: String? = null,
         val barcode: String? = null,
         val purchasePrice: Long? = null,
         val salePrice: Long? = null,

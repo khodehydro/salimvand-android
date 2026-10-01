@@ -144,6 +144,20 @@ interface CatalogDao {
     @Upsert
     suspend fun upsertBrands(items: List<BrandEntity>)
 
+    // ---- تأمین‌کنندگان ----
+
+    @Query("SELECT * FROM suppliers ORDER BY name ASC")
+    fun observeSuppliers(): Flow<List<SupplierEntity>>
+
+    @Query("SELECT * FROM suppliers")
+    suspend fun suppliersOnce(): List<SupplierEntity>
+
+    @Upsert
+    suspend fun upsertSuppliers(items: List<SupplierEntity>)
+
+    @Query("DELETE FROM suppliers")
+    suspend fun clearSuppliers()
+
     // ---- فاکتورهای صادرشدهٔ سرور ----
 
     @Query("SELECT * FROM server_invoices ORDER BY createdAt DESC LIMIT 200")

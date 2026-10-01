@@ -15,12 +15,13 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         ProductEntity::class,
         CategoryEntity::class,
         BrandEntity::class,
+        SupplierEntity::class,
         ShelfEntity::class,
         CustomerEntity::class,
         DraftInvoiceEntity::class,
         ServerInvoiceEntity::class
     ],
-    version = 14,
+    version = 15,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -166,6 +167,17 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /** تأمین‌کنندهٔ محصول و فهرست گزینه‌های آن؛ صف و کش آفلاین موجود حفظ می‌شوند. */
+        private val MIGRATION_14_15 = object : Migration(14, 15) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE products ADD COLUMN supplierId TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE products ADD COLUMN supplierName TEXT NOT NULL DEFAULT ''")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS suppliers (id TEXT NOT NULL, name TEXT NOT NULL, PRIMARY KEY(id))"
+                )
+            }
+        }
+
         fun build(context: Context): AppDatabase =
             Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, DB_NAME)
                 .addMigrations(
@@ -176,7 +188,8 @@ abstract class AppDatabase : RoomDatabase() {
                     MIGRATION_10_11,
                     MIGRATION_11_12,
                     MIGRATION_12_13,
-                    MIGRATION_13_14
+                    MIGRATION_13_14,
+                    MIGRATION_14_15
                 )
                 .fallbackToDestructiveMigration()
                 .build()

@@ -52,6 +52,12 @@ data class Brand(
     val name: String
 )
 
+/** تأمین‌کننده — از data.suppliers در Bootstrap می‌آید و برای ثبت آفلاین کش می‌شود. */
+data class Supplier(
+    val id: String,
+    val name: String
+)
+
 /** مرتب‌سازی فهرست محصولات */
 enum class ProductSort(val label: String) {
     NAME("نام"),
@@ -182,7 +188,10 @@ data class Product(
     val pendingImagePath: String = "",
     val description: String = "",
     /** تاریخ شمسی‌ای که قیمت فروش فعلی از آن مؤثر است؛ از InventoryItem سرور می‌آید. */
-    val priceUpdatedAtJalali: String = ""
+    val priceUpdatedAtJalali: String = "",
+    /** شناسه/نام تأمین‌کنندهٔ قلم نمایندهٔ این محصول؛ خالی یعنی ثبت نشده است. */
+    val supplierId: String = "",
+    val supplierName: String = ""
 ) {
     /**
      * آدرس کامل مکان کالا طبق قرارداد سرور: «انبار · قفسه · سبد»
@@ -395,7 +404,9 @@ data class InventoryLineDraft(
     val shelfLabel: String = "",
     /** سبدِ انتخاب‌شدهٔ زیر همین قفسه (اختیاری) */
     val basketId: String = "",
-    val basketLabel: String = ""
+    val basketLabel: String = "",
+    /** تأمین‌کنندهٔ اختصاصی این قلم؛ خالی یعنی استفاده از تأمین‌کنندهٔ پیش‌فرض محصول. */
+    val supplierId: String = ""
 )
 
 data class ProductDraft(
@@ -407,6 +418,8 @@ data class ProductDraft(
     /** مسیر فایل محلی تصویر انتخاب‌شده (در کش برنامه) برای آپلود پس از ثبت */
     val imagePath: String = "",
     val unit: String = "عدد",
+    /** تأمین‌کنندهٔ پیش‌فرض محصول؛ روی قلم‌هایی اعمال می‌شود که override نشده‌اند. */
+    val supplierId: String = "",
     /** چندین قلم (چند برند) برای محصول — حداقل یک قلم */
     val items: List<InventoryLineDraft> = listOf(InventoryLineDraft())
 )
