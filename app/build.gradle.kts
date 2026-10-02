@@ -22,7 +22,10 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            // R8 removes unused Kotlin/Compose/dependency code; shrinkResources
+            // removes resources made unreachable after code shrinking.
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -49,7 +52,6 @@ dependencies {
     implementation(libs.androidx.appcompat)
     implementation(libs.material)
     implementation(libs.androidx.activity)
-    implementation(libs.androidx.constraintlayout)
 
     // Jetpack Compose
     implementation(platform(libs.androidx.compose.bom))
@@ -68,7 +70,6 @@ dependencies {
 
     // شبکه
     implementation(libs.okhttp)
-    implementation(libs.okhttp.logging)
     implementation(libs.kotlinx.serialization.json)
 
     // خواندن بارکد از دوربین (ZXing core — کاملاً آفلاین، بدون Play Services)
