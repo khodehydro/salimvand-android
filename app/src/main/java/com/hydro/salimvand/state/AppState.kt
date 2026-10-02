@@ -741,8 +741,17 @@ class AppState(private val scope: CoroutineScope) {
         val firstStock = first.stock.normDigits().filter(Char::isDigit).toIntOrNull() ?: 0
         val firstMinStock = first.minStock.normDigits().filter(Char::isDigit).toIntOrNull() ?: 0
         val firstShelfId = first.shelfId
-        val firstSupplierId = first.supplierId.ifBlank { draft.supplierId }
-        val firstSupplierName = suppliers.firstOrNull { it.id == firstSupplierId }?.name.orEmpty()
+        val selectedSupplierIds = lines
+            .map { it.supplierId.ifBlank { draft.supplierId } }
+            .filter { it.isNotBlank() }
+            .distinct()
+        // پیش‌نویس چندقلمی هم نام همهٔ تأمین‌کنندگان را نشان می‌دهد؛ شناسهٔ
+        // محصولی فقط وقتی یکتا است که همهٔ اقلام به یک تأمین‌کننده وصل باشند.
+        val firstSupplierId = selectedSupplierIds.singleOrNull().orEmpty()
+        val firstSupplierName = selectedSupplierIds
+            .mapNotNull { supplierId -> suppliers.firstOrNull { it.id == supplierId }?.name }
+            .distinct()
+            .joinToString(" · ")
 
         val product = Product(
             id = id,
@@ -1178,6 +1187,16 @@ class AppState(private val scope: CoroutineScope) {
 
     var geminiKeySet by mutableStateOf(storeOrNull?.geminiApiKey?.isNotBlank() == true)
         private set
+    var geminiTranscriptConsentGranted by mutableStateOf(
+        storeOrNull?.geminiTranscriptConsentGranted == true
+    )
+        private set
+
+    fun setGeminiTranscriptConsentGranted(allowed: Boolean) {
+        storeOrNull?.geminiTranscriptConsentGranted = allowed
+        geminiTranscriptConsentGranted = allowed
+        if (!allowed) showToast("ارسال متن گفتار به Gemini غیرفعال شد.")
+    }
 
     fun saveGeminiKey(key: String) {
         storeOrNull?.geminiApiKey = key
@@ -1216,9 +1235,10 @@ class AppState(private val scope: CoroutineScope) {
                 voiceParseMutex.withLock {
                     if (generation != voiceGeneration) return@withLock
                     val hasKey = !storeOrNull?.geminiApiKey.isNullOrBlank()
+                    val consentGranted = storeOrNull?.geminiTranscriptConsentGranted == true
                     val cooling = System.currentTimeMillis() < geminiCooldownUntil
-                    val items = if (!hasKey || cooling) {
-                        // بدون کلید یا در دورهٔ کول‌داون: پردازش محلی، بدون معطلی
+                    val items = if (!hasKey || !consentGranted || cooling) {
+                        // بدون کلید/رضایت یا در دورهٔ کول‌داون: فقط پردازش محلی
                         com.hydro.salimvand.data.voice.VoiceRuleParser.parse(text)
                     } else {
                         try {

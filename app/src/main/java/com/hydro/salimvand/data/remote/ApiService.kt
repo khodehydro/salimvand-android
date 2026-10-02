@@ -294,6 +294,9 @@ class ApiService(private val store: SecureStore) {
 
     suspend fun bootstrap(): BootstrapData = get(ApiConfig.SYNC_BOOTSTRAP)
 
+    /** Snapshot گزینه‌های تأمین‌کننده؛ تغییرات supplier در Sync فعلاً invalidation-only است. */
+    suspend fun suppliers(): List<JsonElement> = rows(ApiConfig.SUPPLIERS)
+
     /** ردیف‌های موجودی (تب محصولات). مبالغ پاسخ ریال هستند. */
     suspend fun inventoryItems(query: Map<String, String> = emptyMap()): List<JsonElement> =
         rows(ApiConfig.INVENTORY_ITEMS, query)

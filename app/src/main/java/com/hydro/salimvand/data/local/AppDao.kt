@@ -107,6 +107,7 @@ interface CatalogDao {
     @Query(
         "SELECT (SELECT COUNT(*) FROM products) + (SELECT COUNT(*) FROM categories) + " +
             "(SELECT COUNT(*) FROM brands) + (SELECT COUNT(*) FROM suppliers) + " +
+            "(SELECT COUNT(*) FROM inventory_suppliers) + " +
             "(SELECT COUNT(*) FROM shelves) + (SELECT COUNT(*) FROM customers) + " +
             "(SELECT COUNT(*) FROM server_invoices) + (SELECT COUNT(*) FROM draft_invoices)"
     )
@@ -146,11 +147,11 @@ interface CatalogDao {
      * /inventory/items بدون فیلتر snapshot کامل اقلام فعال است. هر محصول
      * سروریِ غایب حذف نرم می‌شود، اما پیش‌نویس‌های محلی هرگز با refresh پاک نمی‌شوند.
      */
-    @Query(
-        "UPDATE products SET deletedAt = :deletedAt " +
-            "WHERE isLocalDraft = 0 AND deletedAt IS NULL AND id NOT IN (:remoteProductIds)"
-    )
-    suspend fun softDeleteServerProductsMissing(remoteProductIds: List<String>, deletedAt: Long)
+    @Query("SELECT id FROM products WHERE isLocalDraft = 0 AND deletedAt IS NULL")
+    suspend fun activeServerProductIds(): List<String>
+
+    @Query("UPDATE products SET deletedAt = :deletedAt WHERE isLocalDraft = 0 AND id IN (:productIds)")
+    suspend fun softDeleteServerProducts(productIds: List<String>, deletedAt: Long)
 
     // ---- دسته‌بندی ----
 
@@ -185,14 +186,63 @@ interface CatalogDao {
     @Query("DELETE FROM suppliers WHERE id = :id")
     suspend fun deleteSupplier(id: String)
 
-    @Query("UPDATE products SET supplierId = '', supplierName = '' WHERE supplierId = :id")
-    suspend fun clearSupplierReferences(id: String)
-
     @Upsert
     suspend fun upsertSuppliers(items: List<SupplierEntity>)
 
     @Query("DELETE FROM suppliers")
     suspend fun clearSuppliers()
+
+    // ---- تأمین‌کنندهٔ هر قلم موجودی ----
+
+    @Query("SELECT * FROM inventory_suppliers")
+    suspend fun inventorySuppliersOnce(): List<InventorySupplierEntity>
+
+    @Query("SELECT * FROM inventory_suppliers WHERE itemId = :itemId LIMIT 1")
+    suspend fun inventorySupplier(itemId: String): InventorySupplierEntity?
+
+    @Query("SELECT * FROM inventory_suppliers WHERE productId = :productId")
+    suspend fun inventorySuppliersForProduct(productId: String): List<InventorySupplierEntity>
+
+    @Query("SELECT DISTINCT productId FROM inventory_suppliers")
+    suspend fun inventorySupplierProductIds(): List<String>
+
+    @Query("SELECT DISTINCT productId FROM inventory_suppliers WHERE supplierId = :supplierId")
+    suspend fun productsUsingSupplier(supplierId: String): List<String>
+
+    @Upsert
+    suspend fun upsertInventorySupplier(item: InventorySupplierEntity)
+
+    @Upsert
+    suspend fun upsertInventorySuppliers(items: List<InventorySupplierEntity>)
+
+    @Query("UPDATE inventory_suppliers SET supplierName = :name WHERE supplierId = :supplierId")
+    suspend fun updateInventorySupplierName(supplierId: String, name: String)
+
+    @Query(
+        "UPDATE products SET supplierName = :name WHERE supplierId = :supplierId " +
+            "AND NOT EXISTS (SELECT 1 FROM inventory_suppliers WHERE inventory_suppliers.productId = products.id)"
+    )
+    suspend fun updateLegacyProductSupplierName(supplierId: String, name: String)
+
+    @Query(
+        "UPDATE products SET supplierName = COALESCE(" +
+            "(SELECT name FROM suppliers WHERE suppliers.id = products.supplierId), '') " +
+            "WHERE supplierId != '' AND NOT EXISTS " +
+            "(SELECT 1 FROM inventory_suppliers WHERE inventory_suppliers.productId = products.id)"
+    )
+    suspend fun refreshLegacyProductSupplierNames()
+
+    @Query("DELETE FROM inventory_suppliers WHERE itemId = :itemId")
+    suspend fun deleteInventorySupplier(itemId: String)
+
+    @Query("DELETE FROM inventory_suppliers WHERE productId = :productId")
+    suspend fun deleteInventorySuppliersForProduct(productId: String)
+
+    @Query("DELETE FROM inventory_suppliers WHERE itemId IN (:itemIds)")
+    suspend fun deleteInventorySuppliers(itemIds: List<String>)
+
+    @Query("DELETE FROM inventory_suppliers")
+    suspend fun clearInventorySuppliers()
 
     // ---- فاکتورهای صادرشدهٔ سرور ----
 

@@ -142,7 +142,7 @@ fun ProductDetailContent(state: AppState, productId: String) {
                 DetailRow(label = "واحد", value = product.unit)
                 DetailRow(label = "برند", value = product.brand.ifEmpty { "—" })
                 DetailRow(
-                    label = "تأمین‌کننده",
+                    label = if (product.supplierName.contains(" · ")) "تأمین‌کنندگان" else "تأمین‌کننده",
                     value = product.supplierName.ifBlank { "ثبت نشده" },
                     last = true
                 )

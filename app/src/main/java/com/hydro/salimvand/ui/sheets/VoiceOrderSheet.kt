@@ -34,16 +34,19 @@ import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -83,6 +86,9 @@ fun VoiceOrderContent(state: AppState) {
     var partialText by remember { mutableStateOf("") }
     var lastHeard by remember { mutableStateOf("") }
     var micError by remember { mutableStateOf<String?>(null) }
+    var speechPrivacyNoticeAccepted by rememberSaveable { mutableStateOf(false) }
+    var showSpeechPrivacyNotice by remember { mutableStateOf(false) }
+    var showGeminiConsentDialog by remember { mutableStateOf(false) }
     /** ردیفی که لیست کاندیدهایش باز است (برای تغییر کالای انتخاب‌شده) */
     var expandedLine by remember { mutableStateOf<Long?>(null) }
 
@@ -187,6 +193,8 @@ fun VoiceOrderContent(state: AppState) {
                     RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
                 )
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, "fa-IR")
+                // Ask the device recognizer to work offline where available; the provider may ignore it.
+                putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                 // مکث لازم بین دو قلم: قلم بعدی زودتر از این قطع نشود
                 putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2500L)
@@ -204,6 +212,21 @@ fun VoiceOrderContent(state: AppState) {
         if (granted) startListening() else micError = "بدون دسترسی میکروفون، افزودن صوتی ممکن نیست."
     }
 
+    fun startMicrophoneAfterNotices() {
+        val granted = ContextCompat.checkSelfPermission(
+            context, Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
+        if (granted) startListening() else permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+    }
+
+    fun continueAfterSpeechNotice() {
+        if (state.geminiKeySet && !state.geminiTranscriptConsentGranted) {
+            showGeminiConsentDialog = true
+        } else {
+            startMicrophoneAfterNotices()
+        }
+    }
+
     fun micTapped() {
         if (micActive) {
             micActive = false
@@ -211,14 +234,69 @@ fun VoiceOrderContent(state: AppState) {
             recognizer?.stopListening()
             return
         }
-        val granted = ContextCompat.checkSelfPermission(
-            context, Manifest.permission.RECORD_AUDIO
-        ) == PackageManager.PERMISSION_GRANTED
-        if (granted) startListening() else permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        if (!speechPrivacyNoticeAccepted) {
+            showSpeechPrivacyNotice = true
+        } else {
+            continueAfterSpeechNotice()
+        }
     }
 
     // در ریویو، دکمهٔ برگشت دستگاه به مرحلهٔ دیکته برمی‌گردد تا پیش‌نویس از دست نرود
     BackHandler(enabled = phase == VoicePhase.REVIEW) { phase = VoicePhase.DICTATE }
+
+    if (showSpeechPrivacyNotice) {
+        AlertDialog(
+            onDismissRequest = { showSpeechPrivacyNotice = false },
+            title = { Text("پردازش گفتار") },
+            text = {
+                Text(
+                    "برای تبدیل صدا به متن از سرویس تشخیص گفتار دستگاه استفاده می‌شود؛ " +
+                        "بسته به ارائه‌دهنده و تنظیمات گوشی، ممکن است صدا خارج از دستگاه پردازش شود. " +
+                        "این برنامه فایل صوتی را به Gemini نمی‌فرستد."
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showSpeechPrivacyNotice = false
+                    speechPrivacyNoticeAccepted = true
+                    continueAfterSpeechNotice()
+                }) { Text("متوجه شدم، ادامه") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSpeechPrivacyNotice = false }) { Text("انصراف") }
+            }
+        )
+    }
+
+    if (showGeminiConsentDialog) {
+        AlertDialog(
+            onDismissRequest = { showGeminiConsentDialog = false },
+            title = { Text("ارسال متن به Google Gemini؟") },
+            text = {
+                Text(
+                    "متن تشخیص‌داده‌شده (هرچه بگویید) برای استخراج نام و تعداد کالاها به Google Gemini ارسال می‌شود؛ " +
+                        "فایل صوتی به Gemini فرستاده نمی‌شود. اطلاعات شخصی یا نام مشتری را دیکته نکنید. " +
+                        "با انتخاب «فقط محلی»، متن از دستگاه خارج نمی‌شود و پارسر محلی آن را پردازش می‌کند."
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    state.setGeminiTranscriptConsentGranted(true)
+                    showGeminiConsentDialog = false
+                    startMicrophoneAfterNotices()
+                }) { Text("اجازهٔ ارسال متن") }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = {
+                        showGeminiConsentDialog = false
+                        startMicrophoneAfterNotices()
+                    }) { Text("فقط محلی") }
+                    TextButton(onClick = { showGeminiConsentDialog = false }) { Text("انصراف") }
+                }
+            }
+        )
+    }
 
     if (phase == VoicePhase.DICTATE) {
         Column {
@@ -236,6 +314,8 @@ fun VoiceOrderContent(state: AppState) {
 
             GeminiKeyCard(
                 geminiKeySet = state.geminiKeySet,
+                transcriptConsentGranted = state.geminiTranscriptConsentGranted,
+                onRevokeConsent = { state.setGeminiTranscriptConsentGranted(false) },
                 onSave = { state.saveGeminiKey(it) }
             )
 
@@ -415,7 +495,12 @@ fun VoiceOrderContent(state: AppState) {
 
 /** کارت تنظیم کلید Gemini — داخل همین شیت تا نیازی به صفحهٔ تنظیمات جدا نباشد */
 @Composable
-private fun GeminiKeyCard(geminiKeySet: Boolean, onSave: (String) -> Unit) {
+private fun GeminiKeyCard(
+    geminiKeySet: Boolean,
+    transcriptConsentGranted: Boolean,
+    onRevokeConsent: () -> Unit,
+    onSave: (String) -> Unit
+) {
     val colors = LocalAppColors.current
     var showField by remember { mutableStateOf(!geminiKeySet) }
     var keyInput by remember { mutableStateOf("") }
@@ -428,7 +513,7 @@ private fun GeminiKeyCard(geminiKeySet: Boolean, onSave: (String) -> Unit) {
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "بدون کلید هم کار می‌کند (پردازش محلی)، ولی با کلید رایگان aistudio.google.com دقت تشخیص اقلام بیشتر است.",
+                text = "بدون کلید یا بدون رضایت، پارسر محلی استفاده می‌شود. فقط با اجازهٔ جداگانه، متن تشخیص‌داده‌شده به Google Gemini ارسال خواهد شد؛ فایل صوتی به Gemini فرستاده نمی‌شود.",
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.text3
             )
@@ -451,6 +536,11 @@ private fun GeminiKeyCard(geminiKeySet: Boolean, onSave: (String) -> Unit) {
                 variant = AppButtonVariant.Soft,
                 modifier = Modifier.fillMaxWidth()
             )
+            if (transcriptConsentGranted) {
+                TextButton(onClick = onRevokeConsent) {
+                    Text("لغو اجازهٔ ارسال متن به Gemini")
+                }
+            }
         }
         Spacer(modifier = Modifier.height(10.dp))
     } else {
@@ -462,6 +552,20 @@ private fun GeminiKeyCard(geminiKeySet: Boolean, onSave: (String) -> Unit) {
                 .clickable { showField = true }
                 .padding(vertical = 2.dp)
         )
+        if (transcriptConsentGranted) {
+            Text(
+                text = "لغو اجازهٔ ارسال متن به Gemini",
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.warn,
+                modifier = Modifier.clickable(onClick = onRevokeConsent)
+            )
+        } else {
+            Text(
+                text = "متن فقط پس از انتخاب شما ارسال می‌شود.",
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.text3
+            )
+        }
         Spacer(modifier = Modifier.height(6.dp))
     }
 }

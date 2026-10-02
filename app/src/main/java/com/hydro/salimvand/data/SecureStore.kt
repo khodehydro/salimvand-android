@@ -40,6 +40,11 @@ class SecureStore(context: Context) {
         get() = prefs.getString(KEY_GEMINI, null)
         set(value) = prefs.edit { if (value.isNullOrBlank()) remove(KEY_GEMINI) else putString(KEY_GEMINI, value.trim()) }
 
+    /** Opt-in که پیش از ارسال متن گفتار به Gemini ثبت می‌شود؛ پیش‌فرض همیشه انکار است. */
+    var geminiTranscriptConsentGranted: Boolean
+        get() = prefs.getBoolean(KEY_GEMINI_TRANSCRIPT_CONSENT, false)
+        set(value) = prefs.edit { putBoolean(KEY_GEMINI_TRANSCRIPT_CONSENT, value) }
+
     /** شناسهٔ پایدار دستگاه — UUID تصادفی در اولین اجرا، بدون استفاده از IMEI یا شماره تلفن */
     val deviceId: String
         get() {
@@ -110,5 +115,6 @@ class SecureStore(context: Context) {
         private const val KEY_PASSWORD = "saved_password"
         private const val KEY_REMEMBER = "remember_credentials"
         private const val KEY_GEMINI = "gemini_api_key"
+        private const val KEY_GEMINI_TRANSCRIPT_CONSENT = "gemini_transcript_consent"
     }
 }

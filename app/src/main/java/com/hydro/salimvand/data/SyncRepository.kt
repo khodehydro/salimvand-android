@@ -7,7 +7,9 @@ import com.hydro.salimvand.data.local.AppDatabase
 import com.hydro.salimvand.data.local.CategoryEntity
 import com.hydro.salimvand.data.local.CustomerEntity
 import com.hydro.salimvand.data.local.DraftInvoiceEntity
+import com.hydro.salimvand.data.local.InventorySupplierEntity
 import com.hydro.salimvand.data.local.ProductEntity
+import com.hydro.salimvand.data.local.summarizeInventorySuppliers
 import com.hydro.salimvand.data.local.ShelfEntity
 import com.hydro.salimvand.data.local.SyncConflictEntity
 import com.hydro.salimvand.data.local.SyncQueueEntity
@@ -427,6 +429,13 @@ class SyncRepository(
         }
     }
 
+    private suspend fun markServerProductsMissing(remoteProductIds: List<String>, deletedAt: Long) {
+        val remoteIds = remoteProductIds.toHashSet()
+        val missingIds = catalogDao.activeServerProductIds().filterNot { it in remoteIds }
+        // Avoid SQLite's bind-parameter limit for large product catalogs.
+        missingIds.chunked(500).forEach { catalogDao.softDeleteServerProducts(it, deletedAt) }
+    }
+
     private suspend fun upsertFetchedInventory(rows: List<JsonElement>, isFullSnapshot: Boolean) {
         val locationNames = buildLocationNames()
         val supplierNames = catalogDao.suppliersOnce().associate { it.id to it.name }
@@ -442,10 +451,12 @@ class SyncRepository(
             // رفرش سرور نباید فایل تصویرِ آمادهٔ آپلود را که فقط در دستگاه است پاک کند.
             val entities = mapped.map { preservePendingImage(it) }
             if (entities.isNotEmpty()) catalogDao.upsertProducts(entities)
+            applyInventory(rows, now, locationNames)
             // فقط پاسخ بدون فیلتر snapshot کامل است. پاسخ کاملِ خالی کاملاً معتبر است
             // (فروشگاه تازه‌راه‌اندازی‌شده) و باید cache سروری قدیمی را حذف نرم کند.
             if (isFullSnapshot) {
-                catalogDao.softDeleteServerProductsMissing(entities.map { it.id }.distinct(), now)
+                markServerProductsMissing(entities.map { it.id }.distinct(), now)
+                reconcileInventorySuppliers(rows)
             }
         }
         if (!sampleLogged && mapped.isNotEmpty()) {
@@ -650,9 +661,21 @@ class SyncRepository(
                 Log.e(TAG, "pull در صفحهٔ $pages ناموفق بود" + ": ${safeErrorLabel(e)}")
                 throw e
             }
-            // Cursor فقط بعد از اعمال موفق تغییرات جلو می‌رود
+            // Backend فعلی supplier را به‌شکل invalidation-only می‌فرستد؛ snapshot را
+            // پیش از تراکنش DB می‌گیریم تا نام‌ها به‌روز شوند و خطای شبکه cursor را جلو نبرد.
+            val supplierSnapshot = if (data.changes.any { it.invalidatesSupplierSnapshot() }) {
+                try {
+                    refreshSupplierSnapshot()
+                } catch (e: Exception) {
+                    Log.w(TAG, "به‌روزرسانی تأمین‌کنندگان ناموفق بود؛ cursor جلو نمی‌رود: ${safeErrorLabel(e)}")
+                    throw e
+                }
+            } else null
+
+            // Cursor فقط بعد از اعمال موفق تغییرات و snapshotهای لازم جلو می‌رود.
             db.withTransaction {
                 applyChanges(data.changes)
+                supplierSnapshot?.let { applySuppliers(it) }
                 syncDao.upsertState(SyncStateEntity(KEY_CURSOR, data.cursor))
             }
             pages++
@@ -663,16 +686,35 @@ class SyncRepository(
         }
     }
 
+    private fun ChangeDto.invalidatesSupplierSnapshot(): Boolean =
+        (entityType.equals("supplier", ignoreCase = true) ||
+            entityType.equals("suppliers", ignoreCase = true)) && payload !is JsonObject
+
+    private suspend fun refreshSupplierSnapshot(): List<JsonElement> = try {
+        api.suppliers()
+    } catch (e: ApiException) {
+        if (e.statusCode == 403 || e.statusCode == 404) {
+            // Some roles cannot call /suppliers; bootstrap is available to all Sync roles.
+            api.bootstrap().suppliers
+                ?: throw IllegalStateException("Backend bootstrap omitted the supplier snapshot")
+        } else {
+            throw e
+        }
+    }
+
     private suspend fun applyChanges(changes: List<ChangeDto>) {
         val now = System.currentTimeMillis()
         changes.forEach { change ->
-            val payload = change.payload?.jsonObject
-            val deleted = change.action.equals("deleted", ignoreCase = true)
+            val payload = change.payload as? JsonObject
+            val deleted = change.action.equals("deleted", ignoreCase = true) ||
+                change.action.equals("delete", ignoreCase = true) ||
+                change.action.equals("removed", ignoreCase = true)
             when (change.entityType.lowercase()) {
                 "product" -> when {
-                    deleted -> catalogDao.softDeleteProduct(change.entityId, now)
-                    payload != null && EntityMapper.isDeleted(payload) ->
+                    deleted || payload?.let { EntityMapper.isDeleted(it) } == true -> {
                         catalogDao.softDeleteProduct(change.entityId, now)
+                        catalogDao.deleteInventorySuppliersForProduct(change.entityId)
+                    }
                     payload != null -> applyCatalogProductChange(payload, now)
                 }
                 "category" -> when {
@@ -685,6 +727,11 @@ class SyncRepository(
                 "brand" -> if (payload != null) {
                     catalogDao.upsertBrands(listOf(EntityMapper.brand(payload, now)))
                 }
+                "supplier", "suppliers" -> applySupplierChange(
+                    entityId = change.entityId,
+                    payload = payload,
+                    deleted = deleted || payload?.let { EntityMapper.isDeleted(it) } == true
+                )
                 "invoice" -> if (payload != null) {
                     val remote = EntityMapper.serverInvoice(payload, now)
                     if (remote.id.isNotBlank()) {
@@ -698,8 +745,13 @@ class SyncRepository(
                 // نسخه‌های قدیمی‌ترِ قرارداد نام inventory را داشتند، بنابراین هر دو
                 // شکل را می‌پذیریم. بدون این حالت، Cursor جلو می‌رفت اما تغییر تعداد
                 // (مثلاً ۹ به ۱۰ از پنل وب) هرگز روی کش Room اعمال نمی‌شد.
-                "inventory", "inventory_item" -> if (payload != null) {
-                    applyInventory(listOf(payload), now, buildLocationNames())
+                "inventory", "inventory_item" -> when {
+                    deleted || payload?.let { EntityMapper.isDeleted(it) } == true -> {
+                        val itemId = JsonPick.text(payload, "id", "_id", "itemId", "inventoryItemId")
+                            .orEmpty().ifBlank { change.entityId }
+                        removeInventorySupplier(itemId)
+                    }
+                    payload != null -> applyInventory(listOf(payload), now, buildLocationNames())
                 }
                 "location", "shelf" -> if (payload != null) {
                     catalogDao.upsertShelves(listOf(EntityMapper.shelf(payload, now)))
@@ -781,6 +833,7 @@ class SyncRepository(
         // locationNames همان نمایهٔ locations بوت‌استرپ است تا برچسب سبد (basketId)
         // حتی قبل از نوشتن جدول shelves هم به‌درستی حل شود.
         applyInventory(inventory, now, locationNames)
+        reconcileInventorySuppliers(inventory)
         if (entities.isNotEmpty() && !sampleLogged) {
             sampleLogged = true
             if (com.hydro.salimvand.BuildConfig.DEBUG) {
@@ -800,62 +853,116 @@ class SyncRepository(
         locationNames: Map<String, String> = emptyMap()
     ) {
         val supplierNames = catalogDao.suppliersOnce().associate { it.id to it.name }
+        val initialAssignments = catalogDao.inventorySuppliersOnce()
+        val assignmentsByItem = initialAssignments.associateBy { it.itemId }.toMutableMap()
+        val assignmentsByProduct = initialAssignments
+            .groupBy { it.productId }
+            .mapValues { (_, rows) -> rows.toMutableList() }
+            .toMutableMap()
+        val productsNeedingSupplierSummary = linkedSetOf<String>()
+
         inventory.forEach { raw ->
+            val rawObject = raw as? JsonObject
+            val productNode = rawObject?.get("product")
             val productId = JsonPick.text(raw, "productId", "product_id").orEmpty()
+                .ifBlank { JsonPick.text(productNode, "id", "_id").orEmpty() }
             if (productId.isBlank()) return@forEach
             val current = catalogDao.product(productId) ?: return@forEach
             val mapped = EntityMapper.product(raw, emptyMap(), emptyMap(), emptyMap(), now)
-            val rawObject = raw as? JsonObject
-            val hasPriceTimestamp = rawObject?.containsKey("priceUpdatedAtJalali") == true
-            // سبد (قرارداد inventory-baskets): کلید غایب یعنی «بدون تغییر» (سرور
-            // قدیمی/payload جزئی)، null صریح یعنی «بدون سبد» و مقدار رشته‌ای یعنی
-            // شناسهٔ سبد جدید که باید به نامِ خوانا ترجمه شود.
+            val itemId = mapped.itemId.trim()
+            val previousAssignment = itemId.takeIf { it.isNotBlank() }
+                ?.let(assignmentsByItem::get)
+            val currentAssignments = assignmentsByProduct[productId].orEmpty()
+
+            // نبود کلید یعنی payload قدیمی/جزئی و باید مقدار همان قلم حفظ شود؛
+            // null یا رشتهٔ خالی صریحاً یعنی «بدون تأمین‌کننده».
+            val supplierKey = listOf("supplierId", "supplier_id", "supplier")
+                .firstOrNull { rawObject?.containsKey(it) == true }
+            val supplierFieldPresent = supplierKey != null
+            val supplierElement = supplierKey?.let { rawObject?.get(it) }
+            val explicitSupplierId = when (supplierElement) {
+                null, JsonNull -> ""
+                is JsonObject -> JsonPick.text(supplierElement, "id", "_id").orEmpty()
+                is JsonPrimitive -> supplierElement.content.trim()
+                else -> mapped.supplierId
+            }.takeUnless { it == "null" }.orEmpty()
+            val supplierId = when {
+                supplierFieldPresent -> explicitSupplierId
+                previousAssignment != null -> previousAssignment.supplierId
+                mapped.supplierId.isNotBlank() -> mapped.supplierId
+                currentAssignments.isEmpty() -> current.supplierId
+                else -> ""
+            }.trim().takeUnless { it == "null" }.orEmpty()
+            val supplierName = when {
+                supplierId.isBlank() -> ""
+                mapped.supplierName.isNotBlank() -> mapped.supplierName
+                !supplierNames[supplierId].isNullOrBlank() -> supplierNames[supplierId].orEmpty()
+                previousAssignment?.supplierId == supplierId -> previousAssignment.supplierName
+                current.supplierId == supplierId -> current.supplierName
+                else -> ""
+            }
             val basketElement = rawObject?.get("basketId")
             val (basketId, basketLabel) = when {
                 basketElement == null -> current.basketId to current.basket
                 basketElement is JsonNull -> "" to ""
                 else -> {
                     val id = (basketElement as? JsonPrimitive)?.content?.trim().orEmpty()
-                        .takeIf { it.isNotBlank() && it != "null" }
-                        .orEmpty()
-                    val label = if (id.isBlank()) {
-                        ""
-                    } else {
+                        .takeIf { it.isNotBlank() && it != "null" }.orEmpty()
+                    val label = if (id.isBlank()) "" else {
                         locationNames[id] ?: if (id == current.basketId) current.basket else ""
                     }
                     id to label
                 }
             }
-            val supplierElement = rawObject?.get("supplierId")
-            val supplierId = when {
-                supplierElement == null -> mapped.supplierId.ifBlank { current.supplierId }
-                supplierElement is JsonNull -> ""
-                else -> (supplierElement as? JsonPrimitive)?.content?.trim().orEmpty()
-            }.takeIf { it.isNotBlank() && it != "null" }.orEmpty()
-            val supplierName = when {
-                supplierId.isBlank() -> ""
-                mapped.supplierName.isNotBlank() -> mapped.supplierName
-                else -> supplierNames[supplierId]
-                    ?: if (supplierId == current.supplierId) current.supplierName else ""
+
+            if (itemId.isNotBlank()) {
+                val nextAssignment = supplierId.takeIf { it.isNotBlank() }?.let {
+                    InventorySupplierEntity(
+                        itemId = itemId,
+                        productId = productId,
+                        supplierId = it,
+                        supplierName = supplierName
+                    )
+                }
+                if (previousAssignment != null && previousAssignment.productId != productId) {
+                    assignmentsByProduct[previousAssignment.productId]
+                        ?.removeAll { it.itemId == itemId }
+                    productsNeedingSupplierSummary += previousAssignment.productId
+                }
+                if (nextAssignment == null) {
+                    if (previousAssignment != null) catalogDao.deleteInventorySupplier(itemId)
+                    assignmentsByItem.remove(itemId)
+                    assignmentsByProduct[productId]?.removeAll { it.itemId == itemId }
+                } else {
+                    catalogDao.upsertInventorySupplier(nextAssignment)
+                    assignmentsByItem[itemId] = nextAssignment
+                    val rowsForProduct = assignmentsByProduct.getOrPut(productId) { mutableListOf() }
+                    rowsForProduct.removeAll { it.itemId == itemId }
+                    rowsForProduct += nextAssignment
+                }
+                productsNeedingSupplierSummary += productId
             }
+
+            // انبار ممکن است چند قلم برای یک محصول داشته باشد؛ فیلدهای اصلیِ
+            // موجودی هنوز همان رفتار cache قبلی را دارند، اما supplier summary
+            // از جدول per-item محاسبه و بعد از پردازش همهٔ ردیف‌ها به‌روز می‌شود.
             catalogDao.upsertProducts(
                 listOf(
                     current.copy(
                         stock = JsonPick.count(raw, "quantity", "qty", "stock") ?: current.stock,
                         itemId = mapped.itemId.ifBlank { current.itemId },
-                        supplierId = supplierId,
-                        supplierName = supplierName,
+                        supplierId = if (itemId.isBlank() && currentAssignments.isEmpty()) supplierId else current.supplierId,
+                        supplierName = if (itemId.isBlank() && currentAssignments.isEmpty()) supplierName else current.supplierName,
                         buyPrice = JsonPick.number(raw, "purchasePrice", "buyPrice") ?: current.buyPrice,
                         sellPrice = JsonPick.number(raw, "salePrice", "sellPrice") ?: current.sellPrice,
                         minStock = JsonPick.count(raw, "minStock", "minimumStock") ?: current.minStock,
                         locationId = JsonPick.text(raw, "locationId", "location_id").orEmpty()
                             .ifBlank { current.locationId },
+                        // سبد (inventory-baskets): غیبت کلید یعنی عدم تغییر؛ null صریح یعنی حذف.
                         basketId = basketId,
                         basket = basketLabel,
-                        // تاریخ شمسی قیمت فقط جلو می‌رود و هرگز به‌صورت مشروع «حذف»
-                        // نمی‌شود؛ بازنویسی با خالی/null (payloadهای بدون تاریخ یا
-                        // قلم‌های دیگرِ همان محصول) badge را می‌پراند در حالی که پنل
-                        // هنوز تاریخ را دارد. پس فقط مقدار غیرخالی جایگزین می‌شود.
+                        // تاریخ شمسی قیمت فقط جلو می‌رود و مقدار خالیِ payloadهای جزئی
+                        // نباید badge معتبر قبلی را پاک کند.
                         priceUpdatedAtJalali = mapped.priceUpdatedAtJalali
                             .ifBlank { current.priceUpdatedAtJalali },
                         updatedAt = now
@@ -863,6 +970,72 @@ class SyncRepository(
                 )
             )
         }
+
+        productsNeedingSupplierSummary.forEach { productId ->
+            val product = catalogDao.product(productId) ?: return@forEach
+            val summary = summarizeInventorySuppliers(assignmentsByProduct[productId].orEmpty())
+            catalogDao.upsertProducts(
+                listOf(product.copy(supplierId = summary.supplierId, supplierName = summary.supplierName))
+            )
+        }
+    }
+
+    private suspend fun refreshSupplierSummary(productId: String) {
+        val product = catalogDao.product(productId) ?: return
+        val summary = summarizeInventorySuppliers(catalogDao.inventorySuppliersForProduct(productId))
+        catalogDao.upsertProducts(
+            listOf(product.copy(supplierId = summary.supplierId, supplierName = summary.supplierName))
+        )
+    }
+
+    private suspend fun applySupplierChange(
+        entityId: String,
+        payload: JsonObject?,
+        deleted: Boolean
+    ) {
+        val mapped = payload?.let { EntityMapper.supplier(it) }
+        val supplierId = mapped?.id?.takeIf { it.isNotBlank() }.orEmpty().ifBlank { entityId.trim() }
+        if (supplierId.isBlank()) return
+        val affectedProducts = catalogDao.productsUsingSupplier(supplierId)
+        if (deleted) {
+            catalogDao.deleteSupplier(supplierId)
+            // نگاشت شناسه را نگه می‌داریم تا اگر supplier دوباره فعال شد،
+            // نام جدید به همان ردیف‌های موجودی برگردد.
+            catalogDao.updateInventorySupplierName(supplierId, "")
+            catalogDao.updateLegacyProductSupplierName(supplierId, "")
+        } else {
+            val supplier = mapped?.takeIf { it.name.isNotBlank() } ?: return
+            catalogDao.upsertSuppliers(listOf(supplier))
+            catalogDao.updateInventorySupplierName(supplierId, supplier.name)
+            catalogDao.updateLegacyProductSupplierName(supplierId, supplier.name)
+        }
+        affectedProducts.forEach { refreshSupplierSummary(it) }
+    }
+
+    private suspend fun removeInventorySupplier(itemId: String) {
+        if (itemId.isBlank()) return
+        val assignment = catalogDao.inventorySupplier(itemId) ?: return
+        catalogDao.deleteInventorySupplier(itemId)
+        refreshSupplierSummary(assignment.productId)
+    }
+
+    /** Keep per-inventory supplier assignments in lockstep with an authoritative full snapshot. */
+    private suspend fun reconcileInventorySuppliers(inventory: List<JsonElement>) {
+        val before = catalogDao.inventorySupplierProductIds()
+        val itemIds = inventory.mapNotNull { raw ->
+            JsonPick.text(raw, "id", "_id", "itemId", "inventoryItemId", "inventory_item_id")
+                ?.takeIf { it.isNotBlank() }
+        }.distinct()
+        val keepIds = itemIds.toHashSet()
+        val staleIds = catalogDao.inventorySuppliersOnce()
+            .asSequence()
+            .map { it.itemId }
+            .filterNot { it in keepIds }
+            .distinct()
+            .toList()
+        staleIds.chunked(500).forEach { catalogDao.deleteInventorySuppliers(it) }
+        val after = catalogDao.inventorySupplierProductIds()
+        (before + after).distinct().forEach { refreshSupplierSummary(it) }
     }
 
     private suspend fun applyCategories(items: List<JsonElement>) {
@@ -882,6 +1055,15 @@ class SyncRepository(
             .distinctBy { it.id }
         catalogDao.clearSuppliers()
         if (entities.isNotEmpty()) catalogDao.upsertSuppliers(entities)
+        catalogDao.refreshLegacyProductSupplierNames()
+
+        // Bootstrap فهرست تأمین‌کنندگان را کامل می‌فرستد؛ نام snapshot ردیف‌های
+        // موجودی را با آن هم‌راستا می‌کنیم، اما ارتباط item→supplier حفظ می‌شود.
+        val names = entities.associate { it.id to it.name }
+        val assignments = catalogDao.inventorySuppliersOnce()
+        val refreshed = assignments.map { it.copy(supplierName = names[it.supplierId].orEmpty()) }
+        if (refreshed.isNotEmpty()) catalogDao.upsertInventorySuppliers(refreshed)
+        assignments.map { it.productId }.distinct().forEach { refreshSupplierSummary(it) }
     }
 
     private suspend fun applyShelves(items: List<JsonElement>) {
@@ -1287,8 +1469,12 @@ class SyncRepository(
     private suspend fun applyAckChanges(ack: OperationAck): Boolean {
         if (ack.changes.isEmpty() && ack.cursor == null) return false
         return try {
+            val supplierSnapshot = if (ack.changes.any { it.invalidatesSupplierSnapshot() }) {
+                refreshSupplierSnapshot()
+            } else null
             db.withTransaction {
                 if (ack.changes.isNotEmpty()) applyChanges(ack.changes)
+                supplierSnapshot?.let { applySuppliers(it) }
                 val next = com.hydro.salimvand.data.remote.AckCursorPolicy.nextCursor(
                     localCursor = syncDao.state(KEY_CURSOR)?.stateValue,
                     changeRevisions = ack.changes.map { it.revision },

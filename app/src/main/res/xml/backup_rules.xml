@@ -1,11 +1,14 @@
-<?xml version="1.0" encoding="utf-8"?><!--
-   قوانین بکاپ خودکار (اندروید ۱۱ و پایین‌تر).
-   طبق بخش ۱۷ نقشهٔ راه: توکن دسترسی، توکن Refresh و شناسهٔ دستگاه هرگز نباید بکاپ شوند.
-   Room عمداً باقی می‌ماند تا صف/پیش‌نویس آفلاین قابل بازیابی باشد؛ چون هویت رمز‌شده در
-   فایل SecureStore بکاپ نمی‌شود، اپ پس از restore مالک را «نامشخص» می‌داند و تا تعیین‌تکلیف
-   صریح، صف را با حساب تازه ارسال نمی‌کند.
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+   بکاپ ابری Android 11 و پایین‌تر: داده‌های تجاری Room شامل مشخصات مشتری، شماره تماس،
+   نشانی، فاکتورها و صف آفلاین است؛ از انتقال خودکار به حساب/دستگاه دیگر جلوگیری می‌کنیم.
+   صف و پیش‌نویس‌های sync‌نشده پس از حذف اپ یا restore دستگاه قبلی قابل بازیابی نیستند؛
+   کاربر باید پیش از تعویض دستگاه، تکمیل همگام‌سازی را بررسی کند.
 -->
 <full-backup-content>
-    <!-- فایلِ ذخیره‌سازی امن (Keystore) از بکاپ خارج است -->
     <exclude domain="sharedpref" path="salimvand_secure.xml" />
+    <exclude domain="database" path="salimvand.db" />
+    <exclude domain="database" path="salimvand.db-wal" />
+    <exclude domain="database" path="salimvand.db-shm" />
+    <exclude domain="database" path="salimvand.db-journal" />
 </full-backup-content>

@@ -16,13 +16,14 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         CategoryEntity::class,
         BrandEntity::class,
         SupplierEntity::class,
+        InventorySupplierEntity::class,
         ShelfEntity::class,
         CustomerEntity::class,
         DraftInvoiceEntity::class,
         ServerInvoiceEntity::class
     ],
-    version = 15,
-    exportSchema = false
+    version = 16,
+    exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
 
@@ -31,6 +32,53 @@ abstract class AppDatabase : RoomDatabase() {
 
     companion object {
         private const val DB_NAME = "salimvand.db"
+
+        /** v1→v2: شناسهٔ موجودیت مرتبط به صف آفلاین افزوده شد. */
+        private val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE sync_queue ADD COLUMN relatedId TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
+        /** v2→v3 فقط شمارهٔ schema را جلو برد؛ جدول‌ها تغییری نداشتند. */
+        private val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) = Unit
+        }
+
+        /** v3→v4: توضیح محصول، برندها و cache فاکتورهای صادرشده. */
+        private val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE products ADD COLUMN description TEXT NOT NULL DEFAULT ''")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS brands (" +
+                        "id TEXT NOT NULL, name TEXT NOT NULL, updatedAt INTEGER NOT NULL, " +
+                        "deletedAt INTEGER, PRIMARY KEY(id))"
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS server_invoices (" +
+                        "id TEXT NOT NULL, number TEXT NOT NULL, customerId TEXT NOT NULL, " +
+                        "customerName TEXT NOT NULL, itemsJson TEXT NOT NULL, itemCount INTEGER NOT NULL, " +
+                        "total INTEGER NOT NULL, paidAmount INTEGER NOT NULL, status TEXT NOT NULL, " +
+                        "createdAt INTEGER NOT NULL, updatedAt INTEGER NOT NULL, PRIMARY KEY(id))"
+                )
+            }
+        }
+
+        /** v4→v5: جایگاه والد و مسیر تصویر در انتظار آپلود روی محصول. */
+        private val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE products ADD COLUMN warehouse TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE products ADD COLUMN pendingImagePath TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
+        /** v5→v6: درخت مکان انبار با شناسهٔ والد و نوع مکان. */
+        private val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE shelves ADD COLUMN parentId TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE shelves ADD COLUMN type TEXT NOT NULL DEFAULT ''")
+            }
+        }
 
         /**
          * فقط یک ستون cache اضافه می‌شود؛ نباید با ارتقای برنامه صف آفلاین و
@@ -178,22 +226,63 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * v15→v16: نگاشت جداگانهٔ تأمین‌کننده برای هر ردیف موجودی؛ دادهٔ تک‌تأمین‌کنندهٔ
+         * قدیمی به ردیف فعلی محصول منتقل می‌شود تا تا زمان refresh چیزی از بین نرود.
+         */
+        private val MIGRATION_15_16 = object : Migration(15, 16) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS inventory_suppliers (" +
+                        "itemId TEXT NOT NULL, productId TEXT NOT NULL, supplierId TEXT NOT NULL, " +
+                        "supplierName TEXT NOT NULL, PRIMARY KEY(itemId))"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_inventory_suppliers_productId " +
+                        "ON inventory_suppliers(productId)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_inventory_suppliers_supplierId " +
+                        "ON inventory_suppliers(supplierId)"
+                )
+                db.execSQL(
+                    "INSERT OR IGNORE INTO inventory_suppliers(itemId, productId, supplierId, supplierName) " +
+                        "SELECT itemId, id, supplierId, supplierName FROM products " +
+                        "WHERE itemId != '' AND supplierId != ''"
+                )
+            }
+        }
+
+        private val ALL_MIGRATIONS: Array<Migration> = arrayOf(
+            MIGRATION_1_2,
+            MIGRATION_2_3,
+            MIGRATION_3_4,
+            MIGRATION_4_5,
+            MIGRATION_5_6,
+            MIGRATION_6_7,
+            MIGRATION_7_8,
+            MIGRATION_8_9,
+            MIGRATION_9_10,
+            MIGRATION_10_11,
+            MIGRATION_11_12,
+            MIGRATION_12_13,
+            MIGRATION_13_14,
+            MIGRATION_14_15,
+            MIGRATION_15_16
+        )
+
         fun build(context: Context): AppDatabase =
             Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, DB_NAME)
-                .addMigrations(
-                    MIGRATION_6_7,
-                    MIGRATION_7_8,
-                    MIGRATION_8_9,
-                    MIGRATION_9_10,
-                    MIGRATION_10_11,
-                    MIGRATION_11_12,
-                    MIGRATION_12_13,
-                    MIGRATION_13_14,
-                    MIGRATION_14_15
-                )
+                .addMigrations(*ALL_MIGRATIONS)
                 // از fallback مخرب هنگام ارتقا استفاده نمی‌کنیم: اگر مسیر مهاجرت
                 // جا افتاده باشد، خطا باید آشکار شود نه اینکه صف/پیش‌نویس کاربر پاک شود.
                 // فقط downgrade صریح (نصب نسخهٔ قدیمی‌تر) اجازهٔ ساخت DB تازه دارد.
+                .fallbackToDestructiveMigrationOnDowngrade()
+                .build()
+
+        internal fun buildForMigrationTest(context: Context, name: String): AppDatabase =
+            Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, name)
+                .addMigrations(*ALL_MIGRATIONS)
                 .fallbackToDestructiveMigrationOnDowngrade()
                 .build()
     }

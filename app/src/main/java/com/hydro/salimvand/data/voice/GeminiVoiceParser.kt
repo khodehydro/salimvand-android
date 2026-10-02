@@ -84,7 +84,8 @@ class GeminiVoiceParser(
         client.newCall(request).execute().use { response ->
             val raw = response.body?.string().orEmpty()
             if (!response.isSuccessful) {
-                throw IllegalStateException("Gemini HTTP ${response.code}: ${raw.take(300)}")
+                // Provider errors can echo request fragments or key metadata; never expose raw body.
+                throw IllegalStateException("Gemini HTTP ${response.code}")
             }
             val text = json.parseToJsonElement(raw).jsonObject["candidates"]
                 ?.jsonArray?.firstOrNull()?.jsonObject
