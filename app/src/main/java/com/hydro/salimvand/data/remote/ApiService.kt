@@ -1,6 +1,7 @@
 package com.hydro.salimvand.data.remote
 
 import android.util.Log
+import com.hydro.salimvand.BuildConfig
 import com.hydro.salimvand.data.InvoicePublicLink
 import com.hydro.salimvand.data.SecureStore
 import kotlinx.coroutines.Dispatchers
@@ -117,18 +118,18 @@ class ApiService(private val store: SecureStore) {
         // «کل − سرور» تقریب تأخیر شبکه (DNS/TLS/RTT/دانلود) می‌شود تا کندی‌ها
         // همیشه تفکیک‌شده در لاگ ثبت شوند (شبکه یا سرور؟).
         val serverMs = parseServerTimeMs(response.header("X-Response-Time"))
-        logTiming(response.request.method, response.request.url.encodedPath, code, totalMs, serverMs, raw.length)
-        return RawResponse(code, raw, response.request.method, response.request.url.toString())
+        logTiming(response.request.method, code, totalMs, serverMs, raw.length)
+        return RawResponse(code, raw, response.request.method)
     }
 
-    private fun logTiming(method: String, path: String, code: Int, totalMs: Long, serverMs: Long?, bodyBytes: Int) {
+    private fun logTiming(method: String, code: Int, totalMs: Long, serverMs: Long?, bodyBytes: Int) {
         val network = serverMs?.let { (totalMs - it).coerceAtLeast(0) }
         val detail = if (serverMs != null) "total=${totalMs}ms server=${serverMs}ms network=${network}ms"
         else "total=${totalMs}ms server=? network=?"
-        val line = "SalimvandNet ⏱ $method $path -> $code $detail size=${bodyBytes}B"
-        println(line)
-        // درخواست‌های واقعاً کند جداگانه هم به Logcat سطح Warning می‌روند
-        if (totalMs >= 3000) Log.w(TAG, line)
+        val line = "SalimvandNet ⏱ $method -> $code $detail size=${bodyBytes}B"
+        // فقط metadata بی‌حساس ثبت می‌شود؛ مسیرهای حاوی شناسه هم وارد Logcat نمی‌شوند.
+        if (BuildConfig.DEBUG) Log.d(TAG, line)
+        if (totalMs >= 3000) Log.w(TAG, "درخواست شبکه کند بود: $method -> $code size=${bodyBytes}B")
     }
 
     /** بدنه را کامل می‌خواند و برای همهٔ endpointها خطای HTTP یک‌شکل می‌سازد. */
@@ -136,8 +137,8 @@ class ApiService(private val store: SecureStore) {
         val code = raw.code
         val body = raw.body
         if (code !in 200..299) {
-            // برای دیباگ سریع‌تر در لاگ‌کت، URL + کد + خطای سرور لاگ می‌شود (بدون هدر Authorization)
-            Log.w(TAG, "HTTP $code ${raw.method} ${raw.url}: ${body.take(400)}")
+            // متن خام خطا ممکن است شماره/نام مشتری یا اطلاعات فاکتور داشته باشد؛ در Logcat نمی‌رود.
+            Log.w(TAG, "HTTP $code ${raw.method}; responseBytes=${body.length}")
             throw ApiException(code, body)
         }
         return body
@@ -146,8 +147,7 @@ class ApiService(private val store: SecureStore) {
     private data class RawResponse(
         val code: Int,
         val body: String,
-        val method: String,
-        val url: String
+        val method: String
     )
 
     private inline fun <reified T> parse(raw: RawResponse): T {
@@ -174,25 +174,20 @@ class ApiService(private val store: SecureStore) {
         val payload = json.encodeToString<B>(body)
         val url = ApiConfig.url(path)
         val isSyncOp = path == ApiConfig.SYNC_OPERATIONS || path == ApiConfig.SYNC_OPERATIONS_BATCH
-        if (isSyncOp) {
-            println("SalimvandSync → HTTP POST $url payload=${payload.take(800)}")
+        if (isSyncOp && BuildConfig.DEBUG) {
+            Log.d(TAG, "Sync POST ${path.substringBefore('?')} payloadBytes=${payload.length}")
         }
         val raw: RawResponse = try {
             call(url, "POST", payload)
         } catch (e: ApiException) {
-            if (isSyncOp) {
-                println("SalimvandSync → HTTP-EX ApiException status=${e.statusCode} body=${e.message.take(800)}")
-            }
+            if (isSyncOp) Log.w(TAG, "Sync POST rejected: HTTP ${e.statusCode}")
             throw e
         } catch (e: Exception) {
-            if (isSyncOp) {
-                println("SalimvandSync → HTTP-EX ${e.javaClass.simpleName}: ${e.message}")
-                e.printStackTrace()
-            }
+            if (isSyncOp) Log.w(TAG, "Sync POST failed: ${e.javaClass.simpleName}")
             throw e
         }
-        if (isSyncOp) {
-            println("SalimvandSync ← HTTP ${raw.code} ${raw.method} ${raw.url} body=${raw.body.take(1500)}")
+        if (isSyncOp && BuildConfig.DEBUG) {
+            Log.d(TAG, "Sync response HTTP ${raw.code}; responseBytes=${raw.body.length}")
         }
         return parse<T>(raw)
     }
@@ -286,7 +281,7 @@ class ApiService(private val store: SecureStore) {
             Log.i(TAG, "نشست با موفقیت تمدید شد")
             true
         } catch (e: Exception) {
-            Log.w(TAG, "تمدید نشست ناموفق بود", e)
+            Log.w(TAG, "تمدید نشست ناموفق بود: ${e.javaClass.simpleName}")
             false
         }
     }
@@ -305,6 +300,18 @@ class ApiService(private val store: SecureStore) {
 
     /** مشخصات کامل یک محصول: GET /products/{id}. */
     suspend fun productDetail(productId: String): JsonObject = get(ApiConfig.productDetail(productId))
+
+    /** انتشار محصول در کانال‌های تلگرام و بله؛ endpoint مطابق پنل وب است. */
+    suspend fun publishProduct(productId: String): ProductPublishResult {
+        val raw = responseBodyOrThrow(
+            call(ApiConfig.url(ApiConfig.productPublish(productId)), "POST", "{}")
+        )
+        val element = if (raw.isBlank()) JsonObject(emptyMap()) else json.parseToJsonElement(raw)
+        return json.decodeFromJsonElement(
+            json.serializersModule.serializer<ProductPublishResult>(),
+            dataNode(element)
+        )
+    }
 
     /** جست‌وجو با بارکد: GET /inventory/barcode/{barcode}. */
     suspend fun barcodeLookup(barcode: String): JsonObject = get(ApiConfig.barcodeLookup(barcode))
@@ -435,14 +442,13 @@ class ApiService(private val store: SecureStore) {
                 val totalMs = (System.nanoTime() - startedAt) / 1_000_000
                 logTiming(
                     r.request.method,
-                    r.request.url.encodedPath,
                     code,
                     totalMs,
                     parseServerTimeMs(r.header("X-Response-Time")),
                     bodyStr.length
                 )
                 if (code !in 200..299) {
-                    Log.w(TAG, "HTTP $code ${r.request.method} ${r.request.url}: ${bodyStr.take(400)}")
+                    Log.w(TAG, "HTTP $code ${r.request.method}; uploadResponseBytes=${bodyStr.length}")
                     throw ApiException(code, bodyStr)
                 }
                 bodyStr

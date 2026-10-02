@@ -95,6 +95,7 @@ import com.hydro.salimvand.ui.components.InfoPill
 import com.hydro.salimvand.ui.components.SquareIconButton
 import com.hydro.salimvand.ui.components.StockLevel
 import com.hydro.salimvand.ui.components.StockProgress
+import com.hydro.salimvand.ui.components.SupplierBadge
 import com.hydro.salimvand.ui.components.SyncBadge
 import com.hydro.salimvand.ui.components.bouncyClick
 import com.hydro.salimvand.ui.icons.categoryIcon
@@ -915,6 +916,10 @@ private fun ProductCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+                if (product.supplierName.isNotBlank()) {
+                    Spacer(modifier = Modifier.height(5.dp))
+                    SupplierBadge(name = product.supplierName)
+                }
                 Spacer(modifier = Modifier.height(5.dp))
                 // قفسه و سبد در دو بجِ جدا تا آدرس‌ها با هم قاطی نشوند:
                 // قفسه (با انبار) خاکستری با آیکن قفسه، سبد رنگی با آیکن سبد.

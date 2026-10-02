@@ -53,6 +53,9 @@ object ApiConfig {
     const val LOCATIONS = "/locations"
     const val PRODUCTS = "/products"
 
+    /** انتشار محصول در تلگرام و بله: POST /products/{id}/publish */
+    fun productPublish(productId: String): String = "/products/$productId/publish"
+
     /** جست‌وجو با بارکد: GET /inventory/barcode/{barcode} */
     fun barcodeLookup(barcode: String): String = "/inventory/barcode/$barcode"
 

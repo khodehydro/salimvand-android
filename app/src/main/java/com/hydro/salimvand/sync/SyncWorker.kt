@@ -5,6 +5,8 @@ import android.util.Log
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.hydro.salimvand.data.ServiceLocator
+import com.hydro.salimvand.data.remote.ApiException
+import kotlinx.coroutines.CancellationException
 
 /**
  * اجرای همگام‌سازی در پس‌زمینه.
@@ -20,8 +22,11 @@ class SyncWorker(appContext: Context, params: WorkerParameters) : CoroutineWorke
         return try {
             repository.syncOnce()
             Result.success()
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
-            Log.w(TAG, "همگام‌سازی ناموفق بود", e)
+            val reason = if (e is ApiException) "HTTP ${e.statusCode}" else e.javaClass.simpleName
+            Log.w(TAG, "همگام‌سازی ناموفق بود: $reason")
             if (runAttemptCount < MAX_ATTEMPTS) Result.retry() else Result.failure()
         }
     }

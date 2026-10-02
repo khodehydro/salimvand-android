@@ -81,6 +81,9 @@ data class ProductEntity(
     val barcode: String = "",
     val categoryId: String = "",
     val brand: String = "",
+    /** شناسه و نام تأمین‌کنندهٔ قلم موجودی که برای این محصول در کش نمایش داده می‌شود. */
+    val supplierId: String = "",
+    val supplierName: String = "",
     val shelf: String = "",
     /** انبار/مکان والد قفسه */
     val warehouse: String = "",
@@ -136,6 +139,13 @@ data class BrandEntity(
     val name: String = "",
     val updatedAt: Long = 0L,
     val deletedAt: Long? = null
+)
+
+/** گزینه‌های تأمین‌کننده برای انتخاب آفلاین در فرم ایجاد محصول. */
+@Entity(tableName = "suppliers")
+data class SupplierEntity(
+    @PrimaryKey val id: String,
+    val name: String = ""
 )
 
 /**

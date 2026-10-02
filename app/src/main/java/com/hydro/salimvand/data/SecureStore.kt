@@ -78,8 +78,14 @@ class SecureStore(context: Context) {
         get() = prefs.getString(KEY_USER_ROLE, null)
         set(value) = prefs.edit { if (value == null) remove(KEY_USER_ROLE) else putString(KEY_USER_ROLE, value) }
 
+    /** کلید هویتِ مالک cache (شناسهٔ سرور، یا نام کاربری نرمال‌شده برای سرور قدیمی). */
+    var accountKey: String?
+        get() = prefs.getString(KEY_ACCOUNT_KEY, null)
+        set(value) = prefs.edit { if (value.isNullOrBlank()) remove(KEY_ACCOUNT_KEY) else putString(KEY_ACCOUNT_KEY, value.trim()) }
+
     fun isLoggedIn(): Boolean = !accessToken.isNullOrBlank()
 
+    /** توکن‌ها پاک می‌شوند ولی هویت مالک cache برای تشخیص تعویض حساب حفظ می‌شود. */
     fun clearSession() = prefs.edit {
         remove(KEY_ACCESS)
         remove(KEY_REFRESH)
@@ -87,6 +93,9 @@ class SecureStore(context: Context) {
         remove(KEY_USER_ROLE)
         putBoolean(KEY_DEVICE_REGISTERED, false)
     }
+
+    /** فقط پس از پاک‌سازی صریح cache همان حساب صدا زده می‌شود. */
+    fun clearAccountIdentity() = prefs.edit { remove(KEY_ACCOUNT_KEY) }
 
     companion object {
         private const val PREFS_NAME = "salimvand_secure"
@@ -96,6 +105,7 @@ class SecureStore(context: Context) {
         private const val KEY_DEVICE_REGISTERED = "device_registered"
         private const val KEY_USER_NAME = "user_name"
         private const val KEY_USER_ROLE = "user_role"
+        private const val KEY_ACCOUNT_KEY = "account_key"
         private const val KEY_USERNAME = "saved_username"
         private const val KEY_PASSWORD = "saved_password"
         private const val KEY_REMEMBER = "remember_credentials"

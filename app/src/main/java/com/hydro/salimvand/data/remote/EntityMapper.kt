@@ -11,6 +11,7 @@ import com.hydro.salimvand.data.local.CustomerEntity
 import com.hydro.salimvand.data.local.ProductEntity
 import com.hydro.salimvand.data.local.ServerInvoiceEntity
 import com.hydro.salimvand.data.local.ShelfEntity
+import com.hydro.salimvand.data.local.SupplierEntity
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -119,6 +120,11 @@ object EntityMapper {
 
         val categoryNode = pickChild(scopes, "category", "categoryInfo")
         val locationNode = pickChild(scopes, "location", "shelf", "locationInfo")
+        val supplierNode = pickChild(scopes, "supplier")
+        val supplierId = pickText(scopes, "supplierId", "supplier_id")
+            .orEmpty().ifBlank { idOf(supplierNode) }
+        val supplierName = (supplierNode as? JsonObject)
+            ?.let { JsonPick.text(it, "name", "title", "label") }.orEmpty()
 
         // سبد: شناسه از basketId (یا شیء تو در توی basket) و برچسب از نمایهٔ مکان‌ها؛
         // نامِ داخل خود payload (GET /inventory/items سبد را include می‌کند) پشتیبان
@@ -168,6 +174,8 @@ object EntityMapper {
             categoryId = JsonPick.text(raw, "categoryId", "category_id").orEmpty()
                 .ifBlank { idOf(categoryNode) },
             brand = pickText(scopes, "brand", "brandName", "brandTitle", "manufacturer", "make").orEmpty(),
+            supplierId = supplierId,
+            supplierName = supplierName,
             shelf = shelf,
             warehouse = warehouse,
             basket = basket,
@@ -217,6 +225,8 @@ object EntityMapper {
         unit = cached.unit,
         itemId = cached.itemId,
         locationId = cached.locationId,
+        supplierId = cached.supplierId,
+        supplierName = cached.supplierName,
         pendingImagePath = cached.pendingImagePath
     )
 
@@ -313,6 +323,18 @@ object EntityMapper {
             name = name,
             updatedAt = now,
             deletedAt = deletedAt(raw, now)
+        )
+    }
+
+    fun supplier(raw: JsonElement): SupplierEntity {
+        if (raw is JsonPrimitive) {
+            val name = raw.content.trim()
+            return SupplierEntity(id = name, name = name)
+        }
+        val name = JsonPick.text(raw, "name", "title", "label").orEmpty()
+        return SupplierEntity(
+            id = JsonPick.text(raw, "id", "_id").orEmpty().ifBlank { name },
+            name = name
         )
     }
 

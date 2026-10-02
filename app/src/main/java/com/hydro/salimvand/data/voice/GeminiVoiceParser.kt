@@ -107,8 +107,8 @@ class GeminiVoiceParser(
     }
 
     companion object {
-        /** مدل سبک و رایگان — برای این کار کاملاً کافی است */
-        const val DEFAULT_MODEL = "gemini-2.0-flash"
+        /** شناسهٔ پایدار فعلی Gemini Flash؛ 2.0 Flash در ۱ ژوئن ۲۰۲۶ خاموش شد. */
+        const val DEFAULT_MODEL = "gemini-3.8-flash"
         private val JSON_TYPE = "application/json".toMediaType()
         private val PROMPT = """
 تو دستیار ثبت فاکتور یک فروشگاه لوازم یدکی خودرو هستی.

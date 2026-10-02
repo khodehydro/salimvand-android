@@ -81,6 +81,8 @@ data class BootstrapData(
     val deviceId: String? = null,
     val categories: List<JsonElement> = emptyList(),
     val brands: List<JsonElement> = emptyList(),
+    /** در سرورهای جدید از Bootstrap می‌آید؛ null یعنی پاسخ قدیمی و empty یعنی فهرست خالی. */
+    val suppliers: List<JsonElement>? = null,
     val locations: List<JsonElement> = emptyList(),
     val products: List<JsonElement> = emptyList(),
     val inventory: List<JsonElement> = emptyList(),
@@ -142,6 +144,7 @@ data class ProductDto(
     val categoryId: String? = null,
     val brandId: String? = null,
     val brand: String? = null,
+    val supplierId: String? = null,
     val locationId: String? = null,
     val shelfId: String? = null,
     val stock: JsonElement? = null,
@@ -168,6 +171,7 @@ data class InventoryDto(
     val locationId: String? = null,
     /** سبدِ زیر قفسهٔ این قلم (null یعنی روی خود قفسه) — قرارداد inventory-baskets */
     val basketId: String? = null,
+    val supplierId: String? = null,
     val quantity: JsonElement? = null,
     val updatedAt: String? = null,
     val deletedAt: String? = null
@@ -203,6 +207,31 @@ data class InvoiceOptions(
     val storePhone: String = "",
     val storeLogoUrl: String = ""
 )
+
+/** نتیجهٔ ارسال اعلان محصول برای یکی از کانال‌های تلگرام یا بله. */
+@Serializable
+data class PublishChannelResult(
+    val ok: Boolean = false,
+    val skipped: Boolean = false,
+    val reason: String? = null
+)
+
+/** پاسخ POST /products/{id}/publish مطابق پنل سایت. */
+@Serializable
+data class ProductPublishResult(
+    val caption: String = "",
+    val telegram: PublishChannelResult = PublishChannelResult(),
+    val bale: PublishChannelResult = PublishChannelResult()
+) {
+    fun summary(productName: String): String {
+        fun label(channelName: String, channel: PublishChannelResult): String = when {
+            channel.skipped -> "$channelName: پیکربندی نشده"
+            channel.ok -> "$channelName: ارسال شد ✓"
+            else -> "$channelName: خطا — ${channel.reason?.takeIf { it.isNotBlank() } ?: "دلیل نامشخص"}"
+        }
+        return "انتشار «$productName» — ${label("تلگرام", telegram)} · ${label("بله", bale)}"
+    }
+}
 
 /** درخواست آنلاین مرجوعی یک ردیف فاکتور (قرارداد POST /invoices/:id/returns). */
 @Serializable

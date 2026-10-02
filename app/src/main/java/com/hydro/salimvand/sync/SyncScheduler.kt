@@ -40,4 +40,11 @@ object SyncScheduler {
         WorkManager.getInstance(context.applicationContext)
             .enqueueUniquePeriodicWork(UNIQUE_PERIODIC, ExistingPeriodicWorkPolicy.KEEP, request)
     }
+
+    /** خروج/تعویض حساب: Worker قبلی نباید با نشست بعدی به صف قدیمی دست بزند. */
+    fun cancelForAccountChange(context: Context) {
+        val workManager = WorkManager.getInstance(context.applicationContext)
+        workManager.cancelUniqueWork(UNIQUE_ONCE)
+        workManager.cancelUniquePeriodicWork(UNIQUE_PERIODIC)
+    }
 }

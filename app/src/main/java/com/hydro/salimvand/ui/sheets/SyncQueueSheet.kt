@@ -21,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.hydro.salimvand.BuildConfig
 import com.hydro.salimvand.data.ConflictDecision
 import com.hydro.salimvand.data.OperationLog
 import com.hydro.salimvand.data.SyncConflict
@@ -150,12 +151,14 @@ fun SyncQueueContent(state: AppState) {
 
         Spacer(modifier = Modifier.height(8.dp))
 
-        AppButton(
-            text = "شبیه‌سازی تضاد (تست رابط)",
-            onClick = { state.simulateConflict() },
-            variant = AppButtonVariant.Outline,
-            modifier = Modifier.fillMaxWidth()
-        )
+        if (BuildConfig.DEBUG) {
+            AppButton(
+                text = "شبیه‌سازی تضاد (تست رابط)",
+                onClick = { state.simulateConflict() },
+                variant = AppButtonVariant.Outline,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
         Spacer(modifier = Modifier.height(6.dp))
         Text(
             text = "تضادها از GET /api/v1/sync/conflicts خوانده می‌شوند و تصمیم شما با POST به سرور ارسال می‌گردد.",

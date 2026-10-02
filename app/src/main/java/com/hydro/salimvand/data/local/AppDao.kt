@@ -37,6 +37,16 @@ interface SyncDao {
     )
     fun observePendingCount(): Flow<Int>
 
+    /** کارهای صف‌شده‌ای که خروج یا تعویض حساب نباید بی‌هشدار پاک کند. */
+    @Query("SELECT COUNT(*) FROM sync_queue WHERE status NOT IN ('applied','conflict')")
+    suspend fun outstandingOperationCount(): Int
+
+    @Query(
+        "SELECT (SELECT COUNT(*) FROM sync_queue) + " +
+            "(SELECT COUNT(*) FROM sync_conflicts) + (SELECT COUNT(*) FROM sync_state)"
+    )
+    suspend fun localSyncDataCount(): Int
+
     @Query("SELECT * FROM sync_queue WHERE operationId = :operationId LIMIT 1")
     suspend fun byOperationId(operationId: String): SyncQueueEntity?
 
@@ -82,6 +92,9 @@ interface SyncDao {
     @Upsert
     suspend fun upsertConflict(entity: SyncConflictEntity)
 
+    @Query("SELECT COUNT(*) FROM sync_conflicts WHERE status IN ('open','resolving')")
+    suspend fun outstandingConflictCount(): Int
+
     /** 409 Sync سرور یک conflict واقعی می‌سازد؛ placeholder محلیِ هم‌عملیات حذف می‌شود. */
     @Query("DELETE FROM sync_conflicts WHERE operationId = :operationId AND id LIKE 'local-%'")
     suspend fun deleteLocalConflictForOperation(operationId: String)
@@ -90,6 +103,14 @@ interface SyncDao {
 /** دسترسی به داده‌های کش‌شده (محصولات، دسته‌ها، قفسه‌ها، مشتریان، پیش‌نویس‌ها) */
 @Dao
 interface CatalogDao {
+
+    @Query(
+        "SELECT (SELECT COUNT(*) FROM products) + (SELECT COUNT(*) FROM categories) + " +
+            "(SELECT COUNT(*) FROM brands) + (SELECT COUNT(*) FROM suppliers) + " +
+            "(SELECT COUNT(*) FROM shelves) + (SELECT COUNT(*) FROM customers) + " +
+            "(SELECT COUNT(*) FROM server_invoices) + (SELECT COUNT(*) FROM draft_invoices)"
+    )
+    suspend fun localAccountDataCount(): Int
 
     @Query("SELECT * FROM products WHERE deletedAt IS NULL ORDER BY name ASC")
     fun observeProducts(): Flow<List<ProductEntity>>
@@ -114,6 +135,12 @@ interface CatalogDao {
 
     @Query("UPDATE products SET deletedAt = :deletedAt WHERE id = :id")
     suspend fun softDeleteProduct(id: String, deletedAt: Long)
+
+    @Query("SELECT COUNT(*) FROM products WHERE isLocalDraft = 1 AND deletedAt IS NULL")
+    suspend fun pendingProductDraftCount(): Int
+
+    @Query("SELECT COUNT(*) FROM products WHERE pendingImagePath != ''")
+    suspend fun pendingImageCount(): Int
 
     /**
      * /inventory/items بدون فیلتر snapshot کامل اقلام فعال است. هر محصول
@@ -144,6 +171,29 @@ interface CatalogDao {
     @Upsert
     suspend fun upsertBrands(items: List<BrandEntity>)
 
+    @Query("UPDATE brands SET deletedAt = :deletedAt WHERE id = :id")
+    suspend fun softDeleteBrand(id: String, deletedAt: Long)
+
+    // ---- تأمین‌کنندگان ----
+
+    @Query("SELECT * FROM suppliers ORDER BY name ASC")
+    fun observeSuppliers(): Flow<List<SupplierEntity>>
+
+    @Query("SELECT * FROM suppliers")
+    suspend fun suppliersOnce(): List<SupplierEntity>
+
+    @Query("DELETE FROM suppliers WHERE id = :id")
+    suspend fun deleteSupplier(id: String)
+
+    @Query("UPDATE products SET supplierId = '', supplierName = '' WHERE supplierId = :id")
+    suspend fun clearSupplierReferences(id: String)
+
+    @Upsert
+    suspend fun upsertSuppliers(items: List<SupplierEntity>)
+
+    @Query("DELETE FROM suppliers")
+    suspend fun clearSuppliers()
+
     // ---- فاکتورهای صادرشدهٔ سرور ----
 
     @Query("SELECT * FROM server_invoices ORDER BY createdAt DESC LIMIT 200")
@@ -155,6 +205,9 @@ interface CatalogDao {
     @Upsert
     suspend fun upsertServerInvoices(items: List<ServerInvoiceEntity>)
 
+    @Query("DELETE FROM server_invoices WHERE id = :id")
+    suspend fun deleteServerInvoice(id: String)
+
     // ---- قفسه‌ها / مکان‌ها ----
 
     @Query("SELECT * FROM shelves WHERE deletedAt IS NULL")
@@ -165,6 +218,9 @@ interface CatalogDao {
 
     @Upsert
     suspend fun upsertShelves(items: List<ShelfEntity>)
+
+    @Query("UPDATE shelves SET deletedAt = :deletedAt WHERE id = :id")
+    suspend fun softDeleteShelf(id: String, deletedAt: Long)
 
     /** پاک‌کردن مکان‌هایی که سرور حذف نرم کرده است (تا در فهرست اپ نمانند) */
     @Query("DELETE FROM shelves WHERE id IN (:ids)")
@@ -182,6 +238,9 @@ interface CatalogDao {
     @Upsert
     suspend fun upsertCustomers(items: List<CustomerEntity>)
 
+    @Query("UPDATE customers SET deletedAt = :deletedAt WHERE id = :id")
+    suspend fun softDeleteCustomer(id: String, deletedAt: Long)
+
     // ---- پیش‌نویس فاکتور ----
 
     @Query("SELECT * FROM draft_invoices ORDER BY createdAt DESC LIMIT 100")
@@ -195,6 +254,10 @@ interface CatalogDao {
 
     @Upsert
     suspend fun upsertDraft(entity: DraftInvoiceEntity)
+
+    /** پیش‌نویس‌های فاکتور حل‌نشده؛ خروج نباید آن‌ها را بی‌هشدار پاک کند. */
+    @Query("SELECT COUNT(*) FROM draft_invoices WHERE status != 'applied'")
+    suspend fun outstandingDraftInvoiceCount(): Int
 
     @Query("DELETE FROM draft_invoices WHERE id = :id")
     suspend fun deleteDraft(id: String)

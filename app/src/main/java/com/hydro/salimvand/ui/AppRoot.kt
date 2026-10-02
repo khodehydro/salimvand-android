@@ -12,6 +12,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AddCircleOutline
 import androidx.compose.material.icons.outlined.Inbox
 import androidx.compose.material.icons.outlined.Receipt
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -56,6 +59,73 @@ fun AppRoot(state: AppState) {
     when (state.authState) {
         AuthState.LOGGED_IN -> MainShell(state)
         AuthState.LOGGED_OUT, AuthState.LOGGING_IN -> LoginScreen(state)
+    }
+
+    state.logoutWarning?.let { pending ->
+        AlertDialog(
+            onDismissRequest = { if (!state.logoutBusy) state.cancelLogout() },
+            title = { Text("کارهای محلی هنوز حل نشده‌اند") },
+            text = {
+                Column {
+                    Text(
+                        "${pending.operations} عملیات صف، ${pending.invoiceDrafts} پیش‌نویس فاکتور، " +
+                            "${pending.productDrafts} پیش‌نویس محصول، ${pending.pendingImages} تصویرِ ارسال‌نشده و " +
+                            "${pending.conflicts} تضاد باز وجود دارد. " +
+                            "ابتدا همگام‌سازی کنید؛ حذف و خروج این موارد را برای همیشه از دستگاه پاک می‌کند."
+                    )
+                    TextButton(onClick = { state.discardAndLogout() }, enabled = !state.logoutBusy) {
+                        Text("با حذف دائمی، خروج انجام شود")
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { state.syncThenLogout() }, enabled = !state.logoutBusy) {
+                    Text(if (state.logoutBusy) "در حال بررسی…" else "همگام‌سازی و خروج")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { state.cancelLogout() }, enabled = !state.logoutBusy) {
+                    Text("انصراف")
+                }
+            }
+        )
+    }
+
+    state.accountSwitchWarning?.let { pending ->
+        AlertDialog(
+            onDismissRequest = { if (!state.logoutBusy) state.cancelAccountSwitch() },
+            title = { Text("تعویض حساب متوقف شد") },
+            text = {
+                if (state.accountSwitchPreviousOwnerKnown) {
+                    Text(
+                        "صف هنوز ${pending.operations} عملیات، ${pending.invoiceDrafts} پیش‌نویس فاکتور، " +
+                            "${pending.productDrafts} پیش‌نویس محصول، ${pending.pendingImages} تصویرِ ارسال‌نشده و " +
+                            "${pending.conflicts} تضاد باز از حساب قبلی دارد. " +
+                            "برای جلوگیری از ارسال آن‌ها با حساب اشتباه، با حساب قبلی وارد شوید و همگام کنید؛ " +
+                            "یا فقط اگر از حذف دائمی مطمئن هستید داده‌های قبلی را پاک کنید."
+                    )
+                } else {
+                    Text(
+                        "این دستگاه ${pending.operations} عملیات، ${pending.invoiceDrafts} پیش‌نویس فاکتور، " +
+                            "${pending.productDrafts} پیش‌نویس محصول، ${pending.pendingImages} تصویرِ ارسال‌نشده و " +
+                            "${pending.conflicts} تضاد باز دارد، " +
+                            "اما هویت مالک قبلی پس از نصب/بازیابی قابل تشخیص نیست. برای جلوگیری از ارسال ناخواسته، " +
+                            "نمی‌توان همگام‌سازی را به حساب فعلی نسبت داد؛ تنها راه ادامه، حذف صریح داده‌های محلی است."
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { state.discardPreviousAccountDataForSwitch() },
+                    enabled = !state.logoutBusy
+                ) { Text("حذف دادهٔ حساب قبلی") }
+            },
+            dismissButton = {
+                TextButton(onClick = { state.cancelAccountSwitch() }, enabled = !state.logoutBusy) {
+                    Text("بازگشت به ورود")
+                }
+            }
+        )
     }
 }
 

@@ -1,5 +1,6 @@
 package com.hydro.salimvand.state
 
+import com.hydro.salimvand.BuildConfig
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -13,10 +14,13 @@ import com.hydro.salimvand.data.CategoryIcon
 import com.hydro.salimvand.data.InvoiceDraftView
 import com.hydro.salimvand.data.InvoicePublicLink
 import com.hydro.salimvand.data.InventorySummary
+import com.hydro.salimvand.data.PendingLocalWork
+import com.hydro.salimvand.data.AccountSwitchBlockedException
 import com.hydro.salimvand.data.ProductStatus
 import com.hydro.salimvand.data.SecureStore
 import com.hydro.salimvand.data.ShelfSyncReport
 import com.hydro.salimvand.data.ShelfTargets
+import com.hydro.salimvand.data.Supplier
 import com.hydro.salimvand.data.ServerInvoice
 import com.hydro.salimvand.data.ServiceLocator
 import com.hydro.salimvand.data.StockTransaction
@@ -120,6 +124,16 @@ class AppState(private val scope: CoroutineScope) {
     var toast by mutableStateOf<String?>(null)
         private set
 
+    /** وضعیت فراخوانی مستقیم انتشار محصول در کانال‌ها. */
+    var publishingProductId by mutableStateOf<String?>(null)
+        private set
+    var productPublishFeedback by mutableStateOf<String?>(null)
+        private set
+    private var productPublishFeedbackId by mutableStateOf<String?>(null)
+
+    fun productPublishFeedbackFor(productId: String): String? =
+        productPublishFeedback.takeIf { productPublishFeedbackId == productId }
+
     // ---------- داده ----------
     var products by mutableStateOf(DemoData.products)
         private set
@@ -128,6 +142,7 @@ class AppState(private val scope: CoroutineScope) {
     val shelves = mutableStateListOf<Shelf>().apply { addAll(DemoData.shelves) }
     val customers = mutableStateListOf<Customer>().apply { addAll(DemoData.customers) }
     val brands = mutableStateListOf<Brand>()
+    val suppliers = mutableStateListOf<Supplier>()
 
     /**
      * آیا این فهرست‌ها از سرور آمده‌اند یا هنوز نمونه‌اند؟
@@ -301,6 +316,9 @@ class AppState(private val scope: CoroutineScope) {
         get() = (currentInvoiceTotal - currentInvoicePaidAmount).coerceAtLeast(0L)
 
     private var lastDraftId: String? = null
+    private var pollingJob: Job? = null
+    private var localDataObservationAccountKey: String? = null
+    private val localDataObserverJobs = mutableListOf<Job>()
 
     /** برای ذخیرهٔ خطوط سبد در پیش‌نویس محلی */
     private val draftJson = Json { }
@@ -326,6 +344,18 @@ class AppState(private val scope: CoroutineScope) {
         private set
 
     var authError by mutableStateOf<String?>(null)
+        private set
+
+    /** گفت‌وگوی محافظت از پیش‌نویس/صف هنگام خروج. */
+    var logoutWarning by mutableStateOf<PendingLocalWork?>(null)
+        private set
+    var logoutBusy by mutableStateOf(false)
+        private set
+
+    /** دادهٔ حل‌نشده مانع ورود حساب دیگری می‌شود تا همگام‌سازی یا حذف صریح. */
+    var accountSwitchWarning by mutableStateOf<PendingLocalWork?>(null)
+        private set
+    var accountSwitchPreviousOwnerKnown by mutableStateOf(true)
         private set
 
     // ---------- ورود سریع ----------
@@ -583,6 +613,7 @@ class AppState(private val scope: CoroutineScope) {
         }
 
         val repository = repositoryOrNull
+        val expectedAccountKey = repository?.accountKeySnapshot
         if (repository == null) {
             // حالت نمونه (بدون اتصال به سرور)
             enqueue(mode.operationType, title) {
@@ -662,14 +693,18 @@ class AppState(private val scope: CoroutineScope) {
                     type = mode.operationType,
                     payload = payload,
                     title = title,
-                    relatedId = productId
+                    relatedId = productId,
+                    expectedAccountKey = expectedAccountKey
                 )
+                if (repository.accountKeySnapshot != expectedAccountKey) return@launch
                 showToast("عملیات در صف همگام‌سازی قرار گرفت.")
                 // ارسال بی‌درنگ به سرور و دریافت مقدار قطعی (رِیل‌تایم)
-                runCatching { repository.pushNow() }
+                runCatching { repository.pushNow(expectedAccountKey) }
             } catch (e: Exception) {
-                restorePlacement(SyncStatus.FAILED)
-                showToast("ثبت عملیات ناموفق بود: ${errorMessage(e)}")
+                if (repository.accountKeySnapshot == expectedAccountKey) {
+                    restorePlacement(SyncStatus.FAILED)
+                    showToast("ثبت عملیات ناموفق بود: ${errorMessage(e)}")
+                }
             }
         }
         return true
@@ -706,6 +741,8 @@ class AppState(private val scope: CoroutineScope) {
         val firstStock = first.stock.normDigits().filter(Char::isDigit).toIntOrNull() ?: 0
         val firstMinStock = first.minStock.normDigits().filter(Char::isDigit).toIntOrNull() ?: 0
         val firstShelfId = first.shelfId
+        val firstSupplierId = first.supplierId.ifBlank { draft.supplierId }
+        val firstSupplierName = suppliers.firstOrNull { it.id == firstSupplierId }?.name.orEmpty()
 
         val product = Product(
             id = id,
@@ -715,6 +752,8 @@ class AppState(private val scope: CoroutineScope) {
             barcode = first.barcode.trim(), // پس از sync با snapshot authoritative جایگزین می‌شود
             categoryId = draft.categoryId,
             brand = if (lines.size > 1) "$firstBrand +${lines.size - 1}" else firstBrand,
+            supplierId = firstSupplierId,
+            supplierName = firstSupplierName,
             shelf = firstShelf,
             basket = firstBasketLabel,
             basketId = firstBasketId,
@@ -730,6 +769,7 @@ class AppState(private val scope: CoroutineScope) {
             description = draft.description.trim()
         )
         val repository = repositoryOrNull
+        val expectedAccountKey = repository?.accountKeySnapshot
         if (repository != null && (!categoriesFromServer || draft.categoryId.isBlank())) {
             showToast("برای ثبت محصول، ابتدا دسته‌بندی‌های سرور را دریافت و یک دسته انتخاب کنید.")
             return false
@@ -739,6 +779,8 @@ class AppState(private val scope: CoroutineScope) {
         // تبدیل خط‌های فرم به InventoryDraft های سرور
         val itemsPayload = lines.map { line ->
             val brandIdResolved = line.brandId.ifBlank { null }
+            val supplierIdResolved = line.supplierId.ifBlank { draft.supplierId }
+                .takeIf { it.isNotBlank() }
             val locationIdResolved = line.shelfId.ifBlank { null }
             val buyRial = EntityMapper.tomanToRial(line.buyPrice.normDigits().filter(Char::isDigit).toLongOrNull() ?: 0L)
             val sellRial = EntityMapper.tomanToRial(line.sellPrice.normDigits().filter(Char::isDigit).toLongOrNull() ?: 0L)
@@ -746,6 +788,7 @@ class AppState(private val scope: CoroutineScope) {
             val minS = line.minStock.normDigits().filter(Char::isDigit).toIntOrNull() ?: 0
             OperationPayloads.InventoryDraft(
                 brandId = brandIdResolved,
+                supplierId = supplierIdResolved,
                 barcode = line.barcode.trim().ifBlank { null },
                 purchasePrice = buyRial.takeIf { it > 0 },
                 salePrice = sellRial.takeIf { it > 0 },
@@ -776,6 +819,7 @@ class AppState(private val scope: CoroutineScope) {
                         partNumber = product.partNumber.takeIf { it.isNotBlank() && it != "—" },
                         description = product.description.takeIf { it.isNotBlank() },
                         status = product.status.name.lowercase(),
+                        supplierId = draft.supplierId.takeIf { it.isNotBlank() },
                         items = itemsPayload
                     ),
                     title = "ایجاد محصول ${product.name}",
@@ -787,6 +831,8 @@ class AppState(private val scope: CoroutineScope) {
                         barcode = product.barcode,
                         categoryId = product.categoryId,
                         brand = product.brand,
+                        supplierId = product.supplierId,
+                        supplierName = product.supplierName,
                         shelf = product.shelf,
                         basket = product.basket,
                         basketId = product.basketId,
@@ -801,13 +847,17 @@ class AppState(private val scope: CoroutineScope) {
                         description = product.description,
                         updatedAt = System.currentTimeMillis(),
                         isLocalDraft = true
-                    )
+                    ),
+                    expectedAccountKey = expectedAccountKey
                 )
+                if (repository.accountKeySnapshot != expectedAccountKey) return@launch
                 showToast("محصول جدید با ${lines.size} قلم (برند) در صف ارسال قرار گرفت.")
-                repository.pushNow()
+                repository.pushNow(expectedAccountKey)
             } catch (e: Exception) {
-                updateProduct(id) { it.copy(syncStatus = SyncStatus.FAILED) }
-                showToast("ثبت محصول ناموفق بود: ${errorMessage(e)}")
+                if (repository.accountKeySnapshot == expectedAccountKey) {
+                    updateProduct(id) { it.copy(syncStatus = SyncStatus.FAILED) }
+                    showToast("ثبت محصول ناموفق بود: ${errorMessage(e)}")
+                }
             }
         }
         return true
@@ -847,6 +897,7 @@ class AppState(private val scope: CoroutineScope) {
         }
 
         val repository = repositoryOrNull
+        val expectedAccountKey = repository?.accountKeySnapshot
         if (repository == null) {
             // حالت نمونه صرفاً بازخورد UI دارد؛ بدون سرور تاریخ معتبر تولید نمی‌شود.
             if (hasPriceChange) updateProduct(productId) { it.copy(sellPrice = salePriceRial!!) }
@@ -859,13 +910,18 @@ class AppState(private val scope: CoroutineScope) {
                 var catalogMergedIntoDraft = false
                 var queuedCatalog = false
                 if (catalogFields.isNotEmpty()) {
-                    catalogMergedIntoDraft = repository.mergePendingProductCreate(productId, catalogFields)
+                    catalogMergedIntoDraft = repository.mergePendingProductCreate(
+                        productId,
+                        catalogFields,
+                        expectedAccountKey
+                    )
                     if (!catalogMergedIntoDraft) {
                         repository.enqueue(
                             type = ApiConfig.OP_PRODUCT_UPDATE,
                             payload = OperationPayloads.productUpdate(productId, catalogFields),
                             title = "ویرایش محصول ${product.name}".trim(),
-                            relatedId = productId
+                            relatedId = productId,
+                            expectedAccountKey = expectedAccountKey
                         )
                     }
                     queuedCatalog = true
@@ -875,10 +931,12 @@ class AppState(private val scope: CoroutineScope) {
                         type = ApiConfig.OP_INVENTORY_UPDATE_METADATA,
                         payload = OperationPayloads.inventoryUpdateMetadata(product.itemId, salePriceRial!!),
                         title = "ویرایش قیمت فروش ${product.name}".trim(),
-                        relatedId = productId
+                        relatedId = productId,
+                        expectedAccountKey = expectedAccountKey
                     )
                 }
 
+                if (repository.accountKeySnapshot != expectedAccountKey) return@launch
                 val feedback = when {
                     hasPriceChange && queuedCatalog ->
                         "ویرایش محصول و قیمت فروش در صف همگام‌سازی قرار گرفت."
@@ -889,12 +947,57 @@ class AppState(private val scope: CoroutineScope) {
                 }
                 showToast(feedback)
                 // ارسال سریع اختیاری است؛ خود صف و operationId برای قطع اینترنت و retry پایدارند.
-                repository.pushNow()
+                repository.pushNow(expectedAccountKey)
             } catch (e: Exception) {
-                showToast("ثبت ویرایش ناموفق بود: ${errorMessage(e)}")
+                if (repository.accountKeySnapshot == expectedAccountKey) {
+                    showToast("ثبت ویرایش ناموفق بود: ${errorMessage(e)}")
+                }
             }
         }
         return true
+    }
+
+    /** انتشار مستقیم محصول در کانال‌های پیکربندی‌شده، مطابق endpoint پنل وب. */
+    fun publishProductToChannels(productId: String) {
+        if (publishingProductId != null) return
+        val product = productById(productId)
+        if (product == null) {
+            showToast("محصول برای انتشار پیدا نشد.")
+            return
+        }
+        if (product.isLocalDraft || product.id.startsWith("local-")) {
+            showToast("ابتدا منتظر همگام‌سازی محصول بمانید؛ سپس آن را منتشر کنید.")
+            return
+        }
+        val repository = repositoryOrNull
+        if (repository == null || !repository.isLoggedIn()) {
+            showToast("برای انتشار محصول، ورود و اتصال به سرور لازم است.")
+            return
+        }
+        val expectedAccountKey = repository.accountKeySnapshot
+
+        publishingProductId = productId
+        productPublishFeedbackId = productId
+        productPublishFeedback = null
+        scope.launch {
+            try {
+                repository.withAccountTransition(expectedAccountKey) {
+                    val message = this.publishProduct(productId).summary(product.name)
+                    productPublishFeedback = message
+                    showToast(message)
+                }
+            } catch (e: Exception) {
+                if (repository.accountKeySnapshot == expectedAccountKey) {
+                    val message = "انتشار ناموفق بود: ${errorMessage(e)}"
+                    productPublishFeedback = message
+                    showToast(message)
+                }
+            } finally {
+                if (repository.accountKeySnapshot == expectedAccountKey && publishingProductId == productId) {
+                    publishingProductId = null
+                }
+            }
+        }
     }
 
     // ---------- فاکتور ----------
@@ -1055,6 +1158,7 @@ class AppState(private val scope: CoroutineScope) {
 
     private var voiceLineCounter = 0L
     private var voiceInFlight = 0
+    private var voiceGeneration = 0L
     private val voiceParseMutex = kotlinx.coroutines.sync.Mutex()
 
     /**
@@ -1083,6 +1187,7 @@ class AppState(private val scope: CoroutineScope) {
     }
 
     fun clearVoiceOrder() {
+        voiceGeneration++
         voiceLines.clear()
         voiceTranscript = ""
         voiceError = null
@@ -1101,6 +1206,7 @@ class AppState(private val scope: CoroutineScope) {
     fun appendVoiceTranscript(chunk: String) {
         val text = chunk.trim()
         if (text.isBlank()) return
+        val generation = voiceGeneration
         voiceTranscript = if (voiceTranscript.isBlank()) text else "$voiceTranscript، $text"
         voiceError = null
         voiceInFlight++
@@ -1108,6 +1214,7 @@ class AppState(private val scope: CoroutineScope) {
         scope.launch {
             try {
                 voiceParseMutex.withLock {
+                    if (generation != voiceGeneration) return@withLock
                     val hasKey = !storeOrNull?.geminiApiKey.isNullOrBlank()
                     val cooling = System.currentTimeMillis() < geminiCooldownUntil
                     val items = if (!hasKey || cooling) {
@@ -1123,10 +1230,13 @@ class AppState(private val scope: CoroutineScope) {
                         } catch (e: Exception) {
                             // فیلترینگ/سهمیه/خطای شبکه: پارسر محلی جواب می‌دهد، فقط اطلاع بده
                             geminiCooldownUntil = System.currentTimeMillis() + geminiCooldownMs
-                            voiceError = "جمینی در دسترس نبود؛ از پردازش محلی استفاده شد."
+                            if (generation == voiceGeneration) {
+                                voiceError = "جمینی در دسترس نبود؛ از پردازش محلی استفاده شد."
+                            }
                             com.hydro.salimvand.data.voice.VoiceRuleParser.parse(text)
                         }
                     }
+                    if (generation != voiceGeneration) return@withLock
                     if (items.isEmpty()) {
                         voiceError = "«$text» به قلم قابل‌فهم تبدیل نشد؛ شمرده‌تر بگویید."
                     } else {
@@ -1134,8 +1244,10 @@ class AppState(private val scope: CoroutineScope) {
                     }
                 }
             } finally {
-                voiceInFlight = (voiceInFlight - 1).coerceAtLeast(0)
-                voiceParsing = voiceInFlight > 0
+                if (generation == voiceGeneration) {
+                    voiceInFlight = (voiceInFlight - 1).coerceAtLeast(0)
+                    voiceParsing = voiceInFlight > 0
+                }
             }
         }
     }
@@ -1310,19 +1422,21 @@ class AppState(private val scope: CoroutineScope) {
             showToast("فاکتور در حال ارسال است؛ بعد از پایان دوباره اسکن کنید.")
             return
         }
+        val repository = repositoryOrNull
+        val expectedAccountKey = repository?.accountKeySnapshot
         scope.launch {
             // سریالی تا اسکن‌های پشت‌سرهم به ترتیب گفتار/اسکن ثبت شوند
             barcodeLookupMutex.withLock {
+                if (repository != null && repository.accountKeySnapshot != expectedAccountKey) return@withLock
                 barcodeScanBusy = true
-                try {
-                    val product = resolveScannedProduct(code)
+                fun applyProduct(product: Product?) {
                     if (product == null) {
                         if (barcodeScanMisses.none { it == code }) {
                             if (barcodeScanMisses.size >= 8) barcodeScanMisses.removeAt(0)
                             barcodeScanMisses.add(code)
                         }
                         publishBarcodeFeedback(code, ScanStatus.NOT_FOUND, null, 0, 0L)
-                        return@withLock
+                        return
                     }
                     if (barcodeSessionIds.none { it == product.id }) barcodeSessionIds.add(product.id)
                     // تعداد فعلی «همان قلم موجودی» در سبد — نه فقط با شناسهٔ محلی یکسان
@@ -1355,10 +1469,25 @@ class AppState(private val scope: CoroutineScope) {
                             )
                         }
                     }
+                }
+                try {
+                    if (repository != null) {
+                        repository.withAccountTransition(expectedAccountKey) {
+                            applyProduct(resolveScannedProduct(code) { variant ->
+                                repository.lookupBarcode(variant)
+                            })
+                        }
+                    } else {
+                        applyProduct(resolveScannedProduct(code) { null })
+                    }
                 } catch (e: Exception) {
-                    publishBarcodeFeedback(code, ScanStatus.ERROR, null, 0, 0L)
+                    if (repository == null || repository.accountKeySnapshot == expectedAccountKey) {
+                        publishBarcodeFeedback(code, ScanStatus.ERROR, null, 0, 0L)
+                    }
                 } finally {
-                    barcodeScanBusy = false
+                    if (repository == null || repository.accountKeySnapshot == expectedAccountKey) {
+                        barcodeScanBusy = false
+                    }
                 }
             }
         }
@@ -1375,14 +1504,16 @@ class AppState(private val scope: CoroutineScope) {
      * ترتیب: اقلام قابل فروش فاکتور (موجودی به‌روز از سرور) → کل کاتالوگ محلی
      * (آفلاین) → جست‌وجوی سرور با نامزدهای مختلف کد (فاصله/خط‌تیره، صفر پیشوند).
      */
-    private suspend fun resolveScannedProduct(code: String): Product? {
+    private suspend fun resolveScannedProduct(
+        code: String,
+        lookupBarcode: suspend (String) -> ProductEntity?
+    ): Product? {
         BarcodeCodes.matchLocal(code, invoiceSaleItems)?.let { return it }
         BarcodeCodes.matchLocal(code, products)?.let { return it }
-        val repository = repositoryOrNull ?: return null
         for (variant in BarcodeCodes.variants(code)) {
             val entity = try {
-                repository.lookupBarcode(variant)
-            } catch (e: Exception) {
+                lookupBarcode(variant)
+            } catch (_: Exception) {
                 null
             }
             if (entity != null) return entity.toProduct()
@@ -1425,12 +1556,14 @@ class AppState(private val scope: CoroutineScope) {
     /** دریافت گزینه‌های فرم فاکتور (آنلاین + کش) — قرارداد: فرم فقط بعد از موفقیت فعال است */
     fun fetchInvoiceOptions() {
         val repository = repositoryOrNull ?: return
+        val expectedAccountKey = repository.accountKeySnapshot
         if (invoiceOptionsLoading || invoiceOptionsLoaded) return
         invoiceOptionsLoading = true
         scope.launch {
+            if (repository.accountKeySnapshot != expectedAccountKey) return@launch
             try {
-                val options = repository.loadInvoiceOptions()
-                if (options != null) {
+                repository.withAccountTransition(expectedAccountKey) {
+                    val options = loadInvoiceOptions() ?: return@withAccountTransition
                     invoiceSaleItems = options.items
                         .map { EntityMapper.invoiceSaleItem(it) }
                         .filter { it.itemId.isNotBlank() }
@@ -1439,8 +1572,12 @@ class AppState(private val scope: CoroutineScope) {
                     storeLogoUrl = options.storeLogoUrl
                     invoiceOptionsLoaded = invoiceSaleItems.isNotEmpty()
                 }
+            } catch (e: Exception) {
+                if (repository.accountKeySnapshot == expectedAccountKey) {
+                    showToast("دریافت گزینه‌های فاکتور ناموفق: ${errorMessage(e)}")
+                }
             } finally {
-                invoiceOptionsLoading = false
+                if (repository.accountKeySnapshot == expectedAccountKey) invoiceOptionsLoading = false
             }
         }
     }
@@ -1474,6 +1611,7 @@ class AppState(private val scope: CoroutineScope) {
         lastInvoiceTotal = total
 
         val repository = repositoryOrNull
+        val expectedAccountKey = repository?.accountKeySnapshot
         if (repository == null) {
             // حالت نمونه (بدون اتصال به سرور)
             enqueue("invoice.create", "صدور فاکتور ${lines.size} قلمی") {
@@ -1566,7 +1704,9 @@ class AppState(private val scope: CoroutineScope) {
                 // اگر همین موبایل قبلاً در سرور ثبت شده، دوباره ثبت نمی‌کنیم.
                 // آدرس/notes در payload customer.create می‌آیند تا در پروفایل ذخیره شوند.
                 if (!isServerCustomer && !typedName.isNullOrBlank()) {
-                    val existingId = typedPhone?.let { repository.findCustomerIdByPhone(it) }
+                    val existingId = typedPhone?.let {
+                        repository.findCustomerIdByPhone(it, expectedAccountKey)
+                    }
                     if (typedPhone.isNullOrBlank() || existingId.isNullOrBlank()) {
                         repository.enqueue(
                             type = ApiConfig.OP_CUSTOMER_CREATE,
@@ -1577,7 +1717,8 @@ class AppState(private val scope: CoroutineScope) {
                                 notes = customerNotes
                             ),
                             title = "ثبت مشتری $typedName",
-                            relatedId = draftId
+                            relatedId = draftId,
+                            expectedAccountKey = expectedAccountKey
                         )
                     }
                 }
@@ -1595,7 +1736,7 @@ class AppState(private val scope: CoroutineScope) {
                     paymentMethod = paymentMethod.apiValue,
                     status = ApiConfig.STATUS_DRAFT
                 )
-                repository.saveDraft(draft)
+                repository.saveDraft(draft, expectedAccountKey)
                 // DRAFT ← PENDING و درج Command با یک تراکنش انجام می‌شوند تا
                 // پاسخ سریع سرور قبل از ثبت operationId روی Draft گم نشود.
                 repository.enqueueInvoiceCreate(
@@ -1610,15 +1751,19 @@ class AppState(private val scope: CoroutineScope) {
                         discountRial = discountRial
                     ),
                     title = "صدور فاکتور ${lines.size} قلمی",
-                    draft = draft
+                    draft = draft,
+                    expectedAccountKey = expectedAccountKey
                 )
+                if (repository.accountKeySnapshot != expectedAccountKey) return@launch
                 lastDraftId = draftId
                 showToast("پیش‌نویس فاکتور ثبت شد؛ شمارهٔ رسمی بعد از تأیید سرور نمایش داده می‌شود.")
                 // ارسال بی‌درنگ
-                repository.pushNow()
+                repository.pushNow(expectedAccountKey)
             } catch (e: Exception) {
-                invoiceStatus = SyncStatus.FAILED
-                showToast("ثبت فاکتور ناموفق بود: ${errorMessage(e)}")
+                if (repository.accountKeySnapshot == expectedAccountKey) {
+                    invoiceStatus = SyncStatus.FAILED
+                    showToast("ثبت فاکتور ناموفق بود: ${errorMessage(e)}")
+                }
             }
         }
     }
@@ -1661,6 +1806,7 @@ class AppState(private val scope: CoroutineScope) {
         }
 
         val repository = repositoryOrNull
+        val expectedAccountKey = repository?.accountKeySnapshot
         if (repository == null) {
             // حالت نمونه (بدون اتصال به سرور)
             val demoNumber = officialNumber
@@ -1691,7 +1837,7 @@ class AppState(private val scope: CoroutineScope) {
         paymentStatus = SyncStatus.PENDING
         scope.launch {
             try {
-                paymentOperationId = repository.enqueue(
+                val queuedOperationId = repository.enqueue(
                     type = ApiConfig.OP_INVOICE_PAY,
                     payload = OperationPayloads.invoicePay(
                         invoiceId, amountRial, method.apiValue,
@@ -1700,13 +1846,18 @@ class AppState(private val scope: CoroutineScope) {
                     title = "پرداخت ${amountRial.moneyRial()} تومان برای ${officialNumber ?: draftNumber.orEmpty()}",
                     // relatedId باید شناسهٔ واقعی فاکتور باشد تا failure/retry و
                     // جزئیات همان فاکتور را باز کنند، نه شناسهٔ محلی پیش‌نویس.
-                    relatedId = invoiceId
+                    relatedId = invoiceId,
+                    expectedAccountKey = expectedAccountKey
                 )
+                if (repository.accountKeySnapshot != expectedAccountKey) return@launch
+                paymentOperationId = queuedOperationId
                 showToast("این پرداخت ثبت شد؛ ماندهٔ فاکتور پس از تأیید سرور به‌روز می‌شود.")
-                repository.pushNow()
+                repository.pushNow(expectedAccountKey)
             } catch (e: Exception) {
-                paymentStatus = SyncStatus.FAILED
-                showToast("ثبت پرداخت ناموفق بود: ${errorMessage(e)}")
+                if (repository.accountKeySnapshot == expectedAccountKey) {
+                    paymentStatus = SyncStatus.FAILED
+                    showToast("ثبت پرداخت ناموفق بود: ${errorMessage(e)}")
+                }
             }
         }
     }
@@ -1723,6 +1874,7 @@ class AppState(private val scope: CoroutineScope) {
         checks: List<com.hydro.salimvand.data.remote.PayCheck> = emptyList()
     ) {
         val repository = repositoryOrNull ?: return
+        val expectedAccountKey = repository.accountKeySnapshot
         invoiceRoleError(storeOrNull?.userRole)?.let { showToast(it); return }
         if (amount <= 0L) {
             showToast("مبلغ پرداخت معتبر نیست.")
@@ -1751,12 +1903,16 @@ class AppState(private val scope: CoroutineScope) {
                         checks = checks.ifEmpty { null }
                     ),
                     title = "پرداخت فاکتور ${invoice?.number ?: invoiceId}",
-                    relatedId = invoiceId
+                    relatedId = invoiceId,
+                    expectedAccountKey = expectedAccountKey
                 )
+                if (repository.accountKeySnapshot != expectedAccountKey) return@launch
                 showToast("پرداخت ثبت شد و در صف ارسال قرار گرفت.")
-                repository.pushNow()
+                repository.pushNow(expectedAccountKey)
             } catch (e: Exception) {
-                showToast("ثبت پرداخت ناموفق بود: ${errorMessage(e)}")
+                if (repository.accountKeySnapshot == expectedAccountKey) {
+                    showToast("ثبت پرداخت ناموفق بود: ${errorMessage(e)}")
+                }
             }
         }
     }
@@ -1798,8 +1954,11 @@ class AppState(private val scope: CoroutineScope) {
             showToast("ابتدا تضاد را از صف همگام‌سازی حل کنید.")
             return
         }
+        val repository = repositoryOrNull ?: return
+        val expectedAccountKey = repository.accountKeySnapshot
         scope.launch {
-            val entity = repositoryOrNull?.draft(id) ?: return@launch
+            val entity = repository.draft(id, expectedAccountKey) ?: return@launch
+            if (repository.accountKeySnapshot != expectedAccountKey) return@launch
             val lines = runCatching { draftJson.decodeFromString<List<CartLine>>(entity.itemsJson) }
                 .getOrDefault(emptyList())
             if (lines.isEmpty()) {
@@ -1843,9 +2002,11 @@ class AppState(private val scope: CoroutineScope) {
             showToast("پیش‌نویسی که در صف ارسال است حذف نمی‌شود.")
             return
         }
+        val repository = repositoryOrNull ?: return
+        val expectedAccountKey = repository.accountKeySnapshot
         scope.launch {
-            repositoryOrNull?.deleteDraft(id)
-            showToast("پیش‌نویس حذف شد.")
+            repository.deleteDraft(id, expectedAccountKey)
+            if (repository.accountKeySnapshot == expectedAccountKey) showToast("پیش‌نویس حذف شد.")
         }
     }
 
@@ -1853,26 +2014,43 @@ class AppState(private val scope: CoroutineScope) {
 
     fun refreshInvoices() {
         val repository = repositoryOrNull ?: return
+        val expectedAccountKey = repository.accountKeySnapshot
         if (invoicesLoading) return
         scope.launch {
+            if (repository.accountKeySnapshot != expectedAccountKey) return@launch
             invoicesLoading = true
             try {
-                repository.syncInvoices()
+                repository.withAccountTransition(expectedAccountKey) { syncInvoices() }
+            } catch (e: Exception) {
+                if (repository.accountKeySnapshot == expectedAccountKey) {
+                    showToast("دریافت فاکتورها ناموفق: ${errorMessage(e)}")
+                }
             } finally {
-                invoicesLoading = false
+                if (repository.accountKeySnapshot == expectedAccountKey) invoicesLoading = false
             }
         }
     }
 
     fun openInvoiceDetail(id: String) {
+        val repository = repositoryOrNull
+        val expectedAccountKey = repository?.accountKeySnapshot
         selectedInvoice = serverInvoices.firstOrNull { it.id == id }
         openSheet(AppSheetState.InvoiceDetail(id))
         scope.launch {
+            if (repository != null && repository.accountKeySnapshot != expectedAccountKey) return@launch
             invoiceDetailLoading = true
             try {
-                repositoryOrNull?.invoiceReturnContext(id)?.toServerInvoice()?.let { selectedInvoice = it }
+                repository?.withAccountTransition(expectedAccountKey) {
+                    invoiceReturnContext(id)?.toServerInvoice()?.let { selectedInvoice = it }
+                }
+            } catch (e: Exception) {
+                if (repository != null && repository.accountKeySnapshot == expectedAccountKey) {
+                    showToast("دریافت جزئیات فاکتور ناموفق: ${errorMessage(e)}")
+                }
             } finally {
-                invoiceDetailLoading = false
+                if (repository == null || repository.accountKeySnapshot == expectedAccountKey) {
+                    invoiceDetailLoading = false
+                }
             }
         }
     }
@@ -1890,14 +2068,25 @@ class AppState(private val scope: CoroutineScope) {
             showToast(it)
             return
         }
+        val repository = repositoryOrNull
+        val expectedAccountKey = repository?.accountKeySnapshot
         selectedInvoice = serverInvoices.firstOrNull { it.id == id }
         openSheet(AppSheetState.InvoiceReturn(id))
         scope.launch {
+            if (repository != null && repository.accountKeySnapshot != expectedAccountKey) return@launch
             invoiceDetailLoading = true
             try {
-                repositoryOrNull?.serverInvoice(id)?.toServerInvoice()?.let { selectedInvoice = it }
+                repository?.withAccountTransition(expectedAccountKey) {
+                    serverInvoice(id)?.toServerInvoice()?.let { selectedInvoice = it }
+                }
+            } catch (e: Exception) {
+                if (repository != null && repository.accountKeySnapshot == expectedAccountKey) {
+                    showToast("دریافت فاکتور ناموفق: ${errorMessage(e)}")
+                }
             } finally {
-                invoiceDetailLoading = false
+                if (repository == null || repository.accountKeySnapshot == expectedAccountKey) {
+                    invoiceDetailLoading = false
+                }
             }
         }
     }
@@ -1948,44 +2137,48 @@ class AppState(private val scope: CoroutineScope) {
         }
         if (invoiceReturnSubmitting) return false
 
+        val expectedAccountKey = repository.accountKeySnapshot
         invoiceReturnSubmitting = true
         scope.launch {
             try {
-                val refreshed = repository.returnInvoiceItem(
-                    invoiceId = invoiceId,
-                    invoiceItemId = invoiceItemId,
-                    quantity = quantity,
-                    reason = reason.trim(),
-                    restock = restock
-                )
-                refreshed?.toServerInvoice()?.let { selectedInvoice = it }
-                // POST موفق، ثبت مالی قطعی است؛ failure در دریافت کارت خلاصه نباید
-                // پیام موفقیت را به خطای گمراه‌کننده و retry خطرناک تبدیل کند.
-                runCatching { repository.fetchInventorySummary() }
-                    .getOrNull()
-                    ?.let { inventorySummary = it }
-                showToast(
-                    "${quantity.farsi()} عدد «${line.productName}» مرجوع شد" +
-                        if (restock) " و به موجودی انبار برگشت." else "؛ قطعه به انبار برنگشت."
-                )
-                // پس از پاسخ قطعی سرور، کاربر به جزئیات فاکتور تازه‌شده برمی‌گردد.
-                if (activeSheet is AppSheetState.InvoiceReturn) {
-                    activeSheet = AppSheetState.InvoiceDetail(invoiceId)
+                repository.withAccountTransition(expectedAccountKey) {
+                    val refreshed = returnInvoiceItem(
+                        invoiceId = invoiceId,
+                        invoiceItemId = invoiceItemId,
+                        quantity = quantity,
+                        reason = reason.trim(),
+                        restock = restock
+                    )
+                    // POST موفق، ثبت مالی قطعی است؛ شکست summary نباید retry خطرناک بسازد.
+                    val summary = runCatching { fetchInventorySummary() }.getOrNull()
+                    refreshed?.toServerInvoice()?.let { selectedInvoice = it }
+                    summary?.let { inventorySummary = it }
+                    showToast(
+                        "${quantity.farsi()} عدد «${line.productName}» مرجوع شد" +
+                            if (restock) " و به موجودی انبار برگشت." else "؛ قطعه به انبار برنگشت."
+                    )
+                    // پس از پاسخ قطعی سرور، کاربر به جزئیات فاکتور تازه‌شده برمی‌گردد.
+                    if (activeSheet is AppSheetState.InvoiceReturn) {
+                        activeSheet = AppSheetState.InvoiceDetail(invoiceId)
+                    }
                 }
             } catch (e: Exception) {
                 // timeout/network error می‌تواند بعد از رسیدن درخواست رخ دهد. هیچ POST
                 // دیگری نمی‌زنیم؛ فقط وضعیت سرور را می‌خوانیم تا اپراتور پیش از تصمیم
                 // برای تلاش دستی دوباره، سقف و تاریخچهٔ واقعی مرجوعی را ببیند.
-                runCatching { repository.invoiceReturnContext(invoiceId) }
-                    .getOrNull()
-                    ?.toServerInvoice()
-                    ?.let { selectedInvoice = it }
-                showToast(
-                    "ثبت مرجوعی ناموفق یا نامطمئن بود؛ وضعیت فاکتور را بررسی کنید و " +
-                        "بدون مشاهدهٔ نتیجه، ثبت را تکرار نکنید: ${errorMessage(e)}"
-                )
+                runCatching {
+                    repository.withAccountTransition(expectedAccountKey) {
+                        invoiceReturnContext(invoiceId)?.toServerInvoice()?.let { selectedInvoice = it }
+                    }
+                }
+                if (repository.accountKeySnapshot == expectedAccountKey) {
+                    showToast(
+                        "ثبت مرجوعی ناموفق یا نامطمئن بود؛ وضعیت فاکتور را بررسی کنید و " +
+                            "بدون مشاهدهٔ نتیجه، ثبت را تکرار نکنید: ${errorMessage(e)}"
+                    )
+                }
             } finally {
-                invoiceReturnSubmitting = false
+                if (repository.accountKeySnapshot == expectedAccountKey) invoiceReturnSubmitting = false
             }
         }
         return true
@@ -2033,36 +2226,54 @@ class AppState(private val scope: CoroutineScope) {
             showToast("برای ساخت لینک عمومی، اتصال به سرور لازم است.")
             return
         }
+        val expectedAccountKey = repository.accountKeySnapshot
         if (id in invoicePublicLinkLoadingIds) return
 
         invoicePublicLinkLoadingIds.add(id)
         scope.launch {
             try {
-                val link = repository.createInvoicePublicLink(id)
-                invoicePublicLinks[id] = link
-                showToast(
-                    if (replaceExisting) "لینک جدید آماده شد؛ لینک قبلی باطل شد."
-                    else "لینک عمومی فاکتور آماده شد."
-                )
-                onReady(link)
+                repository.withAccountTransition(expectedAccountKey) {
+                    val link = createInvoicePublicLink(id)
+                    invoicePublicLinks[id] = link
+                    showToast(
+                        if (replaceExisting) "لینک جدید آماده شد؛ لینک قبلی باطل شد."
+                        else "لینک عمومی فاکتور آماده شد."
+                    )
+                    onReady(link)
+                }
             } catch (e: Exception) {
-                val action = if (replaceExisting) "ساخت لینک جدید" else "ساخت لینک"
-                showToast("$action فاکتور ناموفق بود: ${errorMessage(e)}")
+                if (repository.accountKeySnapshot == expectedAccountKey) {
+                    val action = if (replaceExisting) "ساخت لینک جدید" else "ساخت لینک"
+                    showToast("$action فاکتور ناموفق بود: ${errorMessage(e)}")
+                }
             } finally {
-                invoicePublicLinkLoadingIds.remove(id)
+                if (repository.accountKeySnapshot == expectedAccountKey) {
+                    invoicePublicLinkLoadingIds.remove(id)
+                }
             }
         }
     }
 
     fun loadSummary() {
         val repository = repositoryOrNull ?: return
+        val expectedAccountKey = repository.accountKeySnapshot
         scope.launch {
-            repository.fetchInventorySummary()?.let { inventorySummary = it }
+            try {
+                repository.withAccountTransition(expectedAccountKey) {
+                    fetchInventorySummary()?.let { inventorySummary = it }
+                }
+            } catch (e: Exception) {
+                if (repository.accountKeySnapshot == expectedAccountKey) {
+                    showToast("دریافت آمار انبار ناموفق: ${errorMessage(e)}")
+                }
+            }
         }
     }
 
     fun loadTransactions(productId: String) {
         val product = productById(productId) ?: return
+        val repository = repositoryOrNull
+        val expectedAccountKey = repository?.accountKeySnapshot
         transactionsTitle = product.name
         productTransactions = emptyList()
         if (product.itemId.isBlank()) {
@@ -2070,16 +2281,26 @@ class AppState(private val scope: CoroutineScope) {
             return
         }
         scope.launch {
+            if (repository != null && repository.accountKeySnapshot != expectedAccountKey) return@launch
             transactionsLoading = true
             try {
-                productTransactions = repositoryOrNull?.fetchTransactions(product.itemId).orEmpty()
-                if (productTransactions.isEmpty()) {
-                    showToast("تاریخچه‌ای برای این کالا ثبت نشده است.")
+                if (repository != null) {
+                    repository.withAccountTransition(expectedAccountKey) {
+                        val result = fetchTransactions(product.itemId)
+                        productTransactions = result
+                        if (result.isEmpty()) showToast("تاریخچه‌ای برای این کالا ثبت نشده است.")
+                    }
+                } else {
+                    showToast("برای دریافت تاریخچه، اتصال به سرور لازم است.")
                 }
             } catch (e: Exception) {
-                showToast("دریافت تاریخچه ناموفق: ${errorMessage(e)}")
+                if (repository == null || repository.accountKeySnapshot == expectedAccountKey) {
+                    showToast("دریافت تاریخچه ناموفق: ${errorMessage(e)}")
+                }
             } finally {
-                transactionsLoading = false
+                if (repository == null || repository.accountKeySnapshot == expectedAccountKey) {
+                    transactionsLoading = false
+                }
             }
         }
     }
@@ -2087,6 +2308,8 @@ class AppState(private val scope: CoroutineScope) {
     /** دریافت روند قیمت فروش با تاریخ شمسی تولیدشده در سرور. */
     fun loadPriceHistory(productId: String) {
         val product = productById(productId) ?: return
+        val repository = repositoryOrNull
+        val expectedAccountKey = repository?.accountKeySnapshot
         priceHistoryTitle = product.name
         productPriceHistory = emptyList()
         if (product.itemId.isBlank()) {
@@ -2094,13 +2317,24 @@ class AppState(private val scope: CoroutineScope) {
             return
         }
         scope.launch {
+            if (repository != null && repository.accountKeySnapshot != expectedAccountKey) return@launch
             priceHistoryLoading = true
             try {
-                productPriceHistory = repositoryOrNull?.fetchPriceHistory(product.itemId).orEmpty()
+                if (repository != null) {
+                    repository.withAccountTransition(expectedAccountKey) {
+                        productPriceHistory = fetchPriceHistory(product.itemId)
+                    }
+                } else {
+                    showToast("برای دریافت تاریخچهٔ قیمت، اتصال به سرور لازم است.")
+                }
             } catch (e: Exception) {
-                showToast("دریافت تاریخچهٔ قیمت ناموفق: ${errorMessage(e)}")
+                if (repository == null || repository.accountKeySnapshot == expectedAccountKey) {
+                    showToast("دریافت تاریخچهٔ قیمت ناموفق: ${errorMessage(e)}")
+                }
             } finally {
-                priceHistoryLoading = false
+                if (repository == null || repository.accountKeySnapshot == expectedAccountKey) {
+                    priceHistoryLoading = false
+                }
             }
         }
     }
@@ -2120,32 +2354,47 @@ class AppState(private val scope: CoroutineScope) {
             barcodeError = null
             return
         }
+        val repository = repositoryOrNull
+        val expectedAccountKey = repository?.accountKeySnapshot
         scope.launch {
+            if (repository != null && repository.accountKeySnapshot != expectedAccountKey) return@launch
             barcodeLoading = true
             barcodeError = null
             try {
-                val repository = repositoryOrNull
-                var found: Product? = null
                 if (repository != null) {
-                    for (variant in BarcodeCodes.variants(query)) {
-                        val entity = runCatching { repository.lookupBarcode(variant) }.getOrNull()
-                        if (entity != null) {
-                            found = entity.toProduct()
-                            break
+                    repository.withAccountTransition(expectedAccountKey) {
+                        var found: Product? = null
+                        for (variant in BarcodeCodes.variants(query)) {
+                            val entity = try {
+                                repository.lookupBarcode(variant)
+                            } catch (_: Exception) {
+                                null
+                            }
+                            if (entity != null) {
+                                found = entity.toProduct()
+                                break
+                            }
+                        }
+                        if (found == null) {
+                            barcodeResult = null
+                            barcodeError = "کالایی با این بارکد پیدا نشد."
+                        } else {
+                            barcodeResult = found
                         }
                     }
-                }
-                if (found == null) {
+                } else {
                     barcodeResult = null
                     barcodeError = "کالایی با این بارکد پیدا نشد."
-                } else {
-                    barcodeResult = found
                 }
             } catch (e: Exception) {
-                barcodeResult = null
-                barcodeError = errorMessage(e)
+                if (repository == null || repository.accountKeySnapshot == expectedAccountKey) {
+                    barcodeResult = null
+                    barcodeError = errorMessage(e)
+                }
             } finally {
-                barcodeLoading = false
+                if (repository == null || repository.accountKeySnapshot == expectedAccountKey) {
+                    barcodeLoading = false
+                }
             }
         }
     }
@@ -2167,7 +2416,9 @@ class AppState(private val scope: CoroutineScope) {
     ) {
         val repository = repositoryOrNull ?: return
         if (authState != AuthState.LOGGED_IN) return
+        val expectedAccountKey = repository.accountKeySnapshot
         scope.launch {
+            if (repository.accountKeySnapshot != expectedAccountKey) return@launch
             serverSearchLoading = true
             try {
                 val params = mutableMapOf<String, String>()
@@ -2175,30 +2426,42 @@ class AppState(private val scope: CoroutineScope) {
                 if (!brandId.isNullOrBlank()) params["brandId"] = brandId
                 if (!locationId.isNullOrBlank()) params["locationId"] = locationId
                 if (!status.isNullOrBlank()) params["status"] = status
-                repository.fetchInventoryItems(params)
+                repository.withAccountTransition(expectedAccountKey) { fetchInventoryItems(params) }
+            } catch (e: Exception) {
+                if (repository.accountKeySnapshot == expectedAccountKey) {
+                    showToast("جست‌وجوی موجودی ناموفق: ${errorMessage(e)}")
+                }
             } finally {
-                serverSearchLoading = false
+                if (repository.accountKeySnapshot == expectedAccountKey) serverSearchLoading = false
             }
         }
     }
 
     fun searchServerCustomers(query: String) {
         val repository = repositoryOrNull ?: return
+        val expectedAccountKey = repository.accountKeySnapshot
         scope.launch {
+            if (repository.accountKeySnapshot != expectedAccountKey) return@launch
             serverCustomersLoading = true
             try {
-                serverCustomers = repository.searchServerCustomers(query).map {
-                    Customer(
-                        id = it.id,
-                        name = it.name,
-                        phone = it.phone,
-                        address = it.address,
-                        notes = it.notes,
-                        balance = it.balance
-                    )
+                repository.withAccountTransition(expectedAccountKey) {
+                    serverCustomers = this.searchServerCustomers(query).map {
+                        Customer(
+                            id = it.id,
+                            name = it.name,
+                            phone = it.phone,
+                            address = it.address,
+                            notes = it.notes,
+                            balance = it.balance
+                        )
+                    }
+                }
+            } catch (e: Exception) {
+                if (repository.accountKeySnapshot == expectedAccountKey) {
+                    showToast("جست‌وجوی مشتری ناموفق: ${errorMessage(e)}")
                 }
             } finally {
-                serverCustomersLoading = false
+                if (repository.accountKeySnapshot == expectedAccountKey) serverCustomersLoading = false
             }
         }
     }
@@ -2207,21 +2470,29 @@ class AppState(private val scope: CoroutineScope) {
     fun loadInitialServerCustomers() {
         val repository = repositoryOrNull ?: return
         if (authState != AuthState.LOGGED_IN) return
+        val expectedAccountKey = repository.accountKeySnapshot
         scope.launch {
+            if (repository.accountKeySnapshot != expectedAccountKey) return@launch
             serverCustomersLoading = true
             try {
-                serverCustomers = repository.searchServerCustomers("").map {
-                    Customer(
-                        id = it.id,
-                        name = it.name,
-                        phone = it.phone,
-                        address = it.address,
-                        notes = it.notes,
-                        balance = it.balance
-                    )
+                repository.withAccountTransition(expectedAccountKey) {
+                    serverCustomers = this.searchServerCustomers("").map {
+                        Customer(
+                            id = it.id,
+                            name = it.name,
+                            phone = it.phone,
+                            address = it.address,
+                            notes = it.notes,
+                            balance = it.balance
+                        )
+                    }
+                }
+            } catch (e: Exception) {
+                if (repository.accountKeySnapshot == expectedAccountKey) {
+                    showToast("دریافت مشتریان ناموفق: ${errorMessage(e)}")
                 }
             } finally {
-                serverCustomersLoading = false
+                if (repository.accountKeySnapshot == expectedAccountKey) serverCustomersLoading = false
             }
         }
     }
@@ -2229,20 +2500,25 @@ class AppState(private val scope: CoroutineScope) {
     // ---------- مدیریت دستی صف ----------
 
     fun retryOperation(operationId: String) {
+        val repository = repositoryOrNull ?: return
+        val expectedAccountKey = repository.accountKeySnapshot
         scope.launch {
-            if (repositoryOrNull?.retryOperation(operationId) == true) {
+            if (repository.retryOperation(operationId, expectedAccountKey)) {
                 showToast("عملیات دوباره به صف برگشت.")
-                runCatching { repositoryOrNull?.pushNow() }
+                runCatching { repository.pushNow(expectedAccountKey) }
             }
         }
     }
 
     fun retryAllFailed() {
+        val repository = repositoryOrNull ?: return
+        val expectedAccountKey = repository.accountKeySnapshot
         scope.launch {
-            val count = repositoryOrNull?.retryAllFailed() ?: 0
+            val count = repository.retryAllFailed(expectedAccountKey)
+            if (repository.accountKeySnapshot != expectedAccountKey) return@launch
             if (count > 0) {
                 showToast("$count عملیات دوباره به صف برگشت.")
-                runCatching { repositoryOrNull?.pushNow() }
+                runCatching { repository.pushNow(expectedAccountKey) }
             } else {
                 showToast("عملیات ناموفقی برای تلاش مجدد نیست.")
             }
@@ -2250,9 +2526,11 @@ class AppState(private val scope: CoroutineScope) {
     }
 
     fun dismissOperation(operationId: String) {
+        val repository = repositoryOrNull ?: return
+        val expectedAccountKey = repository.accountKeySnapshot
         scope.launch {
-            repositoryOrNull?.dismissOperation(operationId)
-            showToast("عملیات از صف حذف شد.")
+            repository.dismissOperation(operationId, expectedAccountKey)
+            if (repository.accountKeySnapshot == expectedAccountKey) showToast("عملیات از صف حذف شد.")
         }
     }
 
@@ -2262,20 +2540,27 @@ class AppState(private val scope: CoroutineScope) {
      */
     fun reconcileQueue() {
         val repository = repositoryOrNull ?: return
+        val expectedAccountKey = repository.accountKeySnapshot
         scope.launch {
+            if (repository.accountKeySnapshot != expectedAccountKey) return@launch
             showToast("در حال بررسی وضعیت عملیات در سرور…")
             val ok = runCatching {
-                repository.reconcilePending()
-                repository.refreshConflicts()
-                repository.uploadPendingImages()
+                repository.withAccountTransition(expectedAccountKey) {
+                    reconcilePending()
+                    refreshConflicts()
+                    uploadPendingImages()
+                }
             }.isSuccess
-            showToast(if (ok) "وضعیت عملیات به‌روز شد." else "بررسی ناموفق بود؛ اتصال را بررسی کنید.")
+            if (repository.accountKeySnapshot == expectedAccountKey) {
+                showToast(if (ok) "وضعیت عملیات به‌روز شد." else "بررسی ناموفق بود؛ اتصال را بررسی کنید.")
+            }
         }
     }
 
     // ---------- تضادها ----------
-    /** ثبت یک تضاد نمونه برای تست رابط کاربری */
+    /** ثبت یک تضاد نمونه فقط در build آزمایشی؛ انتشار محصول هرگز آن را اضافه نمی‌کند. */
     fun simulateConflict() {
+        if (!BuildConfig.DEBUG) return
         val id = "conf-${System.currentTimeMillis()}"
         conflicts.add(
             0,
@@ -2317,20 +2602,30 @@ class AppState(private val scope: CoroutineScope) {
             return
         }
 
+        val expectedAccountKey = repository.accountKeySnapshot
         scope.launch {
-            val current = conflicts.indexOfFirst { it.id == id }
-            if (current < 0) return@launch
-            conflicts[current] = conflicts[current].copy(status = "resolving")
             try {
                 // تا زمانی که سرور تصمیم را نپذیرد، تضاد محلاً حل‌شده تلقی نمی‌شود
-                repository.resolveConflict(id, decision.apiValue)
-                showToast("تصمیم «${decision.label}» ثبت شد؛ نتیجه از سرور دریافت می‌شود.")
-                repository.refreshConflicts()
-                repository.pushNow()
+                val resolved = repository.withAccountTransition(expectedAccountKey) {
+                    val current = conflicts.indexOfFirst { it.id == id }
+                    if (current < 0 || conflicts[current].status != "open") {
+                        return@withAccountTransition false
+                    }
+                    conflicts[current] = conflicts[current].copy(status = "resolving")
+                    this.resolveConflict(id, decision.apiValue)
+                    refreshConflicts()
+                    pushPending()
+                    true
+                }
+                if (resolved && repository.accountKeySnapshot == expectedAccountKey) {
+                    showToast("تصمیم «${decision.label}» ثبت شد؛ نتیجه از سرور دریافت می‌شود.")
+                }
             } catch (e: Exception) {
-                val retry = conflicts.indexOfFirst { it.id == id }
-                if (retry >= 0) conflicts[retry] = conflicts[retry].copy(status = "open")
-                showToast("ثبت تصمیم ناموفق بود: ${errorMessage(e)}")
+                if (repository.accountKeySnapshot == expectedAccountKey) {
+                    val retry = conflicts.indexOfFirst { it.id == id }
+                    if (retry >= 0) conflicts[retry] = conflicts[retry].copy(status = "open")
+                    showToast("ثبت تصمیم ناموفق بود: ${errorMessage(e)}")
+                }
             }
         }
     }
@@ -2347,13 +2642,15 @@ class AppState(private val scope: CoroutineScope) {
         authState = AuthState.LOGGING_IN
         scope.launch {
             try {
-                repository.login(username, password)
-                // فقط نام کاربری برای ورود بعدی نگه داشته می‌شود؛
-                // رمز عبور هرگز ذخیره نمی‌شود (قرارداد بک‌اند 5d71ef4)
+                val switchedAccount = repository.login(username, password)
+                if (switchedAccount) resetAccountScopedUi()
+                authError = null
+                accountSwitchWarning = null
+                accountSwitchPreviousOwnerKnown = true
+                // فقط نام کاربری برای ورود بعدی نگه داشته می‌شود؛ رمز ذخیره نمی‌شود.
                 storeOrNull?.savedUsername = username
                 authState = AuthState.LOGGED_IN
                 observeLocalData()
-                // عملیات‌های منتظر احراز هویت دوباره به صف برمی‌گردند
                 runCatching { repository.requeueWaitingAuth() }
                 val displayName = storeOrNull?.userName?.takeIf { it.isNotBlank() }
                 showToast(
@@ -2361,6 +2658,11 @@ class AppState(private val scope: CoroutineScope) {
                     else "ورود موفق؛ در حال دریافت اطلاعات از سرور…"
                 )
                 refreshProducts(silent = true)
+            } catch (e: AccountSwitchBlockedException) {
+                authState = AuthState.LOGGED_OUT
+                accountSwitchWarning = e.pendingWork
+                accountSwitchPreviousOwnerKnown = e.previousOwnerKnown
+                authError = e.message
             } catch (e: Exception) {
                 authState = AuthState.LOGGED_OUT
                 authError = loginErrorMessage(e)
@@ -2368,34 +2670,197 @@ class AppState(private val scope: CoroutineScope) {
         }
     }
 
+    /** درخواست خروج؛ اگر دادهٔ حل‌نشده وجود داشته باشد، ابتدا هشدار می‌دهد. */
     fun logout() {
-        stopRealtimePolling()
-        dataLoaded = false
+        if (logoutBusy) return
+        val repository = repositoryOrNull
+        val expectedAccountKey = repository?.accountKeySnapshot
         scope.launch {
-            // خروج از سرور هم اعلام می‌شود (بهترین تلاش)
-            runCatching { ServiceLocator.api().logout() }
-            repositoryOrNull?.logout()
-            authState = AuthState.LOGGED_OUT
-            authError = null
-            operations.clear()
-            conflicts.clear()
-            cart.clear()
-            brands.clear()
-            serverInvoices.clear()
-            invoiceDrafts.clear()
-            invoicePublicLinks.clear()
-            invoicePublicLinkLoadingIds.clear()
-            inventorySummary = null
-            selectedInvoice = null
-            invoiceReturnSubmitting = false
-            categoriesFromServer = false
-            shelvesFromServer = false
-            customersFromServer = false
-            dismissedDraftIds.clear()
-            products = DemoData.products
-            startNewInvoice()
-            showToast("خروج انجام شد.")
+            if (repository != null && repository.accountKeySnapshot != expectedAccountKey) return@launch
+            val pending = repository?.pendingLocalWork() ?: PendingLocalWork()
+            if (repository != null && repository.accountKeySnapshot != expectedAccountKey) return@launch
+            if (pending.hasWork) {
+                logoutWarning = pending
+                return@launch
+            }
+            logoutBusy = true
+            try {
+                performLogout(discardPendingWork = false, expectedAccountKey = expectedAccountKey)
+            } finally {
+                logoutBusy = false
+            }
         }
+    }
+
+    fun syncThenLogout() {
+        if (logoutBusy) return
+        val repository = repositoryOrNull
+        val expectedAccountKey = repository?.accountKeySnapshot
+        scope.launch {
+            if (repository != null && repository.accountKeySnapshot != expectedAccountKey) return@launch
+            logoutBusy = true
+            try {
+                runCatching { repository?.syncOnce(expectedAccountKey) }
+                if (repository != null && repository.accountKeySnapshot != expectedAccountKey) return@launch
+                val pending = repository?.pendingLocalWork() ?: PendingLocalWork()
+                if (repository != null && repository.accountKeySnapshot != expectedAccountKey) return@launch
+                if (pending.hasWork) {
+                    logoutWarning = pending
+                    showToast("هنوز کار محلیِ حل‌نشده وجود دارد؛ خروج چیزی را پاک نکرده است.")
+                } else {
+                    performLogout(discardPendingWork = false, expectedAccountKey = expectedAccountKey)
+                }
+            } finally {
+                logoutBusy = false
+            }
+        }
+    }
+
+    fun discardAndLogout() {
+        if (logoutBusy) return
+        val repository = repositoryOrNull
+        val expectedAccountKey = repository?.accountKeySnapshot
+        scope.launch {
+            if (repository != null && repository.accountKeySnapshot != expectedAccountKey) return@launch
+            logoutBusy = true
+            try {
+                performLogout(discardPendingWork = true, expectedAccountKey = expectedAccountKey)
+            } finally {
+                logoutBusy = false
+            }
+        }
+    }
+
+    fun cancelLogout() {
+        logoutWarning = null
+    }
+
+    private suspend fun performLogout(
+        discardPendingWork: Boolean,
+        expectedAccountKey: String?
+    ) {
+        val repository = repositoryOrNull
+        if (repository == null) {
+            showToast("لایهٔ داده آماده نیست؛ خروج محلی انجام نشد.")
+            return
+        }
+        // بررسی صف، خروج سمت سرور و پاک‌سازی محلی زیر همان قفل انجام می‌شوند.
+        val stillPending = try {
+            repository.logout(discardPendingWork, expectedAccountKey) {
+                runCatching { ServiceLocator.api().logout() }
+                Unit
+            }
+        } catch (e: Exception) {
+            if (repository.accountKeySnapshot == expectedAccountKey) {
+                showToast("خروج انجام نشد: ${errorMessage(e)}")
+            }
+            return
+        }
+        if (stillPending != null) {
+            logoutWarning = stillPending
+            showToast("صف تغییر کرده است؛ دادهٔ حل‌نشده پاک نشد.")
+            return
+        }
+        stopRealtimePolling()
+        logoutWarning = null
+        accountSwitchWarning = null
+        accountSwitchPreviousOwnerKnown = true
+        authState = AuthState.LOGGED_OUT
+        authError = null
+        resetAccountScopedUi()
+        showToast("خروج انجام شد.")
+    }
+
+    /** حذف دادهٔ حساب قبلی فقط پس از تأیید صریح گفت‌وگوی تعویض حساب. */
+    fun discardPreviousAccountDataForSwitch() {
+        if (logoutBusy) return
+        val repository = repositoryOrNull
+        if (repository == null) {
+            authError = "لایهٔ داده آماده نیست؛ دادهٔ حساب قبلی حذف نشد."
+            return
+        }
+        scope.launch {
+            logoutBusy = true
+            try {
+                repository.discardLocalAccountDataForSwitch()
+                resetAccountScopedUi()
+                accountSwitchWarning = null
+                accountSwitchPreviousOwnerKnown = true
+                authError = null
+                showToast("دادهٔ محلی حساب قبلی حذف شد؛ دوباره وارد شوید.")
+            } catch (e: Exception) {
+                authError = errorMessage(e)
+            } finally {
+                logoutBusy = false
+            }
+        }
+    }
+
+    fun cancelAccountSwitch() {
+        accountSwitchWarning = null
+        accountSwitchPreviousOwnerKnown = true
+        authError = null
+    }
+
+    private fun resetAccountScopedUi() {
+        cancelLocalDataObservers()
+        publishingProductId = null
+        productPublishFeedback = null
+        productPublishFeedbackId = null
+        operations.clear()
+        conflicts.clear()
+        cart.clear()
+        categories.clear()
+        categories.addAll(DemoData.categories)
+        shelves.clear()
+        shelves.addAll(DemoData.shelves)
+        customers.clear()
+        customers.addAll(DemoData.customers)
+        brands.clear()
+        suppliers.clear()
+        serverInvoices.clear()
+        invoiceDrafts.clear()
+        serverCustomers = emptyList()
+        invoicePublicLinks.clear()
+        invoicePublicLinkLoadingIds.clear()
+        inventorySummary = null
+        selectedInvoice = null
+        invoiceReturnSubmitting = false
+        invoiceDetailLoading = false
+        invoicesLoading = false
+        invoiceSaleItems = emptyList()
+        invoiceOptionsLoaded = false
+        invoiceOptionsLoading = false
+        storeAddress = ""
+        storePhone = ""
+        storeLogoUrl = ""
+        productTransactions = emptyList()
+        transactionsTitle = ""
+        transactionsLoading = false
+        productPriceHistory = emptyList()
+        priceHistoryTitle = ""
+        priceHistoryLoading = false
+        barcodeResult = null
+        barcodeError = null
+        barcodeLoading = false
+        barcodeScanFeedback = null
+        barcodeScanBusy = false
+        serverCustomersLoading = false
+        serverSearchLoading = false
+        isRefreshing = false
+        clearVoiceOrder()
+        categoriesFromServer = false
+        shelvesFromServer = false
+        customersFromServer = false
+        shelvesRefreshing = false
+        shelvesError = null
+        shelvesReport = null
+        dismissedDraftIds.clear()
+        activeSheet = null
+        tab = AppTab.PRODUCTS
+        dataLoaded = false
+        products = DemoData.products
+        startNewInvoice()
     }
 
     /** مشاهدهٔ جداول محلی (Room) و انعکاس آن‌ها در رابط کاربری */
@@ -2407,7 +2872,23 @@ class AppState(private val scope: CoroutineScope) {
      * موجودی قطعی، فاکتورها و تضادها هم به‌روز می‌گردند.
      * این یعنی تغییرِ پنل مدیریت روی گوشی دیده می‌شود و برعکس.
      */
-    private var pollingJob: Job? = null
+    private fun cancelLocalDataObservers() {
+        localDataObserverJobs.forEach { it.cancel() }
+        localDataObserverJobs.clear()
+        localDataObservationAccountKey = null
+    }
+
+    private fun launchLocalDataObserver(
+        repository: SyncRepository,
+        expectedAccountKey: String,
+        block: suspend () -> Unit
+    ) {
+        val job = scope.launch {
+            if (repository.accountKeySnapshot != expectedAccountKey) return@launch
+            block()
+        }
+        localDataObserverJobs += job
+    }
 
     private fun startRealtimePolling() {
         if (pollingJob?.isActive == true) return
@@ -2433,20 +2914,29 @@ class AppState(private val scope: CoroutineScope) {
 
     private fun observeLocalData() {
         val repository = repositoryOrNull ?: return
+        val expectedAccountKey = repository.accountKeySnapshot?.takeIf { it.isNotBlank() } ?: return
+        if (localDataObservationAccountKey == expectedAccountKey &&
+            localDataObserverJobs.isNotEmpty() && localDataObserverJobs.all { it.isActive }
+        ) return
+        cancelLocalDataObservers()
+        localDataObservationAccountKey = expectedAccountKey
         startRealtimePolling()
         // قرارداد: گزینه‌های فاکتور همان ابتدای ورود/شروع کش می‌شود تا فرم فعال شود
         fetchInvoiceOptions()
-        scope.launch {
+        launchLocalDataObserver(repository, expectedAccountKey) {
             repository.observeProducts().collect { list ->
+                if (repository.accountKeySnapshot != expectedAccountKey) return@collect
                 val bootstrapped = repository.hasBootstrapped()
+                if (repository.accountKeySnapshot != expectedAccountKey) return@collect
                 if (list.isNotEmpty() || bootstrapped) {
                     products = list.map { it.toProduct() }
                     dataLoaded = true
                 }
             }
         }
-        scope.launch {
+        launchLocalDataObserver(repository, expectedAccountKey) {
             repository.observeCategories().collect { list ->
+                if (repository.accountKeySnapshot != expectedAccountKey) return@collect
                 if (list.isNotEmpty()) {
                     categories.clear()
                     categories.add(
@@ -2465,14 +2955,23 @@ class AppState(private val scope: CoroutineScope) {
                 }
             }
         }
-        scope.launch {
+        launchLocalDataObserver(repository, expectedAccountKey) {
             repository.observeBrands().collect { list ->
+                if (repository.accountKeySnapshot != expectedAccountKey) return@collect
                 brands.clear()
                 brands.addAll(list.map { Brand(id = it.id, name = it.name) })
             }
         }
-        scope.launch {
+        launchLocalDataObserver(repository, expectedAccountKey) {
+            repository.observeSuppliers().collect { list ->
+                if (repository.accountKeySnapshot != expectedAccountKey) return@collect
+                suppliers.clear()
+                suppliers.addAll(list.map { Supplier(id = it.id, name = it.name) })
+            }
+        }
+        launchLocalDataObserver(repository, expectedAccountKey) {
             repository.observeShelves().collect { list ->
+                if (repository.accountKeySnapshot != expectedAccountKey) return@collect
                 if (list.isNotEmpty()) {
                     shelves.clear()
                     shelves.addAll(
@@ -2491,8 +2990,9 @@ class AppState(private val scope: CoroutineScope) {
                 }
             }
         }
-        scope.launch {
+        launchLocalDataObserver(repository, expectedAccountKey) {
             repository.observeDrafts().collect { list ->
+                if (repository.accountKeySnapshot != expectedAccountKey) return@collect
                 invoiceDrafts.clear()
                 invoiceDrafts.addAll(
                     list.map { draft ->
@@ -2534,8 +3034,9 @@ class AppState(private val scope: CoroutineScope) {
                 }
             }
         }
-        scope.launch {
+        launchLocalDataObserver(repository, expectedAccountKey) {
             repository.observeServerInvoices().collect { list ->
+                if (repository.accountKeySnapshot != expectedAccountKey) return@collect
                 serverInvoices.clear()
                 serverInvoices.addAll(list.map { it.toServerInvoice() })
                 selectedInvoice?.let { selected ->
@@ -2543,8 +3044,9 @@ class AppState(private val scope: CoroutineScope) {
                 }
             }
         }
-        scope.launch {
+        launchLocalDataObserver(repository, expectedAccountKey) {
             repository.observeCustomers().collect { list ->
+                if (repository.accountKeySnapshot != expectedAccountKey) return@collect
                 if (list.isNotEmpty()) {
                     customers.clear()
                     customers.addAll(
@@ -2563,8 +3065,9 @@ class AppState(private val scope: CoroutineScope) {
                 }
             }
         }
-        scope.launch {
+        launchLocalDataObserver(repository, expectedAccountKey) {
             repository.observeQueue().collect { list ->
+                if (repository.accountKeySnapshot != expectedAccountKey) return@collect
                 operations.clear()
                 operations.addAll(
                     list.map { entity ->
@@ -2582,8 +3085,9 @@ class AppState(private val scope: CoroutineScope) {
                 notifyNewFailures(list)
             }
         }
-        scope.launch {
+        launchLocalDataObserver(repository, expectedAccountKey) {
             repository.observeOpenConflicts().collect { list ->
+                if (repository.accountKeySnapshot != expectedAccountKey) return@collect
                 conflicts.clear()
                 conflicts.addAll(
                     list.map { entity ->
@@ -2775,34 +3279,42 @@ class AppState(private val scope: CoroutineScope) {
             return
         }
         if (shelvesRefreshing) return
+        val expectedAccountKey = repository.accountKeySnapshot
         scope.launch {
+            if (repository.accountKeySnapshot != expectedAccountKey) return@launch
             shelvesRefreshing = true
             shelvesError = null
             try {
-                val result = repository.refreshShelves()
-                shelvesReport = result
-                // جریان observeShelves فهرست را در UI می‌نشاند و shelvesFromServer را
-                // هم به‌روز می‌کند؛ اینجا فقط پیام کاربر را می‌دهیم.
-                if (result.total == 0) {
-                    shelvesError = "سرور فهرست مکان‌ای برنگرداند؛ در پنل مدیریت مکان‌ها را بررسی کنید."
-                    if (!silent) showToast(shelvesError!!)
-                } else if (result.active == 0) {
-                    shelvesError = "همهٔ مکان‌های سرور حذف‌شده‌اند؛ در پنل مدیریت بررسی کنید."
-                    if (!silent) showToast(shelvesError!!)
-                } else if (!silent) {
-                    showToast("فهرست مکان‌ها به‌روزرسانی شد: ${result.summary}")
+                repository.withAccountTransition(expectedAccountKey) {
+                    val result = this.refreshShelves()
+                    shelvesReport = result
+                    // جریان observeShelves فهرست را در UI می‌نشاند و shelvesFromServer را
+                    // هم به‌روز می‌کند؛ اینجا فقط پیام کاربر را می‌دهیم.
+                    if (result.total == 0) {
+                        shelvesError = "سرور فهرست مکان‌ای برنگرداند؛ در پنل مدیریت مکان‌ها را بررسی کنید."
+                        if (!silent) showToast(shelvesError!!)
+                    } else if (result.active == 0) {
+                        shelvesError = "همهٔ مکان‌های سرور حذف‌شده‌اند؛ در پنل مدیریت بررسی کنید."
+                        if (!silent) showToast(shelvesError!!)
+                    } else if (!silent) {
+                        showToast("فهرست مکان‌ها به‌روزرسانی شد: ${result.summary}")
+                    }
                 }
             } catch (e: ApiException) {
-                shelvesError = when (e.statusCode) {
-                    403 -> "نقش حساب شما اجازهٔ دیدن فهرست قفسه‌ها را ندارد."
-                    else -> errorMessage(e)
+                if (repository.accountKeySnapshot == expectedAccountKey) {
+                    shelvesError = when (e.statusCode) {
+                        403 -> "نقش حساب شما اجازهٔ دیدن فهرست قفسه‌ها را ندارد."
+                        else -> errorMessage(e)
+                    }
+                    if (!silent) showToast(shelvesError!!)
                 }
-                if (!silent) showToast(shelvesError!!)
             } catch (e: Exception) {
-                shelvesError = errorMessage(e)
-                if (!silent) showToast(shelvesError!!)
+                if (repository.accountKeySnapshot == expectedAccountKey) {
+                    shelvesError = errorMessage(e)
+                    if (!silent) showToast(shelvesError!!)
+                }
             } finally {
-                shelvesRefreshing = false
+                if (repository.accountKeySnapshot == expectedAccountKey) shelvesRefreshing = false
             }
         }
     }
@@ -2825,29 +3337,33 @@ class AppState(private val scope: CoroutineScope) {
             }
             return
         }
+        val expectedAccountKey = repository.accountKeySnapshot
         scope.launch {
+            if (repository.accountKeySnapshot != expectedAccountKey) return@launch
             isRefreshing = true
             try {
-                repository.registerDeviceIfNeeded()
-                repository.bootstrapIfNeeded()
-                repository.syncInventory()
-                repository.pull()
-                repository.pushPending()
-                repository.syncInvoices()
-                repository.pull()
-                repository.syncInventory()
-                repository.refreshConflicts()
-                runCatching { repository.reconcilePending() }
-                repository.fetchInventorySummary()?.let { inventorySummary = it }
-                dataLoaded = true
-                if (!silent) showToast("موجودی و قیمت‌ها از سرور به‌روزرسانی شد.")
+                repository.syncForUi(expectedAccountKey) { summary ->
+                    summary?.let { inventorySummary = it }
+                    dataLoaded = true
+                    if (!silent) showToast("موجودی و قیمت‌ها از سرور به‌روزرسانی شد.")
+                }
+                if (authState == AuthState.LOGGED_IN && repository.isLoggedIn()) observeLocalData()
             } catch (e: Exception) {
-                when {
-                    e is ApiException && e.statusCode == 401 -> handleUnauthorized()
-                    !silent -> showToast("به‌روزرسانی ناموفق: ${errorMessage(e)}")
+                if (repository.accountKeySnapshot == expectedAccountKey) {
+                    when {
+                        e is AccountSwitchBlockedException -> {
+                            stopRealtimePolling()
+                            authState = AuthState.LOGGED_OUT
+                            accountSwitchWarning = e.pendingWork
+                            accountSwitchPreviousOwnerKnown = e.previousOwnerKnown
+                            authError = e.message
+                        }
+                        e is ApiException && e.statusCode == 401 -> handleUnauthorized()
+                        !silent -> showToast("به‌روزرسانی ناموفق: ${errorMessage(e)}")
+                    }
                 }
             } finally {
-                isRefreshing = false
+                if (repository.accountKeySnapshot == expectedAccountKey) isRefreshing = false
             }
         }
     }
@@ -2924,6 +3440,8 @@ private fun ProductEntity.toProduct(): Product = Product(
     barcode = barcode,
     categoryId = categoryId,
     brand = brand,
+    supplierId = supplierId,
+    supplierName = supplierName,
     shelf = shelf,
     warehouse = warehouse,
     itemId = itemId,

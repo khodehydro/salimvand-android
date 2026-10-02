@@ -50,6 +50,24 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.jsonObject
 import java.util.UUID
 
+/** خلاصهٔ کار محلی که نباید هنگام خروج یا تعویض حساب بی‌هشدار حذف شود. */
+data class PendingLocalWork(
+    val operations: Int = 0,
+    val invoiceDrafts: Int = 0,
+    val productDrafts: Int = 0,
+    val pendingImages: Int = 0,
+    val conflicts: Int = 0
+) {
+    val hasWork: Boolean
+        get() = operations + invoiceDrafts + productDrafts + pendingImages + conflicts > 0
+}
+
+class AccountSwitchBlockedException(
+    val pendingWork: PendingLocalWork,
+    /** false یعنی پس از بازیابی/نصب قدیمی، مالک قبلی از روی دادهٔ امن قابل تشخیص نیست. */
+    val previousOwnerKnown: Boolean = true
+) : IllegalStateException("برای تعویض حساب، دادهٔ حل‌نشدهٔ این دستگاه باید تعیین‌تکلیف شود.")
+
 /**
  * مغز همگام‌سازی آفلاین-اول.
  *
@@ -74,6 +92,26 @@ class SyncRepository(
     /** UI، Worker و polling ممکن است هم‌زمان push را درخواست کنند؛ صف فقط یک مصرف‌کننده دارد. */
     private val pushMutex = Mutex()
 
+    /** login/logout را با Worker سریال می‌کند تا نشست جدید صف حساب قبلی را مصرف نکند. */
+    private val accountTransitionMutex = Mutex()
+
+    /** کارهای تک‌درخواستی UI نیز با خروج/تعویض حساب سریال می‌شوند. */
+    suspend fun <T> withAccountTransition(
+        expectedAccountKey: String? = store.accountKey,
+        action: suspend SyncRepository.() -> T
+    ): T {
+        accountTransitionMutex.lock()
+        try {
+            if (store.isLoggedIn() && store.accountKey.isNullOrBlank()) ensureAccountScope()
+            check(store.isLoggedIn() && !store.accountKey.isNullOrBlank() && store.accountKey == expectedAccountKey) {
+                "نشست کاربر تغییر کرده یا فعال نیست."
+            }
+            return action(this@SyncRepository)
+        } finally {
+            accountTransitionMutex.unlock()
+        }
+    }
+
     /**
      * فاز ۳: اگر سرور /operations/batch را نداشت (404)، تا پایان عمر پروسه به
      * مسیر تکی برمی‌گردیم؛ راه‌اندازی بعدی اپ دوباره batch را امتحان می‌کند.
@@ -89,6 +127,7 @@ class SyncRepository(
     fun observeProducts() = catalogDao.observeProducts()
     fun observeCategories() = catalogDao.observeCategories()
     fun observeBrands() = catalogDao.observeBrands()
+    fun observeSuppliers() = catalogDao.observeSuppliers()
     fun observeServerInvoices() = catalogDao.observeServerInvoices()
     fun observeShelves() = catalogDao.observeShelves()
     fun observeCustomers() = catalogDao.observeCustomers()
@@ -96,10 +135,32 @@ class SyncRepository(
 
     fun isLoggedIn(): Boolean = store.isLoggedIn()
 
+    /** Snapshot هم‌زمان برای bind کردن callbackهای UI به مالک فعلی صف. */
+    val accountKeySnapshot: String? get() = store.accountKey
+
     // ------------------------------------------------------------------ چرخهٔ کامل
 
-    suspend fun syncOnce() {
-        if (!store.isLoggedIn()) return
+    suspend fun syncOnce(expectedAccountKey: String? = store.accountKey) = accountTransitionMutex.withLock {
+        if (!store.isLoggedIn()) return@withLock
+        check(store.accountKey == expectedAccountKey) { "نشست کاربر تغییر کرده است؛ همگام‌سازی متوقف شد." }
+        syncOnceLocked()
+    }
+
+    /** اجرای همان sync جامع برای refresh جلوی صفحه، با همان قفلِ خروج/تعویض حساب. */
+    suspend fun syncForUi(
+        expectedAccountKey: String? = store.accountKey,
+        onSynced: (InventorySummary?) -> Unit = {}
+    ): InventorySummary? = accountTransitionMutex.withLock {
+        check(store.isLoggedIn() && store.accountKey == expectedAccountKey) {
+            "نشست کاربر تغییر کرده یا فعال نیست."
+        }
+        syncOnceLocked()
+        val summary = fetchInventorySummary()
+        onSynced(summary)
+        summary
+    }
+
+    private suspend fun syncOnceLocked() {
         registerDeviceIfNeeded()
         recoverStuckOperations()
         bootstrapIfNeeded()
@@ -120,8 +181,10 @@ class SyncRepository(
      * هر مرحله بهترین تلاش است تا خطای یکی، بقیه را متوقف نکند؛
      * این‌گونه تغییرِ پنل وب روی گوشی و تغییر گوشی روی پنل دیده می‌شود.
      */
-    suspend fun syncRealtime() {
-        if (!store.isLoggedIn()) return
+    suspend fun syncRealtime() = accountTransitionMutex.withLock {
+        if (!store.isLoggedIn()) return@withLock
+        if (store.accountKey.isNullOrBlank()) ensureAccountScope()
+        if (!store.isLoggedIn() || store.accountKey.isNullOrBlank()) return@withLock
         recoverStuckOperations()
         runCatching { pull(maxPages = 3) }
         runCatching { pushPending() }
@@ -131,21 +194,78 @@ class SyncRepository(
         runCatching { refreshConflicts() }
     }
 
-    /** ورود: گرفتن توکن و ثبت دستگاه (بخش‌های ۳ و ۴ نقشهٔ راه) */
-    suspend fun login(username: String, password: String) {
+    /** ورود امنِ چندحسابی: عملیات حساب قبلی هرگز با token حساب جدید ارسال نمی‌شود. */
+    suspend fun login(username: String, password: String): Boolean = accountTransitionMutex.withLock {
+        SyncScheduler.cancelForAccountChange(context)
         api.login(username, password)
-        // پروفایل و نقش کاربر (بهترین تلاش؛ نبودنش ورود را خراب نمی‌کند)
-        try {
-            val me = api.me()
-            if (me.displayName.isNotBlank()) store.userName = me.displayName
-            if (me.role.isNotBlank()) store.userRole = me.role
+
+        // پروفایل بهترین مرجع برای شناسهٔ پایدار است؛ اگر endpoint قدیمی باشد، نام
+        // کاربریِ واردشده fallback می‌شود و رمز هرگز ذخیره نمی‌شود.
+        val me = try {
+            api.me()
         } catch (e: Exception) {
-            Log.w(TAG, "دریافت پروفایل کاربر انجام نشد", e)
+            Log.w(TAG, "دریافت پروفایل انجام نشد: ${safeErrorLabel(e)}")
+            null
+        }
+        val nextUsername = me?.username?.trim()?.takeIf { it.isNotBlank() } ?: username.trim()
+        val previousKey = store.accountKey
+        val previousUsername = store.savedUsername.orEmpty()
+        val hasLegacyCache = syncDao.state(KEY_BOOTSTRAP) != null
+        val pendingBeforeLogin = pendingLocalWork()
+        val hasLocalData = hasLegacyCache || pendingBeforeLogin.hasWork || hasAnyLocalData()
+        val unknownOwner = AccountScope.isOwnerUnknown(previousKey, previousUsername, hasLocalData)
+        val changedAccount = AccountScope.isDifferent(
+            previousKey = previousKey,
+            previousUsername = previousUsername,
+            nextUserId = me?.id.orEmpty(),
+            nextUsername = nextUsername
+        ) || unknownOwner
+
+        if (changedAccount) {
+            val pending = pendingBeforeLogin
+            if (pending.hasWork) {
+                // نشست حساب جدید را تا حد ممکن revoke می‌کنیم؛ accountKey/DB قبلی
+                // حفظ می‌ماند تا کاربر بتواند با حساب مالک دوباره وارد شود.
+                runCatching { api.logout() }
+                store.clearSession()
+                throw AccountSwitchBlockedException(pending, previousOwnerKnown = !unknownOwner)
+            }
+            try {
+                db.clearAllTables()
+                store.clearAccountIdentity()
+            } catch (e: Exception) {
+                store.clearSession()
+                throw e
+            }
+        }
+
+        store.accountKey = AccountScope.key(me?.id.orEmpty(), nextUsername)
+        store.savedUsername = username.trim()
+        me?.let { profile ->
+            if (profile.displayName.isNotBlank()) store.userName = profile.displayName
+            if (profile.role.isNotBlank()) store.userRole = profile.role
         }
         registerDeviceIfNeeded()
+        SyncScheduler.enqueuePeriodic(context)
+        changedAccount
     }
 
-    /** فقط یک بار نمونهٔ دادهٔ سرور در لاگ ثبت می‌شود (بدون اطلاعات حساس) */
+    /** فقط کارهای واقعاً محلی و حل‌نشده؛ دادهٔ cache قابل‌بازیابی در این شمارش نیست. */
+    suspend fun pendingLocalWork(): PendingLocalWork = PendingLocalWork(
+        operations = syncDao.outstandingOperationCount(),
+        invoiceDrafts = catalogDao.outstandingDraftInvoiceCount(),
+        productDrafts = catalogDao.pendingProductDraftCount(),
+        pendingImages = catalogDao.pendingImageCount(),
+        conflicts = syncDao.outstandingConflictCount()
+    )
+
+    private suspend fun hasAnyLocalData(): Boolean =
+        syncDao.localSyncDataCount() + catalogDao.localAccountDataCount() > 0
+
+    private fun safeErrorLabel(error: Throwable): String =
+        if (error is ApiException) "HTTP ${error.statusCode}" else error.javaClass.simpleName
+
+    /** جلوگیری از تکرار لاگ خلاصهٔ شمارشیِ bootstrap در همین نمونهٔ repository. */
     private var sampleLogged = false
 
     /** آیا تاکنون بوت‌استرپ موفق داشته‌ایم؟ */
@@ -157,18 +277,63 @@ class SyncRepository(
             api.registerDevice("Android Admin")
             store.deviceRegistered = true
         } catch (e: Exception) {
-            Log.w(TAG, "ثبت دستگاه انجام نشد", e)
+            Log.w(TAG, "ثبت دستگاه انجام نشد" + ": ${safeErrorLabel(e)}")
         }
     }
 
     // ------------------------------------------------------------------ بوت‌استرپ و Pull
 
+    /** نصب‌های قدیمی را با auth/me به هویت حساب فعلی متصل می‌کند. */
+    private suspend fun ensureAccountScope() {
+        if (!store.isLoggedIn() || !store.accountKey.isNullOrBlank()) return
+        val profile = try {
+            api.me()
+        } catch (_: Exception) {
+            // قطع موقت شبکه مانع استفاده از cache همان نشست نمی‌شود؛ ورودهای جدید
+            // همچنان در login() به‌صورت سخت‌گیرانه بررسی می‌شوند.
+            return
+        }
+        val username = profile.username.trim().ifBlank { store.savedUsername.orEmpty().trim() }
+        val previousUsername = store.savedUsername.orEmpty()
+        val hasLegacyCache = syncDao.state(KEY_BOOTSTRAP) != null
+        val pendingBeforeScope = pendingLocalWork()
+        val hasLocalData = hasLegacyCache || pendingBeforeScope.hasWork || hasAnyLocalData()
+        val unknownOwner = AccountScope.isOwnerUnknown(store.accountKey, previousUsername, hasLocalData)
+        val changedAccount = if (previousUsername.isNotBlank() && username.isNotBlank()) {
+            AccountScope.normalizeUsername(previousUsername) != AccountScope.normalizeUsername(username)
+        } else {
+            hasLegacyCache || pendingBeforeScope.hasWork || unknownOwner
+        }
+        if (changedAccount) {
+            val pending = pendingBeforeScope
+            if (pending.hasWork) {
+                runCatching { api.logout() }
+                store.clearSession()
+                throw AccountSwitchBlockedException(pending, previousOwnerKnown = !unknownOwner)
+            }
+            try {
+                db.clearAllTables()
+            } catch (e: Exception) {
+                store.clearSession()
+                throw e
+            }
+        }
+        store.accountKey = AccountScope.key(profile.id, username)
+        if (profile.displayName.isNotBlank()) store.userName = profile.displayName
+        if (profile.role.isNotBlank()) store.userRole = profile.role
+    }
+
     suspend fun bootstrapIfNeeded(force: Boolean = false) {
+        ensureAccountScope()
+        check(store.isLoggedIn() && !store.accountKey.isNullOrBlank()) {
+            "هویت حساب هنوز قابل‌تأیید نیست؛ همگام‌سازی برای جلوگیری از ارسال صف متوقف شد."
+        }
         // نسخهٔ اول برنامه این تاریخ را در cache نداشت. یک bootstrap کم‌هزینه پس
         // از ارتقا لازم است تا badgeهای کالاهای قدیمی هم تاریخ شمسی سرور بگیرند.
         val alreadyBootstrapped = syncDao.state(KEY_BOOTSTRAP) != null
         val hasPriceDates = syncDao.state(KEY_PRICE_DATE_BOOTSTRAP) != null
-        if (!force && alreadyBootstrapped && hasPriceDates) {
+        val hasSupplierBootstrap = syncDao.state(KEY_SUPPLIER_BOOTSTRAP) != null
+        if (!force && alreadyBootstrapped && hasPriceDates && hasSupplierBootstrap) {
             // نصب‌های قدیمی‌تر چیدمان قفسه‌ها را نداشتند؛ به‌جای اسنپ‌شات کامل، فقط
             // فهرست مکان‌ها را سبک می‌گیریم (قفسهٔ تازه از sync-change نمی‌آید).
             syncShelfLayoutIfNeeded()
@@ -178,10 +343,11 @@ class SyncRepository(
         val data = try {
             api.bootstrap()
         } catch (e: Exception) {
-            Log.e(TAG, "bootstrap ناموفق بود", e)
+            Log.e(TAG, "bootstrap ناموفق بود" + ": ${safeErrorLabel(e)}")
             throw e
         }
         db.withTransaction {
+            data.suppliers?.let { applySuppliers(it) }
             applyProducts(data.products, data.inventory, data.locations)
             applyCategories(data.categories)
             applyBrands(data.brands)
@@ -190,8 +356,9 @@ class SyncRepository(
             syncDao.upsertState(SyncStateEntity(KEY_CURSOR, data.cursor))
             syncDao.upsertState(SyncStateEntity(KEY_BOOTSTRAP, System.currentTimeMillis().toString()))
             syncDao.upsertState(SyncStateEntity(KEY_PRICE_DATE_BOOTSTRAP, "1"))
+            syncDao.upsertState(SyncStateEntity(KEY_SUPPLIER_BOOTSTRAP, "1"))
         }
-        Log.i(TAG, "bootstrap کامل شد: products=${data.products.size} inventory=${data.inventory.size} customers=${data.customers.size} cursor=${data.cursor}")
+        Log.i(TAG, "bootstrap کامل شد: products=${data.products.size} inventory=${data.inventory.size} customers=${data.customers.size}")
         syncShelfLayoutIfNeeded()
         // دادهٔ واقعی موجودی و قیمت‌ها از /inventory/items می‌آید
         syncInventory()
@@ -234,11 +401,11 @@ class SyncRepository(
                     Log.i(TAG, "جست‌وجوی سروری برای نقش seller مقدور نیست؛ از نتیجهٔ محلی استفاده می‌شود")
                     true
                 } else {
-                    Log.w(TAG, "جست‌وجوی سروری ناموفق بود", e)
+                    Log.w(TAG, "جست‌وجوی سروری ناموفق بود" + ": ${safeErrorLabel(e)}")
                     false
                 }
             } catch (e: Exception) {
-                Log.w(TAG, "جست‌وجوی سروری ناموفق بود", e)
+                Log.w(TAG, "جست‌وجوی سروری ناموفق بود" + ": ${safeErrorLabel(e)}")
                 false
             }
         }
@@ -251,21 +418,26 @@ class SyncRepository(
                 Log.i(TAG, "دسترسی به /inventory/items (403)؛ کاتالوگ از /invoices/options پر می‌شود")
                 syncInventoryFromInvoiceOptions()
             } else {
-                Log.w(TAG, "دریافت ردیف‌های موجودی ناموفق بود", e)
+                Log.w(TAG, "دریافت ردیف‌های موجودی ناموفق بود" + ": ${safeErrorLabel(e)}")
                 false
             }
         } catch (e: Exception) {
-            Log.w(TAG, "دریافت ردیف‌های موجودی ناموفق بود", e)
+            Log.w(TAG, "دریافت ردیف‌های موجودی ناموفق بود" + ": ${safeErrorLabel(e)}")
             false
         }
     }
 
     private suspend fun upsertFetchedInventory(rows: List<JsonElement>, isFullSnapshot: Boolean) {
         val locationNames = buildLocationNames()
+        val supplierNames = catalogDao.suppliersOnce().associate { it.id to it.name }
         val now = System.currentTimeMillis()
         val mapped = rows
             .map { EntityMapper.product(it, emptyMap(), emptyMap(), locationNames, now) }
             .filter { it.id.isNotBlank() }
+            .map { entity ->
+                if (entity.supplierName.isNotBlank()) entity
+                else entity.copy(supplierName = supplierNames[entity.supplierId].orEmpty())
+            }
         db.withTransaction {
             // رفرش سرور نباید فایل تصویرِ آمادهٔ آپلود را که فقط در دستگاه است پاک کند.
             val entities = mapped.map { preservePendingImage(it) }
@@ -278,14 +450,9 @@ class SyncRepository(
         }
         if (!sampleLogged && mapped.isNotEmpty()) {
             sampleLogged = true
-            Log.d(TAG, "نمونه ردیف خام از /inventory/items: ${rows.first()}")
-            val sample = mapped.first()
-            Log.d(
-                TAG,
-                "نگاشت نمونه: نام=${sample.name} | فروش=${sample.sellPrice} ریال | " +
-                    "خرید=${sample.buyPrice} ریال | موجودی=${sample.stock} | " +
-                    "قفسه=${sample.shelf} | itemId=${sample.itemId}"
-            )
+            if (com.hydro.salimvand.BuildConfig.DEBUG) {
+                Log.d(TAG, "دریافت موجودی انجام شد؛ rows=${rows.size} (بدون ثبت مقادیر ردیف‌ها)")
+            }
         }
     }
 
@@ -303,7 +470,7 @@ class SyncRepository(
             applyInvoiceOptionsCatalog(options.items)
             true
         } catch (e: Exception) {
-            Log.w(TAG, "دریافت کاتالوگ از /invoices/options ناموفق بود", e)
+            Log.w(TAG, "دریافت کاتالوگ از /invoices/options ناموفق بود" + ": ${safeErrorLabel(e)}")
             false
         }
     }
@@ -341,6 +508,8 @@ class SyncRepository(
                     barcode = barcode.ifBlank { existing?.barcode ?: "" },
                     categoryId = existing?.categoryId ?: "",
                     brand = brandName.ifBlank { existing?.brand ?: "" },
+                    supplierId = existing?.supplierId ?: "",
+                    supplierName = existing?.supplierName ?: "",
                     shelf = shelfName.ifBlank { locationNames[locationId] ?: existing?.shelf ?: "" },
                     warehouse = existing?.warehouse ?: "",
                     // invoice options سبد ندارد؛ آدرس قفسه/سبدِ cache نباید پاک شود
@@ -405,8 +574,12 @@ class SyncRepository(
      * می‌فرستد و هم مقدار قطعی موجودی را از سرور می‌گیرد. خطاها به عهدهٔ
      * فراخوان است (در لاگ ثبت می‌شود و صف عملیات دست‌نخورده می‌ماند).
      */
-    suspend fun pushNow() {
-        if (!store.isLoggedIn()) return
+    suspend fun pushNow(expectedAccountKey: String? = store.accountKey) = accountTransitionMutex.withLock {
+        if (!store.isLoggedIn()) return@withLock
+        if (store.accountKey.isNullOrBlank()) ensureAccountScope()
+        if (!store.isLoggedIn() || store.accountKey.isNullOrBlank() || store.accountKey != expectedAccountKey) {
+            return@withLock
+        }
         recoverStuckOperations()
         pushPending()
         runCatching { uploadPendingImages() }
@@ -436,7 +609,7 @@ class SyncRepository(
         // اول تغییرات افزایشی pull را اعمال می‌کنیم (برای همگامی لحظه‌ای بعد از صدور)
         runCatching { pull(maxPages = 3) }
             .onFailure {
-                Log.w(TAG, "pull برای به‌روزرسانی فاکتورها ناموفق بود", it)
+                Log.w(TAG, "pull برای به‌روزرسانی فاکتورها ناموفق بود: ${safeErrorLabel(it)}")
                 ok = false
             }
         // بعد لیست خلاصهٔ اخیر را می‌کشیم تا از وجود حداقل ۲۰۰ فاکتور اخیر در cache مطمئن شویم
@@ -461,7 +634,7 @@ class SyncRepository(
                 Log.i(TAG, "لیست فاکتورها به‌روز شد: ${entities.size} فاکتور از سرور دریافت شد")
             }
         } catch (e: Exception) {
-            Log.w(TAG, "دریافت لیست خلاصه فاکتورها ناموفق بود", e)
+            Log.w(TAG, "دریافت لیست خلاصه فاکتورها ناموفق بود" + ": ${safeErrorLabel(e)}")
             ok = false
         }
         return ok
@@ -474,7 +647,7 @@ class SyncRepository(
             val data = try {
                 api.pull(cursor)
             } catch (e: Exception) {
-                Log.e(TAG, "pull در cursor=$cursor ناموفق بود", e)
+                Log.e(TAG, "pull در صفحهٔ $pages ناموفق بود" + ": ${safeErrorLabel(e)}")
                 throw e
             }
             // Cursor فقط بعد از اعمال موفق تغییرات جلو می‌رود
@@ -484,7 +657,7 @@ class SyncRepository(
             }
             pages++
             if (pages % 5 == 0) {
-                Log.i(TAG, "pull صفحه $pages انجام شد cursor=${data.cursor} hasMore=${data.hasMore} changes=${data.changes.size}")
+                Log.i(TAG, "pull صفحه $pages انجام شد hasMore=${data.hasMore} changes=${data.changes.size}")
             }
             if (!data.hasMore || data.changes.isEmpty()) break
         }
@@ -610,14 +783,9 @@ class SyncRepository(
         applyInventory(inventory, now, locationNames)
         if (entities.isNotEmpty() && !sampleLogged) {
             sampleLogged = true
-            Log.d(TAG, "کلیدهای محصول نمونه از سرور: ${(products.first() as? JsonObject)?.keys}")
-            val sample = entities.first()
-            Log.d(
-                TAG,
-                "نگاشت نمونه: نام=${sample.name} | فروش=${sample.sellPrice} | " +
-                    "خرید=${sample.buyPrice} | موجودی=${sample.stock} | " +
-                    "قفسه=${sample.shelf} | itemId=${sample.itemId}"
-            )
+            if (com.hydro.salimvand.BuildConfig.DEBUG) {
+                Log.d(TAG, "bootstrap products=${entities.size} inventory=${inventory.size}; row values omitted")
+            }
         }
     }
 
@@ -631,6 +799,7 @@ class SyncRepository(
         now: Long = System.currentTimeMillis(),
         locationNames: Map<String, String> = emptyMap()
     ) {
+        val supplierNames = catalogDao.suppliersOnce().associate { it.id to it.name }
         inventory.forEach { raw ->
             val productId = JsonPick.text(raw, "productId", "product_id").orEmpty()
             if (productId.isBlank()) return@forEach
@@ -657,11 +826,25 @@ class SyncRepository(
                     id to label
                 }
             }
+            val supplierElement = rawObject?.get("supplierId")
+            val supplierId = when {
+                supplierElement == null -> mapped.supplierId.ifBlank { current.supplierId }
+                supplierElement is JsonNull -> ""
+                else -> (supplierElement as? JsonPrimitive)?.content?.trim().orEmpty()
+            }.takeIf { it.isNotBlank() && it != "null" }.orEmpty()
+            val supplierName = when {
+                supplierId.isBlank() -> ""
+                mapped.supplierName.isNotBlank() -> mapped.supplierName
+                else -> supplierNames[supplierId]
+                    ?: if (supplierId == current.supplierId) current.supplierName else ""
+            }
             catalogDao.upsertProducts(
                 listOf(
                     current.copy(
                         stock = JsonPick.count(raw, "quantity", "qty", "stock") ?: current.stock,
                         itemId = mapped.itemId.ifBlank { current.itemId },
+                        supplierId = supplierId,
+                        supplierName = supplierName,
                         buyPrice = JsonPick.number(raw, "purchasePrice", "buyPrice") ?: current.buyPrice,
                         sellPrice = JsonPick.number(raw, "salePrice", "sellPrice") ?: current.sellPrice,
                         minStock = JsonPick.count(raw, "minStock", "minimumStock") ?: current.minStock,
@@ -691,6 +874,14 @@ class SyncRepository(
         val now = System.currentTimeMillis()
         val entities = items.map { EntityMapper.brand(it, now) }.filter { it.name.isNotBlank() }
         if (entities.isNotEmpty()) catalogDao.upsertBrands(entities)
+    }
+
+    private suspend fun applySuppliers(items: List<JsonElement>) {
+        val entities = items.map { EntityMapper.supplier(it) }
+            .filter { it.id.isNotBlank() && it.name.isNotBlank() }
+            .distinctBy { it.id }
+        catalogDao.clearSuppliers()
+        if (entities.isNotEmpty()) catalogDao.upsertSuppliers(entities)
     }
 
     private suspend fun applyShelves(items: List<JsonElement>) {
@@ -736,7 +927,7 @@ class SyncRepository(
         val report = try {
             refreshShelves()
         } catch (e: Exception) {
-            Log.i(TAG, "دریافت چیدمان قفسه‌ها در این اجرا ناموفق بود؛ اجرای بعدی تلاش می‌کند", e)
+            Log.i(TAG, "دریافت چیدمان قفسه‌ها در این اجرا ناموفق بود؛ اجرای بعدی تلاش می‌کند" + ": ${safeErrorLabel(e)}")
             return
         }
         // نشانه تنها وقتی ثبت می‌شود که مکان فعالی از سرور آمده باشد
@@ -776,15 +967,29 @@ class SyncRepository(
      * operationId یکتا ساخته می‌شود و در تمام تلاش‌های مجدد ثابت می‌ماند.
      */
     /** شناسهٔ سروری مشتری با موبایل — برای عدم تکرار customer.create */
-    suspend fun findCustomerIdByPhone(phone: String): String? =
+    suspend fun findCustomerIdByPhone(
+        phone: String,
+        expectedAccountKey: String? = store.accountKey
+    ): String? = accountTransitionMutex.withLock {
+        if (!store.isLoggedIn() || store.accountKey.isNullOrBlank() || store.accountKey != expectedAccountKey) {
+            return@withLock null
+        }
         catalogDao.findCustomerIdByPhone(phone)
+    }
 
     suspend fun enqueue(
         type: String,
         payload: JsonObject,
         title: String = "",
-        relatedId: String = ""
-    ): String = enqueueInternal(type, payload, title, relatedId)
+        relatedId: String = "",
+        expectedAccountKey: String? = store.accountKey
+    ): String = enqueueInternal(
+        type = type,
+        payload = payload,
+        title = title,
+        relatedId = relatedId,
+        expectedAccountKey = expectedAccountKey
+    )
 
     /**
      * product.create و Draft محلی را اتمیک ثبت می‌کند. زمان‌بندی Worker فقط پس
@@ -794,12 +999,14 @@ class SyncRepository(
     suspend fun enqueueProductCreate(
         payload: JsonObject,
         title: String,
-        localProduct: ProductEntity
+        localProduct: ProductEntity,
+        expectedAccountKey: String? = store.accountKey
     ): String = enqueueInternal(
         type = ApiConfig.OP_PRODUCT_CREATE,
         payload = payload,
         title = title,
-        relatedId = localProduct.id
+        relatedId = localProduct.id,
+        expectedAccountKey = expectedAccountKey
     ) { operationId ->
         catalogDao.upsertProducts(
             listOf(
@@ -816,12 +1023,14 @@ class SyncRepository(
     suspend fun enqueueInvoiceCreate(
         payload: JsonObject,
         title: String,
-        draft: DraftInvoiceEntity
+        draft: DraftInvoiceEntity,
+        expectedAccountKey: String? = store.accountKey
     ): String = enqueueInternal(
         type = ApiConfig.OP_INVOICE_CREATE,
         payload = payload,
         title = title,
-        relatedId = draft.id
+        relatedId = draft.id,
+        expectedAccountKey = expectedAccountKey
     ) { operationId ->
         catalogDao.upsertDraft(
             draft.copy(
@@ -837,8 +1046,13 @@ class SyncRepository(
         payload: JsonObject,
         title: String,
         relatedId: String,
+        expectedAccountKey: String?,
         afterQueueInsert: suspend (operationId: String) -> Unit = {}
-    ): String {
+    ): String = accountTransitionMutex.withLock {
+        if (store.isLoggedIn() && store.accountKey.isNullOrBlank()) ensureAccountScope()
+        check(store.isLoggedIn() && !store.accountKey.isNullOrBlank() && store.accountKey == expectedAccountKey) {
+            "نشست کاربر تغییر کرده است؛ عملیات در صف حساب تازه ثبت نشد."
+        }
         // خواندن شمارنده + افزایش + insert + دادهٔ وابسته باید یک تراکنش باشند؛
         // در غیر این صورت دو coroutine هم‌زمان می‌توانند operationId تکراری بسازند
         // یا Worker قبل از ذخیرهٔ Draft اجرا شود.
@@ -864,7 +1078,7 @@ class SyncRepository(
             id
         }
         SyncScheduler.enqueueImmediate(context)
-        return operationId
+        operationId
     }
 
     private suspend fun nextCounter(): Long {
@@ -906,10 +1120,9 @@ class SyncRepository(
     private suspend fun pushBatch(items: List<SyncQueueEntity>): Boolean {
         val chunk = items.take(ApiConfig.SYNC_BATCH_LIMIT)
         chunk.forEach { item ->
-            println("SalimvandSync ▶ SEND(batch) ${item.type} ${item.operationId} attempt=${item.attempts}")
             syncDao.update(item.copy(status = ApiConfig.STATUS_SENDING, updatedAt = System.currentTimeMillis()))
         }
-        Log.i(TAG, "▶ ارسال دسته‌ای ${chunk.size} عملیات url=${ApiConfig.url(ApiConfig.SYNC_OPERATIONS_BATCH)}")
+        Log.i(TAG, "ارسال دسته‌ای عملیات: count=${chunk.size}")
         val requests = chunk.map { item ->
             OperationRequest(
                 operationId = item.operationId,
@@ -930,7 +1143,6 @@ class SyncRepository(
                 Log.w(TAG, "batch endpoint در سرور نیست (404)؛ بازگشت به ارسال تکی")
                 return false
             }
-            println("SalimvandSync ✗ BATCH HTTP-${e.statusCode}: ${e.serverMessage().take(300)}")
             return when (routeForApiError(e.statusCode, e.message)) {
                 // نشست نامعتبر یا خطای گذرا: یک تصمیم برای کل دسته کافی و درست است
                 SyncErrorRoute.WAITING_AUTH -> { chunk.forEach { markWaitingAuth(it, e.message) }; true }
@@ -941,7 +1153,6 @@ class SyncRepository(
                 else -> false
             }
         } catch (e: Exception) {
-            println("SalimvandSync ✗ BATCH EXCEPTION ${e.javaClass.simpleName}: ${e.message}")
             chunk.forEach { item -> scheduleRetry(item, e.message ?: "خطای شبکه") }
             return true
         }
@@ -958,7 +1169,7 @@ class SyncRepository(
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    Log.w(TAG, "پردازش ack دسته‌ای ${item.operationId} ناموفق بود", e)
+                    Log.w(TAG, "پردازش پاسخ دسته‌ای نوع ${item.type} ناموفق بود: ${safeErrorLabel(e)}")
                     scheduleRetry(item, e.message ?: "خطای پردازش پاسخ")
                 }
             }
@@ -967,14 +1178,8 @@ class SyncRepository(
     }
 
     private suspend fun sendSingle(item: SyncQueueEntity) {
-        // لاگ ساختاریافتهٔ همگام‌سازی: شناسه/نوع/وضعیت/شمارهٔ تلاش — هرگز توکن و رمز
-        Log.i(
-            TAG,
-            "▶ ارسال عملیات type=${item.type} id=${item.operationId} " +
-                "device=${item.deviceId} وضعیت=${item.status} تلاش=${item.attempts} " +
-                "url=${ApiConfig.url(ApiConfig.SYNC_OPERATIONS)}"
-        )
-        println("SalimvandSync ▶ SEND ${item.type} ${item.operationId} attempt=${item.attempts}")
+        // لاگ بدون شناسهٔ دستگاه، operationId، payload یا URL شامل شناسهٔ رکورد.
+        Log.i(TAG, "ارسال عملیات type=${item.type} وضعیت=${item.status} تلاش=${item.attempts}")
         syncDao.update(item.copy(status = ApiConfig.STATUS_SENDING, updatedAt = System.currentTimeMillis()))
         try {
             val payload = runCatching { json.parseToJsonElement(item.payloadJson).jsonObject }
@@ -991,12 +1196,9 @@ class SyncRepository(
         } catch (e: ApiException) {
             routeSendException(item, e)
         } catch (e: kotlinx.coroutines.CancellationException) {
-            println("SalimvandSync ⚠ CANCELLED ${item.type} ${item.operationId}")
             throw e
         } catch (e: Exception) {
-            Log.e(TAG, "✗ خطای شبکه/ناشناخته در ${item.type} ${item.operationId}: ${e.message}", e)
-            println("SalimvandSync ✗ EXCEPTION ${item.type} ${item.operationId}: ${e.javaClass.simpleName} ${e.message}")
-            e.stackTraceToString().lineSequence().take(10).forEach { println("SalimvandSync   at $it") }
+            Log.e(TAG, "خطای شبکه هنگام ارسال نوع ${item.type}: ${safeErrorLabel(e)}")
             scheduleRetry(item, e.message ?: "خطای شبکه")
         }
     }
@@ -1004,8 +1206,7 @@ class SyncRepository(
     /** پردازش ack یک عملیات — مشترک بین مسیر تکی و دسته‌ای (فاز ۳) */
     private suspend fun handleAck(item: SyncQueueEntity, ack: OperationAck) {
         if (ack.duplicate) {
-            Log.i(TAG, "عملیات ${item.operationId} تکراری بود؛ استعلام وضعیت واقعی از سرور…")
-            println("SalimvandSync ↻ DUPLICATE ${item.type} ${item.operationId} ack.status=${ack.status}")
+            Log.i(TAG, "عملیات نوع ${item.type} تکراری بود؛ وضعیت واقعی از سرور استعلام می‌شود.")
         }
         when (ack.status?.lowercase()) {
             // سرور می‌تواند تضاد را داخل ack اعلام کند، نه فقط با 409
@@ -1020,10 +1221,7 @@ class SyncRepository(
                     resolveDuplicateStatus(item)
                 } else {
                     val errorMsg = ack.error?.takeIf { it.isNotBlank() } ?: "سرور عملیات را رد کرد"
-                    val fullAck = runCatching { json.encodeToString(ack) }.getOrNull() ?: ack.toString()
-                    Log.e(TAG, "✗ عملیات ${item.operationId} توسط سرور رد شد: $errorMsg | ack=$fullAck")
-                    println("SalimvandSync ✗ SERVER-REJECTED ${item.type} ${item.operationId}: $errorMsg")
-                    println("SalimvandSync ✗ ACK-DUMP: $fullAck")
+                    Log.e(TAG, "سرور عملیات نوع ${item.type} را رد کرد")
                     markFailed(item, errorMsg)
                 }
             }
@@ -1043,8 +1241,7 @@ class SyncRepository(
                             updatedAt = System.currentTimeMillis()
                         )
                     )
-                    Log.i(TAG, "✓ پاسخ ${item.operationId}: ${ack.status ?: "applied"} تکراری=${ack.duplicate}")
-                    println("SalimvandSync ✓ OK ${item.type} ${item.operationId} status=${ack.status ?: "applied"} dup=${ack.duplicate} changes=${ack.changes.size} cursor=${ack.cursor ?: "-"}")
+                    Log.i(TAG, "عملیات نوع ${item.type} تأیید شد: ${ack.status ?: "applied"} تکراری=${ack.duplicate}")
                     // فاز ۲: ack غنی‌شده — اول onApplied شناسه‌ها را جابه‌جا می‌کند
                     // (draft → server id)، سپس changes های ack روی کش اعمال می‌شوند
                     // تا snapshot authoritative سرور حرفِ آخر را بزند و cursor فقط
@@ -1064,10 +1261,9 @@ class SyncRepository(
      *  409 INSUFFICIENT_STOCK→CONFLICT، 409 دیگر (P2002 تکراری) و سایر 4xx→FAILED
      */
     private suspend fun routeSendException(item: SyncQueueEntity, e: ApiException) {
-        // کد وضعیت HTTP + پیام خوانای سرور — بدون بدنهٔ کامل و بدون دادهٔ حساس
-        Log.e(TAG, "✗ HTTP ${e.statusCode} برای ${item.operationId}: ${e.message.take(400)}")
+        // متن بدنه ممکن است دادهٔ مشتری داشته باشد؛ فقط status/type مجاز به Logcat است.
+        Log.e(TAG, "HTTP ${e.statusCode} هنگام ارسال نوع ${item.type}")
         val serverMsg = e.serverMessage().ifBlank { e.message.take(300) }
-        println("SalimvandSync ✗ HTTP-${e.statusCode} ${item.type} ${item.operationId}: ${serverMsg.take(600)}")
         when (routeForApiError(e.statusCode, e.message)) {
             SyncErrorRoute.WAITING_AUTH -> markWaitingAuth(item, e.message)
             SyncErrorRoute.RETRY -> scheduleRetry(item, serverMsg)
@@ -1099,12 +1295,12 @@ class SyncRepository(
                     ackCursor = ack.cursor
                 )
                 if (next != null) syncDao.upsertState(SyncStateEntity(KEY_CURSOR, next))
-                Log.i(TAG, "ack-changes اعمال شد: n=${ack.changes.size} cursor=${next ?: "بدون تغییر"}")
+                Log.i(TAG, "ack-changes اعمال شد: n=${ack.changes.size} cursorUpdated=${next != null}")
             }
             ack.changes.isNotEmpty()
         } catch (e: Exception) {
             // شکست اعمال ack نباید عملیات applied را خراب کند؛ pull بعدی جبران می‌کند
-            Log.w(TAG, "اعمال changes های ack ناموفق بود؛ به pull بعدی موکول شد", e)
+            Log.w(TAG, "اعمال changes های ack ناموفق بود؛ به pull بعدی موکول شد" + ": ${safeErrorLabel(e)}")
             false
         }
     }
@@ -1211,7 +1407,7 @@ class SyncRepository(
                 }
             }
         } catch (e: Exception) {
-            Log.w(TAG, "به‌روزرسانی نتیجه روی کش انجام نشد", e)
+            Log.w(TAG, "به‌روزرسانی نتیجه روی کش انجام نشد" + ": ${safeErrorLabel(e)}")
         }
     }
 
@@ -1298,7 +1494,7 @@ class SyncRepository(
             )
         )
         runCatching { file.delete() }
-        Log.i(TAG, "تصویر محصول ${entity.id} آپلود شد")
+        Log.i(TAG, "تصویر محصول با موفقیت آپلود شد")
     }
 
     private suspend fun markWaitingAuth(item: SyncQueueEntity, message: String) {
@@ -1322,9 +1518,8 @@ class SyncRepository(
                 updatedAt = System.currentTimeMillis()
             )
         )
-        // برای اینکه بدون نیاز به باز کردن Logcat هم خطای سرور در کنسول دیده شود
-        Log.e(TAG, "✗ عملیات ناموفق ${item.type} ${item.operationId}: $message")
-        println("SalimvandSync ✗ FAILED ${item.type} ${item.operationId}: $message")
+        // متن خطای سرور ممکن است شامل دادهٔ ورودی کاربر باشد؛ جزئیات فقط در UI صف می‌ماند.
+        Log.e(TAG, "عملیات از نوع ${item.type} ناموفق شد")
     }
 
     private suspend fun scheduleRetry(item: SyncQueueEntity, message: String) {
@@ -1339,8 +1534,7 @@ class SyncRepository(
                 updatedAt = System.currentTimeMillis()
             )
         )
-        Log.i(TAG, "تکرار بعدی ${item.operationId}: تلاش=$attempts بعد از حدود ${delayMs / 1000} ثانیه")
-        println("SalimvandSync ↻ RETRY ${item.type} ${item.operationId} attempt=$attempts in ${delayMs/1000}s reason=${message.take(200)}")
+        Log.i(TAG, "تلاش مجدد نوع ${item.type} شماره=$attempts بعد از حدود ${delayMs / 1000} ثانیه")
     }
 
     private suspend fun markConflict(item: SyncQueueEntity, message: String) {
@@ -1418,9 +1612,10 @@ class SyncRepository(
      * پس از ورود موفق: عملیات‌های منتظر احراز هویت (waiting_auth) دوباره
      * به صف برمی‌گردند (تبدیل معتبر WAITING_AUTH -> PENDING).
      */
-    suspend fun requeueWaitingAuth() {
+    suspend fun requeueWaitingAuth() = accountTransitionMutex.withLock {
+        if (!store.isLoggedIn()) return@withLock
         val items = syncDao.reconcilable().filter { it.status == ApiConfig.STATUS_WAITING_AUTH }
-        if (items.isEmpty()) return
+        if (items.isEmpty()) return@withLock
         val now = System.currentTimeMillis()
         items.forEach { op ->
             syncDao.update(
@@ -1437,9 +1632,15 @@ class SyncRepository(
     }
 
     /** تلاش مجدد دستی برای یک عملیات ناموفق (FAILED -> PENDING) */
-    suspend fun retryOperation(operationId: String): Boolean {
-        val op = syncDao.byOperationId(operationId) ?: return false
-        if (op.status != ApiConfig.STATUS_FAILED) return false
+    suspend fun retryOperation(
+        operationId: String,
+        expectedAccountKey: String? = store.accountKey
+    ): Boolean = accountTransitionMutex.withLock {
+        if (!store.isLoggedIn() || store.accountKey.isNullOrBlank() || store.accountKey != expectedAccountKey) {
+            return@withLock false
+        }
+        val op = syncDao.byOperationId(operationId) ?: return@withLock false
+        if (op.status != ApiConfig.STATUS_FAILED) return@withLock false
         syncDao.update(
             op.copy(
                 status = ApiConfig.STATUS_PENDING,
@@ -1450,11 +1651,14 @@ class SyncRepository(
             )
         )
         SyncScheduler.enqueueImmediate(context)
-        return true
+        true
     }
 
     /** تلاش مجدد همهٔ عملیات‌های ناموفق؛ تعداد برگردانده‌شده را برمی‌گرداند */
-    suspend fun retryAllFailed(): Int {
+    suspend fun retryAllFailed(expectedAccountKey: String? = store.accountKey): Int = accountTransitionMutex.withLock {
+        if (!store.isLoggedIn() || store.accountKey.isNullOrBlank() || store.accountKey != expectedAccountKey) {
+            return@withLock 0
+        }
         val items = syncDao.failedOperations()
         val now = System.currentTimeMillis()
         items.forEach { op ->
@@ -1469,12 +1673,18 @@ class SyncRepository(
             )
         }
         if (items.isNotEmpty()) SyncScheduler.enqueueImmediate(context)
-        return items.size
+        items.size
     }
 
     /** حذف یک عملیات ناموفق از صف (فقط برای مواردی که کاربر دیگر نمی‌خواهد) */
-    suspend fun dismissOperation(operationId: String) {
-        val op = syncDao.byOperationId(operationId) ?: return
+    suspend fun dismissOperation(
+        operationId: String,
+        expectedAccountKey: String? = store.accountKey
+    ) = accountTransitionMutex.withLock {
+        if (!store.isLoggedIn() || store.accountKey.isNullOrBlank() || store.accountKey != expectedAccountKey) {
+            return@withLock
+        }
+        val op = syncDao.byOperationId(operationId) ?: return@withLock
         if (op.status == ApiConfig.STATUS_FAILED) {
             syncDao.deleteByOperationId(operationId)
         }
@@ -1489,9 +1699,6 @@ class SyncRepository(
         try {
             val remote = api.operationStatuses(listOf(item.operationId)).firstOrNull()
             val remoteErr = remote?.error?.takeIf { it.isNotBlank() }
-            if (remote != null) {
-                println("SalimvandSync ↻ STATUS ${item.type} ${item.operationId}: status=${remote.status} error=${remote.error}")
-            }
             when (remote?.status?.lowercase()) {
                 "applied", "success", "done", "completed" -> {
                     syncDao.update(
@@ -1502,15 +1709,13 @@ class SyncRepository(
                             updatedAt = System.currentTimeMillis()
                         )
                     )
-                    Log.i(TAG, "استعلام وضعیت ${item.operationId}: applied")
-                    println("SalimvandSync ✓ APPLIED(resolved) ${item.type} ${item.operationId}")
+                    Log.i(TAG, "وضعیت عملیات نوع ${item.type} از سرور applied است.")
                     onApplied(item, null, remote?.result)
                 }
                 "conflict", "conflicted" -> markConflict(item, remoteErr ?: "تضاد اعلام‌شده در استعلام وضعیت")
                 "failed", "rejected", "error" -> {
                     val errorMsg = remoteErr ?: "سرور عملیات را رد کرد"
-                    Log.e(TAG, "✗ استعلام وضعیت ${item.operationId}: failed — $errorMsg")
-                    println("SalimvandSync ✗ FAILED(resolved) ${item.type} ${item.operationId}: $errorMsg")
+                    Log.e(TAG, "استعلام وضعیت برای نوع ${item.type} نشان داد که عملیات رد شده است")
                     markFailed(item, errorMsg)
                 }
                 "pending", "sending", "processing" -> {
@@ -1521,7 +1726,7 @@ class SyncRepository(
                     }
                 }
                 else -> {
-                    Log.w(TAG, "وضعیت ناشناخته برای ${item.operationId}: status=${remote?.status} result=${remote?.result}")
+                    Log.w(TAG, "وضعیت ناشناخته برای نوع ${item.type}; payload پاسخ ثبت نشد")
                     if (item.attempts >= 6) {
                         markFailed(item, remoteErr ?: "وضعیت عملیات در سرور نامشخص است")
                     } else {
@@ -1530,7 +1735,7 @@ class SyncRepository(
                 }
             }
         } catch (e: Exception) {
-            Log.w(TAG, "استعلام وضعیت ${item.operationId} ناموفق بود", e)
+            Log.w(TAG, "استعلام وضعیت نوع ${item.type} ناموفق بود: ${safeErrorLabel(e)}")
             scheduleRetry(item, e.message ?: "خطا در استعلام وضعیت عملیات")
         }
     }
@@ -1567,7 +1772,7 @@ class SyncRepository(
                 }
             }
         } catch (e: Exception) {
-            Log.w(TAG, "تطبیق وضعیت عملیات با سرور ناموفق بود", e)
+            Log.w(TAG, "تطبیق وضعیت عملیات با سرور ناموفق بود" + ": ${safeErrorLabel(e)}")
         }
     }
 
@@ -1596,7 +1801,7 @@ class SyncRepository(
                 }
             }
         } catch (e: Exception) {
-            Log.w(TAG, "دریافت تضادها ناموفق بود", e)
+            Log.w(TAG, "دریافت تضادها ناموفق بود" + ": ${safeErrorLabel(e)}")
         }
     }
 
@@ -1683,23 +1888,53 @@ class SyncRepository(
                 )
             )
         } catch (e: Exception) {
-            Log.w(TAG, "ساخت پیش‌نویس جدید از روی عملیات ناموفق بود", e)
+            Log.w(TAG, "ساخت پیش‌نویس جدید از روی عملیات ناموفق بود" + ": ${safeErrorLabel(e)}")
         }
     }
 
     // ------------------------------------------------------------------ پیش‌نویس فاکتور
 
-    suspend fun saveDraft(draft: DraftInvoiceEntity) = catalogDao.upsertDraft(draft)
+    suspend fun saveDraft(
+        draft: DraftInvoiceEntity,
+        expectedAccountKey: String? = store.accountKey
+    ) = accountTransitionMutex.withLock {
+        check(store.isLoggedIn() && !store.accountKey.isNullOrBlank() && store.accountKey == expectedAccountKey) {
+            "نشست کاربر تغییر کرده است؛ پیش‌نویس در حساب تازه ذخیره نشد."
+        }
+        catalogDao.upsertDraft(draft)
+    }
 
     /**
      * ذخیرهٔ محصولی که روی خود دستگاه ساخته شده است.
      * تا زمان تأیید سرور به‌عنوان پیش‌نویس محلی باقی می‌ماند (بخش ۱۲ نقشهٔ راه).
      */
-    suspend fun saveLocalProduct(entity: ProductEntity) = catalogDao.upsertProducts(listOf(entity))
+    suspend fun saveLocalProduct(
+        entity: ProductEntity,
+        expectedAccountKey: String? = store.accountKey
+    ) = accountTransitionMutex.withLock {
+        check(store.isLoggedIn() && !store.accountKey.isNullOrBlank() && store.accountKey == expectedAccountKey) {
+            "نشست کاربر تغییر کرده است؛ پیش‌نویس در حساب تازه ذخیره نشد."
+        }
+        catalogDao.upsertProducts(listOf(entity))
+    }
 
-    suspend fun draft(id: String): DraftInvoiceEntity? = catalogDao.draft(id)
+    suspend fun draft(
+        id: String,
+        expectedAccountKey: String? = store.accountKey
+    ): DraftInvoiceEntity? = accountTransitionMutex.withLock {
+        if (!store.isLoggedIn() || store.accountKey.isNullOrBlank() || store.accountKey != expectedAccountKey) {
+            return@withLock null
+        }
+        catalogDao.draft(id)
+    }
 
-    suspend fun deleteDraft(id: String) = catalogDao.deleteDraft(id)
+    suspend fun deleteDraft(id: String, expectedAccountKey: String? = store.accountKey) =
+        accountTransitionMutex.withLock {
+            if (!store.isLoggedIn() || store.accountKey.isNullOrBlank() || store.accountKey != expectedAccountKey) {
+                return@withLock
+            }
+            catalogDao.deleteDraft(id)
+        }
 
     // ------------------------------------------------------------------ دریافت‌های آنلاینِ تک‌موردی
 
@@ -1707,7 +1942,7 @@ class SyncRepository(
     suspend fun fetchInventorySummary(): InventorySummary? = try {
         EntityMapper.inventorySummary(api.inventorySummary())
     } catch (e: Exception) {
-        Log.w(TAG, "دریافت آمار انبار ناموفق بود", e)
+        Log.w(TAG, "دریافت آمار انبار ناموفق بود" + ": ${safeErrorLabel(e)}")
         null
     }
 
@@ -1718,6 +1953,9 @@ class SyncRepository(
     /** تاریخچهٔ قیمت فروش یک قلم موجودی (آنلاین، با تاریخ شمسی سرور). */
     suspend fun fetchPriceHistory(itemId: String): List<PriceHistoryEntry> =
         api.itemPriceHistory(itemId).map { EntityMapper.priceHistory(it) }
+
+    /** ارسال اعلان یک محصول به کانال‌های فعال، با endpoint مستقیم مشابه پنل سایت. */
+    suspend fun publishProduct(productId: String) = api.publishProduct(productId)
 
     /**
      * جست‌وجوی بارکد: اول کش محلی، بعد سرور.
@@ -1747,7 +1985,7 @@ class SyncRepository(
             catalogDao.upsertProducts(listOf(entity))
             entity
         } catch (e: Exception) {
-            Log.w(TAG, "دریافت مشخصات محصول ناموفق بود", e)
+            Log.w(TAG, "دریافت مشخصات محصول ناموفق بود" + ": ${safeErrorLabel(e)}")
             catalogDao.product(productId)
         }
     }
@@ -1759,7 +1997,7 @@ class SyncRepository(
             .map { EntityMapper.customer(it, now) }
             .filter { it.id.isNotBlank() && it.name.isNotBlank() }
     } catch (e: Exception) {
-        Log.w(TAG, "جست‌وجوی مشتری در سرور ناموفق بود", e)
+        Log.w(TAG, "جست‌وجوی مشتری در سرور ناموفق بود" + ": ${safeErrorLabel(e)}")
         emptyList()
     }
 
@@ -1772,7 +2010,7 @@ class SyncRepository(
         val fresh = try {
             api.invoiceOptions().takeIf { it.items.isNotEmpty() }
         } catch (e: Exception) {
-            Log.w(TAG, "دریافت گزینه‌های فاکتور ناموفق بود", e)
+            Log.w(TAG, "دریافت گزینه‌های فاکتور ناموفق بود" + ": ${safeErrorLabel(e)}")
             null
         }
         if (fresh != null) {
@@ -1781,7 +2019,7 @@ class SyncRepository(
             // /inventory/items را نمی‌بیند حکم refresh کاتالوگ را دارد؛ برای بقیه
             // نقش‌ها هم price/mوجودی لحظهٔ صدور فاکتور را تازه نگه می‌دارد.
             runCatching { applyInvoiceOptionsCatalog(fresh.items) }
-                .onFailure { Log.w(TAG, "اعمال کاتالوگ از invoiceOptions ناموفق بود", it) }
+                .onFailure { Log.w(TAG, "اعمال کاتالوگ از invoiceOptions ناموفق بود: ${safeErrorLabel(it)}") }
             return fresh
         }
         return runCatching { decodeInvoiceOptions(syncDao.state(KEY_INVOICE_OPTIONS)?.stateValue.orEmpty()) }
@@ -1833,9 +2071,9 @@ class SyncRepository(
         val refreshed = invoiceReturnContext(invoiceId)
         // هم موجودی (در حالت restock) و هم summary/invoice cache در بهترین حالت تازه می‌شوند.
         runCatching { syncInventory() }
-            .onFailure { Log.w(TAG, "تازه‌سازی موجودی بعد از مرجوعی ناموفق بود", it) }
+            .onFailure { Log.w(TAG, "تازه‌سازی موجودی بعد از مرجوعی ناموفق بود: ${safeErrorLabel(it)}") }
         runCatching { syncInvoices() }
-            .onFailure { Log.w(TAG, "تازه‌سازی فهرست فاکتورها بعد از مرجوعی ناموفق بود", it) }
+            .onFailure { Log.w(TAG, "تازه‌سازی فهرست فاکتورها بعد از مرجوعی ناموفق بود: ${safeErrorLabel(it)}") }
         return refreshed
     }
 
@@ -1850,7 +2088,7 @@ class SyncRepository(
             catalogDao.upsertServerInvoices(listOf(entity))
             entity
         } catch (e: Exception) {
-            Log.w(TAG, "دریافت جزئیات فاکتور ناموفق بود", e)
+            Log.w(TAG, "دریافت جزئیات فاکتور ناموفق بود" + ": ${safeErrorLabel(e)}")
             cached
         }
     }
@@ -1878,7 +2116,7 @@ class SyncRepository(
             catalogDao.upsertServerInvoices(listOf(entity))
             entity
         } catch (e: Exception) {
-            Log.w(TAG, "دریافت context مرجوعی فاکتور ناموفق بود", e)
+            Log.w(TAG, "دریافت context مرجوعی فاکتور ناموفق بود" + ": ${safeErrorLabel(e)}")
             cached
         }
     }
@@ -1897,7 +2135,21 @@ class SyncRepository(
      * عملیات Merge می‌شود تا چند عملیات غیرضروری ساخته نشود.
      * همان operationId حفظ می‌گردد. true یعنی ادغام شد و عملیات جدید لازم نیست.
      */
-    suspend fun mergePendingProductCreate(localProductId: String, fields: Map<String, String>): Boolean {
+    suspend fun mergePendingProductCreate(
+        localProductId: String,
+        fields: Map<String, String>,
+        expectedAccountKey: String? = store.accountKey
+    ): Boolean = accountTransitionMutex.withLock {
+        check(store.isLoggedIn() && !store.accountKey.isNullOrBlank() && store.accountKey == expectedAccountKey) {
+            "نشست کاربر تغییر کرده است؛ ویرایش ثبت نشد."
+        }
+        mergePendingProductCreateLocked(localProductId, fields)
+    }
+
+    private suspend fun mergePendingProductCreateLocked(
+        localProductId: String,
+        fields: Map<String, String>
+    ): Boolean {
         val product = catalogDao.product(localProductId) ?: return false
         val opId = product.pendingOperationId?.takeIf { it.isNotBlank() } ?: return false
         val op = syncDao.byOperationId(opId) ?: return false
@@ -1983,9 +2235,38 @@ class SyncRepository(
         return true
     }
 
-    suspend fun logout() {
+    /**
+     * خروج عادی فقط وقتی مجاز است که کاری برای sync باقی نمانده باشد؛ force=true
+     * تنها پس از تأیید صریح و هشدارِ UI اجازهٔ حذف صف/پیش‌نویس را می‌دهد.
+     * مقدار غیرnull یعنی خروج انجام نشد و باید همان خلاصه در UI نمایش داده شود.
+     */
+    suspend fun logout(
+        discardPendingWork: Boolean = false,
+        expectedAccountKey: String? = store.accountKey,
+        beforeLocalClear: suspend () -> Unit = {}
+    ): PendingLocalWork? = accountTransitionMutex.withLock {
+        check(store.accountKey == expectedAccountKey) {
+            "نشست کاربر تغییر کرده است؛ خروج حساب دیگری انجام نشد."
+        }
+        val pending = pendingLocalWork()
+        if (pending.hasWork && !discardPendingWork) return@withLock pending
+        // زیر همان قفل، ابتدا خروج سمت سرور و سپس پاک‌سازی محلی؛ اگر صف در این
+        // فاصله تغییر کرده باشد، نشست سرور هم بی‌دلیل باطل نمی‌شود.
+        beforeLocalClear()
+        SyncScheduler.cancelForAccountChange(context)
         store.clearSession()
         db.clearAllTables()
+        store.clearAccountIdentity()
+        null
+    }
+
+    /** حذفِ دادهٔ حساب قبلی فقط پس از تأیید صریح کاربر در گفت‌وگوی تعویض حساب. */
+    suspend fun discardLocalAccountDataForSwitch() = accountTransitionMutex.withLock {
+        SyncScheduler.cancelForAccountChange(context)
+        store.clearSession()
+        db.clearAllTables()
+        store.clearAccountIdentity()
+        store.savedUsername = null
     }
 
     companion object {
@@ -1996,6 +2277,8 @@ class SyncRepository(
         private const val KEY_BOOTSTRAP = "last_bootstrap_at"
         /** نسخهٔ bootstrap لازم برای پرکردن badge قیمت در cacheهای قدیمی. */
         private const val KEY_PRICE_DATE_BOOTSTRAP = "price_date_bootstrap_v1"
+        /** نسخهٔ bootstrap لازم برای آوردن تأمین‌کنندگان روی نصب‌های قبلی اپ. */
+        private const val KEY_SUPPLIER_BOOTSTRAP = "supplier_bootstrap_v1"
 
         /**
          * نشانهٔ دریافت یک‌بارهٔ چیدمان مکان‌ها (نصب‌های قدیمی بدون قفسه).
@@ -2038,6 +2321,7 @@ private fun ProductDto.toEntity(now: Long, serverStock: Int? = null, itemId: Str
         barcode = barcode.orEmpty(),
         categoryId = categoryId.orEmpty(),
         brand = brand.orEmpty(),
+        supplierId = supplierId.orEmpty(),
         shelf = shelfId ?: locationId.orEmpty(),
         buyPrice = buyPrice.asLongOrNull() ?: 0L,
         sellPrice = (sellPrice ?: price).asLongOrNull() ?: 0L,
