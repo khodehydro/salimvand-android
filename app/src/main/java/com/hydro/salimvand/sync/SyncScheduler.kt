@@ -45,6 +45,8 @@ object SyncScheduler {
     fun cancelForAccountChange(context: Context) {
         val workManager = WorkManager.getInstance(context.applicationContext)
         workManager.cancelUniqueWork(UNIQUE_ONCE)
-        workManager.cancelUniquePeriodicWork(UNIQUE_PERIODIC)
+        // Periodic work is also enqueued under a unique work name; WorkManager
+        // exposes cancellation through cancelUniqueWork for both request types.
+        workManager.cancelUniqueWork(UNIQUE_PERIODIC)
     }
 }
