@@ -1,6 +1,5 @@
 package com.hydro.salimvand.data.local
 
-import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
@@ -38,7 +37,6 @@ data class SyncQueueEntity(
     val payloadJson: String,
     val title: String = "",
     /** شناسهٔ موجودیت مرتبط (مثلاً محصول) برای نمایش وضعیت در رابط کاربری */
-    @ColumnInfo(defaultValue = "''")
     val relatedId: String = "",
     /** pending | sending | applied | conflict | failed | waiting_auth */
     val status: String = "pending",
@@ -84,25 +82,19 @@ data class ProductEntity(
     val categoryId: String = "",
     val brand: String = "",
     /** شناسه و نام تأمین‌کنندهٔ قلم موجودی که برای این محصول در کش نمایش داده می‌شود. */
-    @ColumnInfo(defaultValue = "''")
     val supplierId: String = "",
-    @ColumnInfo(defaultValue = "''")
     val supplierName: String = "",
     val shelf: String = "",
     /** انبار/مکان والد قفسه */
-    @ColumnInfo(defaultValue = "''")
     val warehouse: String = "",
     /** برچسب سبدِ زیر قفسه (خالی یعنی روی خود قفسه) */
-    @ColumnInfo(defaultValue = "''")
     val basket: String = "",
     /** شناسهٔ سبد در سرور — برای انتقالِ قفسه+سبد لازم است */
-    @ColumnInfo(defaultValue = "''")
     val basketId: String = "",
     /** قیمت‌ها به ریال (قرارداد بک‌اند 5d71ef4: تبدیل به تومان فقط در UI) */
     val buyPrice: Long = 0L,
     val sellPrice: Long = 0L,
     /** تاریخ شمسی مؤثر شدن قیمت فروش فعلی؛ از sync payload قلم موجودی می‌آید. */
-    @ColumnInfo(defaultValue = "''")
     val priceUpdatedAtJalali: String = "",
     val stock: Int = 0,
     val minStock: Int = 0,
@@ -117,12 +109,9 @@ data class ProductEntity(
      * خالی یعنی سرور thumb نداده (بدون تصویر یا کش قدیمی)؛ imageUrl فقط برای
      * صفحهٔ جزئیات است.
      */
-    @ColumnInfo(defaultValue = "''")
     val thumbUrl: String = "",
     /** مسیر فایل محلی تصویرِ در انتظار آپلود */
-    @ColumnInfo(defaultValue = "''")
     val pendingImagePath: String = "",
-    @ColumnInfo(defaultValue = "''")
     val description: String = "",
     val updatedAt: Long = 0L,
     /** حذف نرم سرور */
@@ -187,22 +176,17 @@ data class ServerInvoiceEntity(
     val customerId: String = "",
     val customerName: String = "",
     /** customerMobile پاسخ فهرست؛ برای جست‌وجو، نه نمایش عمومی. */
-    @ColumnInfo(defaultValue = "''")
     val customerPhone: String = "",
     val itemsJson: String = "[]",
     val itemCount: Int = 0,
     /** جمع قیمت اقلام (قبل از تخفیف و قبل از مرجوعی) */
-    @ColumnInfo(defaultValue = "0")
     val subtotal: Long = 0L,
     /** مبلغ تخفیف کل فاکتور (ریال) */
-    @ColumnInfo(defaultValue = "0")
     val discount: Long = 0L,
     /** جمع نهایی پس از تخفیف (پیش از مرجوعی‌ها) */
     val total: Long = 0L,
-    @ColumnInfo(defaultValue = "0")
     val returnedTotal: Long = 0L,
     /** سوابق مرجوعی به‌شکل JSON کوچک برای نمایش آفلاین */
-    @ColumnInfo(defaultValue = "'[]'")
     val returnsJson: String = "[]",
     val paidAmount: Long = 0L,
     val status: String = "",
@@ -216,10 +200,8 @@ data class ShelfEntity(
     val name: String = "",
     val code: String = "",
     /** شناسهٔ مکان والد (انبار) از bootstrap */
-    @ColumnInfo(defaultValue = "''")
     val parentId: String = "",
     /** نوع مکان (مثلاً warehouse/shelf) */
-    @ColumnInfo(defaultValue = "''")
     val type: String = "",
     val updatedAt: Long = 0L,
     val deletedAt: Long? = null
@@ -233,9 +215,7 @@ data class CustomerEntity(
     @PrimaryKey val id: String,
     val name: String = "",
     val phone: String = "",
-    @ColumnInfo(defaultValue = "''")
     val address: String = "",
-    @ColumnInfo(defaultValue = "''")
     val notes: String = "",
     val balance: Long = 0L,
     val updatedAt: Long = 0L,
@@ -252,12 +232,9 @@ data class DraftInvoiceEntity(
     val localNumber: String = "",
     val customerId: String = "",
     val customerName: String = "",
-    @ColumnInfo(defaultValue = "''")
     val customerAddress: String = "",
     val itemsJson: String = "[]",
-    @ColumnInfo(defaultValue = "0")
     val subtotal: Long = 0L,
-    @ColumnInfo(defaultValue = "0")
     val discount: Long = 0L,
     val total: Long = 0L,
     val notes: String = "",

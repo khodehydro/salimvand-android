@@ -22,7 +22,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         DraftInvoiceEntity::class,
         ServerInvoiceEntity::class
     ],
-    version = 16,
+    version = 17,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -253,6 +253,20 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * v16→v17: بدون تغییر فیزیکی اسکیما.
+         *
+         * نصب‌های قدیمی‌تر ستون‌هایی مثل sync_queue.relatedId را «بدون DEFAULT»
+         * ساخته بودند؛ نسخهٔ ۱۶ با اناتیشن @ColumnInfo(defaultValue=…) انتظار
+         * پیش‌فرض SQL را داشت و اعتبارسنجی Room («Migration didn't properly
+         * handle: sync_queue») در اولین اجرای نسخهٔ جدید کرش می‌داد. حالا
+         * اناتیشن‌ها حذف شده‌اند و اعتبارسنجی هر دو شکل را می‌پذیرد؛ این
+         * مهاجرت صرفاً شمارهٔ نسخهٔ دیتابیس‌های از قبل ۱۶ را جلو می‌برد.
+         */
+        private val MIGRATION_16_17 = object : Migration(16, 17) {
+            override fun migrate(db: SupportSQLiteDatabase) = Unit
+        }
+
         private val ALL_MIGRATIONS: Array<Migration> = arrayOf(
             MIGRATION_1_2,
             MIGRATION_2_3,
@@ -268,7 +282,8 @@ abstract class AppDatabase : RoomDatabase() {
             MIGRATION_12_13,
             MIGRATION_13_14,
             MIGRATION_14_15,
-            MIGRATION_15_16
+            MIGRATION_15_16,
+            MIGRATION_16_17
         )
 
         fun build(context: Context): AppDatabase =
