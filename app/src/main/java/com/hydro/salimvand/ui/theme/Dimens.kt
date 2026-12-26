@@ -14,8 +14,8 @@ import androidx.compose.ui.unit.dp
 object Dimens {
     /** کارت اصلی مرجع (.card) — ۲۵ برای گوشه‌های بالا */
     val RadiusCard = 25.dp
-    /** گوشه‌های پایین کارت‌های خلاصه — نرم‌تر از گوشه‌های بالا */
-    val RadiusCardBottom = 30.dp
+    /** گوشه‌های پایین کارت‌های خلاصه — انحنای نرم و واضح ۴۵ */
+    val RadiusCardBottom = 45.dp
     /** دکمهٔ اصلی/ورودی/ردیف شیت (.cta/input/.row) — ۱۴ */
     val RadiusControl = 14.dp
     /** کاشی تیره و چیپ (.dark-btn/.chip) — ۱۱ */
@@ -28,8 +28,8 @@ object Dimens {
     val RadiusSheet = 30.dp
     /** آیتم ناوبری — ۱۱ */
     val RadiusNavItem = 11.dp
-    /** گوشه‌های بالای داک — انحنای نرم‌تر از مقدار قبلی ۲۵ */
-    val RadiusNavTop = 30.dp
+    /** گوشه‌های بالای داک — انحنای نرم و واضح ۴۵ */
+    val RadiusNavTop = 45.dp
 
     // --- شعاع‌های دقیق مرجع برای کاربردهای خاص ---
     /** گوشهٔ پایین پوسته (.hero) — ۳۰ */
@@ -71,7 +71,8 @@ object Dimens {
     val NavHeight = 62.dp
     /** ارتفاع قوسِ وسط داک بالای نوار — در مرجع فقط ۱۴٫۵ از ۷۷ ارتفاع نوار (WalletApp) */
     val NavHillHeight = 14.5.dp
-    /** ارتفاع کامل لایهٔ شناور منو روی محتوا (نوار + قوس وسط)؛ پایین آن تا ناوبری سیستم ادامه دارد */
-    val NavOverlayHeight = 92.dp
-    val BottomSafeSpace = 136.dp
+    /** ارتفاع کامل لایهٔ شناور منو؛ برای قوس‌های ۴۵ بالا و پایین کافی و بدون تداخل */
+    val NavOverlayHeight = 112.dp
+    /** فضای محتوا بالای داک + inset، با همان حاشیهٔ امن قبلی */
+    val BottomSafeSpace = 156.dp
 }
