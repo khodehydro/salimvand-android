@@ -1,4 +1,5 @@
 package com.hydro.salimvand.ui.sheets
+import com.hydro.salimvand.ui.icons.DropIcons
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -13,12 +14,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.Inbox
-import androidx.compose.material.icons.outlined.Person
-import androidx.compose.material.icons.outlined.PersonAdd
-import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -99,7 +94,7 @@ fun ProductPickerContent(state: AppState) {
             subtitle = if (state.invoiceOptionsLoaded) "از اقلام قابل فروش انتخاب کنید"
             else "از موجودی انبار انتخاب کنید",
             onClose = { state.closeSheet() },
-            icon = Icons.Outlined.Inbox
+            icon = DropIcons.Box
         )
 
         Spacer(modifier = Modifier.height(12.dp))
@@ -108,14 +103,14 @@ fun ProductPickerContent(state: AppState) {
             value = query,
             onValueChange = { query = it },
             placeholder = "جست‌وجوی محصول…",
-            leadingIcon = Icons.Outlined.Search
+            leadingIcon = DropIcons.Search
         )
 
         Spacer(modifier = Modifier.height(10.dp))
 
         if (results.isEmpty()) {
             EmptyState(
-                icon = Icons.Outlined.Search,
+                icon = DropIcons.Search,
                 message = "محصولی پیدا نشد.",
                 hint = "نام، کد یا بارکد را بررسی کنید."
             )
@@ -200,7 +195,7 @@ private fun PickerProductRow(
             }
             Spacer(modifier = Modifier.width(8.dp))
             SquareIconButton(
-                icon = Icons.Outlined.Add,
+                icon = DropIcons.Plus,
                 onClick = onAdd,
                 enabled = !outOfStock,
                 contentDescription = "افزودن",
@@ -233,7 +228,7 @@ fun CustomerPickerContent(state: AppState) {
             title = "انتخاب مشتری",
             subtitle = "مشتری موجود را انتخاب کنید یا جدید ثبت کنید",
             onClose = { state.closeSheet() },
-            icon = Icons.Outlined.Person
+            icon = DropIcons.User
         )
 
         Spacer(modifier = Modifier.height(12.dp))
@@ -249,7 +244,7 @@ fun CustomerPickerContent(state: AppState) {
                         value = searchQuery,
                         onValueChange = { searchQuery = it },
                         placeholder = "جست‌وجو در مشتریان سرور…",
-                        leadingIcon = Icons.Outlined.Search
+                        leadingIcon = DropIcons.Search
                     )
                 }
                 Spacer(modifier = Modifier.width(8.dp))
@@ -353,7 +348,7 @@ fun CustomerPickerContent(state: AppState) {
                     )
                 )
             },
-            icon = Icons.Outlined.PersonAdd,
+            icon = DropIcons.UserPlus,
             modifier = Modifier.fillMaxWidth()
         )
     }

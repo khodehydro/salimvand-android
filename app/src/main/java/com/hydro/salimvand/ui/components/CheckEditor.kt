@@ -1,4 +1,5 @@
 package com.hydro.salimvand.ui.components
+import com.hydro.salimvand.ui.icons.DropIcons
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -8,9 +9,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -92,7 +90,7 @@ fun CheckEditor(
             onClick = {
                 onChecksChange(checks + PayCheck(amountRial = remaining.coerceAtLeast(0L)))
             },
-            icon = Icons.Outlined.Add,
+            icon = DropIcons.Plus,
             variant = AppButtonVariant.Soft,
             modifier = Modifier.fillMaxWidth()
         )
@@ -123,7 +121,7 @@ private fun CheckCard(
                     modifier = Modifier.weight(1f)
                 )
                 SquareIconButton(
-                    icon = Icons.Outlined.DeleteOutline,
+                    icon = DropIcons.Trash,
                     onClick = onRemove,
                     contentDescription = "حذف چک",
                     size = 34.dp

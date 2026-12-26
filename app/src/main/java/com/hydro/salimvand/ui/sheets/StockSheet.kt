@@ -1,4 +1,5 @@
 package com.hydro.salimvand.ui.sheets
+import com.hydro.salimvand.ui.icons.DropIcons
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,10 +15,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -113,7 +110,7 @@ fun StockSheetContent(
             title = "تغییر موجودی",
             subtitle = product.name,
             onClose = { state.closeSheet() },
-            icon = Icons.Outlined.SwapHoriz
+            icon = DropIcons.Swap
         )
 
         Spacer(modifier = Modifier.height(14.dp))
@@ -507,7 +504,7 @@ private fun ShelfDestinationPicker(
             AppButton(
                 text = if (state.shelvesRefreshing) "در حال دریافت…" else "به‌روزرسانی فهرست",
                 onClick = { state.refreshShelves() },
-                icon = Icons.Outlined.Refresh,
+                icon = DropIcons.Refresh,
                 enabled = !state.shelvesRefreshing,
                 variant = AppButtonVariant.Soft,
                 modifier = Modifier.fillMaxWidth()
@@ -519,10 +516,10 @@ private fun ShelfDestinationPicker(
             value = query,
             onValueChange = { query = it },
             placeholder = "جست‌وجوی مکان (مثلاً ۳ یا ۱۲.۵)…",
-            leadingIcon = Icons.Outlined.Search,
+            leadingIcon = DropIcons.Search,
             trailing = {
                 SquareIconButton(
-                    icon = Icons.Outlined.Refresh,
+                    icon = DropIcons.Refresh,
                     onClick = { state.refreshShelves() },
                     contentDescription = "به‌روزرسانی فهرست مکان‌ها",
                     size = 34.dp,

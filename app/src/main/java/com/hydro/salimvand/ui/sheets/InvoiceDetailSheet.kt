@@ -1,4 +1,5 @@
 package com.hydro.salimvand.ui.sheets
+import com.hydro.salimvand.ui.icons.DropIcons
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -7,14 +8,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ContentCopy
-import androidx.compose.material.icons.outlined.CreditCard
-import androidx.compose.material.icons.outlined.Link
-import androidx.compose.material.icons.outlined.Receipt
-import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.Share
-import androidx.compose.material.icons.outlined.Print
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -142,7 +135,7 @@ fun InvoiceDetailContent(state: AppState, invoiceId: String) {
                 "${it.customerName.ifBlank { "بدون مشتری" }} • ${it.createdAt.dateTimeFa()}"
             } ?: "در حال دریافت…",
             onClose = { state.closeSheet() },
-            icon = Icons.Outlined.Receipt
+            icon = DropIcons.Receipt
         )
 
         Spacer(modifier = Modifier.height(12.dp))
@@ -157,7 +150,7 @@ fun InvoiceDetailContent(state: AppState, invoiceId: String) {
         }
         if (invoice == null) {
             EmptyState(
-                icon = Icons.Outlined.Receipt,
+                icon = DropIcons.Receipt,
                 message = "فاکتور پیدا نشد.",
                 hint = "فهرست فاکتورها را به‌روزرسانی کنید."
             )
@@ -350,7 +343,7 @@ fun InvoiceDetailContent(state: AppState, invoiceId: String) {
             AppButton(
                 text = "ثبت مرجوعی کالا",
                 onClick = { state.openInvoiceReturn(invoice.id) },
-                icon = Icons.Outlined.Receipt,
+                icon = DropIcons.Receipt,
                 variant = com.hydro.salimvand.ui.components.AppButtonVariant.Soft,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -367,7 +360,7 @@ fun InvoiceDetailContent(state: AppState, invoiceId: String) {
                         context.startActivity(android.content.Intent.createChooser(intent, "ارسال فاکتور"))
                     }
                 },
-                icon = Icons.Outlined.Share,
+                icon = DropIcons.Send,
                 variant = com.hydro.salimvand.ui.components.AppButtonVariant.Soft,
                 modifier = Modifier.weight(1f)
             )
@@ -386,7 +379,7 @@ fun InvoiceDetailContent(state: AppState, invoiceId: String) {
                         state.showToast("برای چاپ، دسترسی بلوتوث را در تنظیمات فعال کنید.", ToastKind.Error)
                     }
                 },
-                icon = Icons.Outlined.Print,
+                icon = DropIcons.Print,
                 variant = com.hydro.salimvand.ui.components.AppButtonVariant.Soft,
                 modifier = Modifier.weight(1f)
             )
@@ -451,7 +444,7 @@ fun InvoiceDetailContent(state: AppState, invoiceId: String) {
                         state.payServerInvoice(invoice.id, value, method, checksState.value)
                         state.closeSheet()
                     },
-                    icon = Icons.Outlined.CreditCard,
+                    icon = DropIcons.Card,
                     modifier = Modifier.fillMaxWidth()
                 )
                 Spacer(modifier = Modifier.height(4.dp))
@@ -530,7 +523,7 @@ private fun InvoicePublicLinkCard(
             AppButton(
                 text = if (loading) "در حال ساخت لینک…" else "ساخت لینک برای مشتری",
                 onClick = onCreate,
-                icon = Icons.Outlined.Link,
+                icon = DropIcons.Link,
                 enabled = !loading,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -550,14 +543,14 @@ private fun InvoicePublicLinkCard(
                 AppButton(
                     text = "کپی لینک",
                     onClick = { onCopy(url) },
-                    icon = Icons.Outlined.ContentCopy,
+                    icon = DropIcons.Copy,
                     enabled = !loading,
                     modifier = Modifier.weight(1f)
                 )
                 AppButton(
                     text = if (loading) "در حال ساخت…" else "لینک جدید",
                     onClick = { regenerateConfirmationVisible = true },
-                    icon = Icons.Outlined.Refresh,
+                    icon = DropIcons.Refresh,
                     enabled = !loading,
                     variant = com.hydro.salimvand.ui.components.AppButtonVariant.Outline,
                     modifier = Modifier.weight(1f)

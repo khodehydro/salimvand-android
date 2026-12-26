@@ -1,4 +1,5 @@
 package com.hydro.salimvand.ui.components
+import com.hydro.salimvand.ui.icons.DropIcons
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
@@ -21,10 +22,6 @@ import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.Image
-import androidx.compose.material.icons.outlined.Remove
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -245,7 +242,7 @@ fun QuantityStepper(
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         SquareIconButton(
-            icon = Icons.Outlined.Remove,
+            icon = DropIcons.Minus,
             onClick = { if (value > min) onValueChange(value - 1) },
             enabled = value > min,
             size = buttonSize,
@@ -259,7 +256,7 @@ fun QuantityStepper(
             modifier = androidx.compose.ui.Modifier.width(34.dp)
         )
         SquareIconButton(
-            icon = Icons.Outlined.Add,
+            icon = DropIcons.Plus,
             onClick = { if (value < max) onValueChange(value + 1) },
             enabled = value < max,
             size = buttonSize,
@@ -295,7 +292,7 @@ fun ProductImageThumbnail(
     product: Product,
     modifier: Modifier = Modifier,
     size: Dp = 46.dp,
-    fallbackIcon: ImageVector = Icons.Outlined.Image
+    fallbackIcon: ImageVector = DropIcons.Image
 ) {
     val colors = LocalAppColors.current
     // فاز ۳: فهرست/گرید اول نسخهٔ ۴۰۰px (thumbUrl) را بار می‌کند؛ اگر thumb روی

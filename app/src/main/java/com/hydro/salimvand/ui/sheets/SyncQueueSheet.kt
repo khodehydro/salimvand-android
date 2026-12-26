@@ -1,4 +1,5 @@
 package com.hydro.salimvand.ui.sheets
+import com.hydro.salimvand.ui.icons.DropIcons
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -8,11 +9,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Done
-import androidx.compose.material.icons.outlined.Schedule
-import androidx.compose.material.icons.outlined.Sync
-import androidx.compose.material.icons.outlined.Warning
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -55,7 +51,7 @@ fun SyncQueueContent(state: AppState) {
             title = "همگام‌سازی",
             subtitle = "عملیات‌ها ابتدا در صف محلی می‌مانند و بعد ارسال می‌شوند",
             onClose = { state.closeSheet() },
-            icon = Icons.Outlined.Sync
+            icon = DropIcons.Sync
         )
 
         Spacer(modifier = Modifier.height(14.dp))
@@ -67,7 +63,7 @@ fun SyncQueueContent(state: AppState) {
             QueueStat(
                 label = "در صف ارسال",
                 value = state.pendingCount.num(),
-                icon = Icons.Outlined.Schedule,
+                icon = DropIcons.Clock,
                 tint = colors.brand300,
                 background = colors.infoSoft,
                 modifier = Modifier.weight(1f)
@@ -75,7 +71,7 @@ fun SyncQueueContent(state: AppState) {
             QueueStat(
                 label = "تضادها",
                 value = conflicts.count { it.isOpen }.num(),
-                icon = Icons.Outlined.Warning,
+                icon = DropIcons.Warning,
                 tint = colors.warn,
                 background = colors.warnSoft,
                 modifier = Modifier.weight(1f)
@@ -83,7 +79,7 @@ fun SyncQueueContent(state: AppState) {
             QueueStat(
                 label = "ثبت‌شده",
                 value = operations.count { it.status == SyncStatus.APPLIED }.num(),
-                icon = Icons.Outlined.Done,
+                icon = DropIcons.Check,
                 tint = colors.ok,
                 background = colors.okSoft,
                 modifier = Modifier.weight(1f)
@@ -114,7 +110,7 @@ fun SyncQueueContent(state: AppState) {
 
         if (operations.isEmpty()) {
             EmptyState(
-                icon = Icons.Outlined.Done,
+                icon = DropIcons.Check,
                 message = "همهٔ تغییرها با سرور همگام است.",
                 hint = "عملیات جدید ابتدا در این صف قرار می‌گیرد و سپس ارسال می‌شود."
             )
@@ -145,7 +141,7 @@ fun SyncQueueContent(state: AppState) {
             text = "بررسی وضعیت عملیات در سرور",
             onClick = { state.reconcileQueue() },
             variant = AppButtonVariant.Soft,
-            icon = Icons.Outlined.Sync,
+            icon = DropIcons.Sync,
             modifier = Modifier.fillMaxWidth()
         )
 
@@ -245,7 +241,7 @@ private fun OperationRow(state: AppState, operation: OperationLog) {
                     text = "تلاش مجدد",
                     onClick = { state.retryOperation(operation.operationId) },
                     variant = AppButtonVariant.Soft,
-                    icon = Icons.Outlined.Sync,
+                    icon = DropIcons.Sync,
                     modifier = Modifier.weight(1f)
                 )
                 AppButton(
@@ -271,7 +267,7 @@ private fun ConflictCard(state: AppState, conflict: SyncConflict) {
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconTile(
-                icon = Icons.Outlined.Warning,
+                icon = DropIcons.Warning,
                 size = 36.dp,
                 iconSize = 18.dp,
                 tint = colors.warn,

@@ -1,4 +1,5 @@
 package com.hydro.salimvand.ui.components
+import com.hydro.salimvand.ui.icons.DropIcons
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -6,8 +7,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SwipeToDismissBox
@@ -45,7 +44,7 @@ fun AppSwipeToDelete(
     onAction: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    icon: ImageVector = Icons.Outlined.DeleteOutline,
+    icon: ImageVector = DropIcons.Trash,
     actionLabel: String = "حذف",
     content: @Composable () -> Unit
 ) {

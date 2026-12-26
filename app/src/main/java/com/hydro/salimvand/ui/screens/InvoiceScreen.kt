@@ -1,4 +1,5 @@
 package com.hydro.salimvand.ui.screens
+import com.hydro.salimvand.ui.icons.DropIcons
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
@@ -25,22 +26,6 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.ContentCopy
-import androidx.compose.material.icons.outlined.CreditCard
-import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.Link
-import androidx.compose.material.icons.outlined.Mic
-import androidx.compose.material.icons.outlined.QrCodeScanner
-import androidx.compose.material.icons.outlined.Person
-import androidx.compose.material.icons.outlined.Receipt
-import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.Warning
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -264,7 +249,7 @@ private fun InvoiceCreateContent(
                 AppButton(
                     text = "افزودن کالا به فاکتور",
                     onClick = { state.openSheet(AppSheetState.ProductPicker) },
-                    icon = Icons.Outlined.Add,
+                    icon = DropIcons.Plus,
                     enabled = !invoiceLocked,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -275,7 +260,7 @@ private fun InvoiceCreateContent(
                     AppButton(
                         text = "افزودن صوتی",
                         onClick = { state.openSheet(AppSheetState.VoiceOrder) },
-                        icon = Icons.Outlined.Mic,
+                        icon = DropIcons.Mic,
                         variant = AppButtonVariant.Soft,
                         enabled = !invoiceLocked,
                         modifier = Modifier.weight(1f)
@@ -283,7 +268,7 @@ private fun InvoiceCreateContent(
                     AppButton(
                         text = "اسکن بارکد",
                         onClick = { state.startBarcodeScan(AppState.BarcodeScanMode.CART) },
-                        icon = Icons.Outlined.QrCodeScanner,
+                        icon = DropIcons.Scan,
                         variant = AppButtonVariant.Soft,
                         enabled = !invoiceLocked,
                         modifier = Modifier.weight(1f)
@@ -311,7 +296,7 @@ private fun InvoiceCreateContent(
             item {
                 AppCard(modifier = Modifier.fillMaxWidth()) {
                     EmptyState(
-                        icon = Icons.Outlined.Receipt,
+                        icon = DropIcons.Receipt,
                         message = "هنوز کالایی به فاکتور اضافه نشده است.",
                         hint = "با «افزودن کالا»، «افزودن صوتی» یا «اسکن بارکد» قلم اضافه کنید."
                     )
@@ -454,7 +439,7 @@ private fun InvoiceStickyBar(state: AppState) {
                 AppButton(
                     text = "فاکتور جدید",
                     onClick = { state.startNewInvoice() },
-                    icon = Icons.Outlined.Add,
+                    icon = DropIcons.Plus,
                     variant = AppButtonVariant.Outline
                 )
             } else {
@@ -485,7 +470,7 @@ private fun InvoiceStickyBar(state: AppState) {
                 AppButton(
                     text = if (submitting) "در حال ارسال…" else "ثبت فاکتور",
                     onClick = { state.submitInvoice() },
-                    icon = Icons.Outlined.Receipt,
+                    icon = DropIcons.Receipt,
                     enabled = state.cart.isNotEmpty() && !submitting && optionsReady,
                     minHeight = 48.dp
                 )
@@ -574,7 +559,7 @@ private fun CustomerSelectionCard(state: AppState) {
                 text = "انتخاب",
                 onClick = { state.openSheet(AppSheetState.CustomerPicker) },
                 variant = AppButtonVariant.Soft,
-                icon = Icons.Outlined.Person
+                icon = DropIcons.User
             )
         }
         if (state.customer != null && (state.customer?.balance ?: 0L) > 0L) {
@@ -636,7 +621,7 @@ private fun InvoiceListContent(state: AppState, listState: androidx.compose.foun
                 },
                 action = {
                     SquareIconButton(
-                        icon = Icons.Outlined.Refresh,
+                        icon = DropIcons.Refresh,
                         onClick = { state.refreshInvoices() },
                         contentDescription = "به‌روزرسانی فاکتورها",
                         size = 34.dp,
@@ -652,11 +637,11 @@ private fun InvoiceListContent(state: AppState, listState: androidx.compose.foun
                 value = invoiceSearchQuery,
                 onValueChange = { invoiceSearchQuery = it },
                 placeholder = "شماره فاکتور، نام مشتری یا شماره مشتری",
-                leadingIcon = Icons.Outlined.Search,
+                leadingIcon = DropIcons.Search,
                 trailing = if (invoiceSearchQuery.isNotBlank()) {
                     {
                         SquareIconButton(
-                            icon = Icons.Outlined.Close,
+                            icon = DropIcons.Close,
                             onClick = { invoiceSearchQuery = "" },
                             contentDescription = "پاک کردن جست‌وجو",
                             size = 30.dp,
@@ -681,7 +666,7 @@ private fun InvoiceListContent(state: AppState, listState: androidx.compose.foun
             item {
                 AppCard(modifier = Modifier.fillMaxWidth()) {
                     EmptyState(
-                        icon = Icons.Outlined.Receipt,
+                        icon = DropIcons.Receipt,
                         message = "فاکتوری از سرور دریافت نشده است.",
                         hint = "با دکمهٔ به‌روزرسانی، فهرست را از سرور بگیرید."
                     )
@@ -691,7 +676,7 @@ private fun InvoiceListContent(state: AppState, listState: androidx.compose.foun
             item {
                 AppCard(modifier = Modifier.fillMaxWidth()) {
                     EmptyState(
-                        icon = Icons.Outlined.Search,
+                        icon = DropIcons.Search,
                         message = "فاکتوری با این مشخصات پیدا نشد.",
                         hint = "شماره فاکتور، نام مشتری یا شماره مشتری را بررسی کنید."
                     )
@@ -736,7 +721,7 @@ private fun PaymentCard(state: AppState) {
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconTile(
-                icon = Icons.Outlined.CreditCard,
+                icon = DropIcons.Card,
                 size = 38.dp,
                 iconSize = 18.dp,
                 tint = if (settled) colors.ok else colors.brand300,
@@ -783,7 +768,7 @@ private fun PaymentCard(state: AppState) {
             Spacer(modifier = Modifier.height(12.dp))
             InfoPill(
                 text = "فاکتور به‌طور کامل تسویه شد",
-                icon = Icons.Outlined.CheckCircle,
+                icon = DropIcons.CheckCircle,
                 tint = colors.ok,
                 background = colors.surface
             )
@@ -814,7 +799,7 @@ private fun PaymentCard(state: AppState) {
             AppButton(
                 text = if (sending) "در حال ارسال…" else "ثبت این پرداخت",
                 onClick = { state.submitPayment(amountToman, state.paymentMethod, checksState.value) },
-                icon = Icons.Outlined.CreditCard,
+                icon = DropIcons.Card,
                 enabled = !sending && amountToman > 0L,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -852,7 +837,7 @@ private fun DraftBanner(draftNumber: String?, officialNumber: String?, status: S
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconTile(
-                icon = Icons.Outlined.Receipt,
+                icon = DropIcons.Receipt,
                 size = 36.dp,
                 iconSize = 18.dp,
                 tint = colors.brand300,
@@ -896,10 +881,10 @@ private fun CartLineRow(
                 ProductImageThumbnail(
                     product = thumbnailProduct,
                     size = 46.dp,
-                    fallbackIcon = Icons.Outlined.Receipt
+                    fallbackIcon = DropIcons.Receipt
                 )
             } else {
-                IconTile(icon = Icons.Outlined.Receipt, size = 46.dp, iconSize = 20.dp)
+                IconTile(icon = DropIcons.Receipt, size = 46.dp, iconSize = 20.dp)
             }
             Spacer(modifier = Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {
@@ -948,7 +933,7 @@ private fun CartLineRow(
                 if (!locked) {
                     Spacer(modifier = Modifier.height(6.dp))
                     SquareIconButton(
-                        icon = Icons.Outlined.DeleteOutline,
+                        icon = DropIcons.Trash,
                         onClick = onRemove,
                         contentDescription = "حذف",
                         size = 30.dp,
@@ -975,7 +960,7 @@ private fun DraftsSection(state: AppState, onViewAll: () -> Unit) {
         if (drafts.isEmpty()) {
             AppCard(modifier = Modifier.fillMaxWidth()) {
                 EmptyState(
-                    icon = Icons.Outlined.Edit,
+                    icon = DropIcons.Edit,
                     message = "پیش‌نویسی وجود ندارد.",
                     hint = "فاکتورهای ثبت‌شدهٔ آفلاین اینجا می‌مانند تا به سرور برسند."
                 )
@@ -1034,7 +1019,7 @@ private fun DraftRow(
                     modifier = Modifier.weight(1f)
                 )
                 SquareIconButton(
-                    icon = Icons.Outlined.DeleteOutline,
+                    icon = DropIcons.Trash,
                     onClick = onDelete,
                     contentDescription = "حذف پیش‌نویس",
                     size = 40.dp,
@@ -1060,7 +1045,7 @@ private fun IssuedInvoiceRow(state: AppState, invoice: ServerInvoice, onClick: (
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconTile(
-                icon = Icons.Outlined.Receipt,
+                icon = DropIcons.Receipt,
                 size = 40.dp,
                 iconSize = 18.dp
             )
@@ -1125,7 +1110,7 @@ private fun IssuedInvoiceRow(state: AppState, invoice: ServerInvoice, onClick: (
                         state.showToast("لینک فاکتور کپی شد.", ToastKind.Success)
                     }
                 },
-                icon = Icons.Outlined.Link,
+                icon = DropIcons.Link,
                 enabled = !linkLoading,
                 variant = AppButtonVariant.Soft,
                 modifier = Modifier.fillMaxWidth()
@@ -1136,7 +1121,7 @@ private fun IssuedInvoiceRow(state: AppState, invoice: ServerInvoice, onClick: (
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
-                    imageVector = Icons.Outlined.Link,
+                    imageVector = DropIcons.Link,
                     contentDescription = null,
                     tint = colors.link,
                     modifier = Modifier.size(16.dp)
@@ -1152,7 +1137,7 @@ private fun IssuedInvoiceRow(state: AppState, invoice: ServerInvoice, onClick: (
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 SquareIconButton(
-                    icon = Icons.Outlined.ContentCopy,
+                    icon = DropIcons.Copy,
                     onClick = {
                         copyTextToClipboard(context, "لینک فاکتور ${invoice.number}", publicLink.url)
                         state.showToast("لینک فاکتور کپی شد.", ToastKind.Success)
@@ -1170,7 +1155,7 @@ private fun IssuedInvoiceRow(state: AppState, invoice: ServerInvoice, onClick: (
             AppButton(
                 text = "ثبت مرجوعی کالا",
                 onClick = { state.openInvoiceReturn(invoice.id) },
-                icon = Icons.Outlined.Receipt,
+                icon = DropIcons.Receipt,
                 variant = AppButtonVariant.Soft,
                 enabled = !invoice.status.equals("voided", ignoreCase = true) &&
                     invoice.items.any { it.returnableQuantity > 0 },
@@ -1230,7 +1215,7 @@ private fun QuickScanBar(state: AppState, locked: Boolean) {
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.QrCodeScanner,
+                        imageVector = DropIcons.Scan,
                         contentDescription = null,
                         modifier = Modifier.size(16.dp)
                     )
@@ -1248,7 +1233,7 @@ private fun QuickScanBar(state: AppState, locked: Boolean) {
                         value = code,
                         onValueChange = { code = it },
                         placeholder = if (locked) "در حال ارسال فاکتور…" else "اسکن کنید…",
-                        leadingIcon = Icons.Outlined.Search,
+                        leadingIcon = DropIcons.Search,
                         enabled = !locked,
                         keyboardType = androidx.compose.ui.text.input.KeyboardType.Text,
                         modifier = Modifier
@@ -1309,7 +1294,7 @@ private fun CustomerDebtBanner(
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Icon(
-                imageVector = Icons.Outlined.Warning,
+                imageVector = DropIcons.Warning,
                 contentDescription = null,
                 tint = colors.danger,
                 modifier = Modifier.size(22.dp)

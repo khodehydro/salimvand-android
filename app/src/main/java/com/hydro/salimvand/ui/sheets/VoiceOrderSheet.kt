@@ -1,4 +1,5 @@
 package com.hydro.salimvand.ui.sheets
+import com.hydro.salimvand.ui.icons.DropIcons
 
 import android.Manifest
 import android.content.Intent
@@ -28,12 +29,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.Mic
-import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -308,7 +303,7 @@ fun VoiceOrderContent(state: AppState) {
                     state.clearVoiceOrder()
                     state.closeSheet()
                 },
-                icon = Icons.Outlined.Mic
+                icon = DropIcons.Mic
             )
             Spacer(modifier = Modifier.height(10.dp))
 
@@ -330,7 +325,7 @@ fun VoiceOrderContent(state: AppState) {
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.Mic,
+                        imageVector = DropIcons.Mic,
                         contentDescription = if (micActive) "توقف" else "شروع گفتار",
                         tint = Color.White,
                         modifier = Modifier.size(if (micActive) 40.dp else 32.dp)
@@ -428,7 +423,7 @@ fun VoiceOrderContent(state: AppState) {
                         recognizer?.stopListening()
                         phase = VoicePhase.REVIEW
                     },
-                    icon = Icons.Outlined.Check,
+                    icon = DropIcons.Check,
                     enabled = state.voiceLines.isNotEmpty() && !state.voiceParsing,
                     modifier = Modifier.weight(if (state.voiceLines.isEmpty()) 1f else 1.3f)
                 )
@@ -440,7 +435,7 @@ fun VoiceOrderContent(state: AppState) {
                 title = "ریویو نهایی",
                 subtitle = "${state.voiceLines.size.toString().fa()} قلم — تعداد و کالا را بررسی کنید، بعد یک‌جا تأیید کنید",
                 onClose = { phase = VoicePhase.DICTATE },
-                icon = Icons.AutoMirrored.Outlined.ArrowBack
+                icon = DropIcons.ArrowBack
             )
             Spacer(modifier = Modifier.height(10.dp))
 
@@ -477,14 +472,14 @@ fun VoiceOrderContent(state: AppState) {
                 AppButton(
                     text = "بازگشت به گفتار",
                     onClick = { phase = VoicePhase.DICTATE },
-                    icon = Icons.Outlined.Mic,
+                    icon = DropIcons.Mic,
                     variant = AppButtonVariant.Outline,
                     modifier = Modifier.weight(1f)
                 )
                 AppButton(
                     text = "افزودن همه (${state.voiceReadyCount.toString().fa()})",
                     onClick = { state.confirmVoiceOrder() },
-                    icon = Icons.Outlined.Check,
+                    icon = DropIcons.Check,
                     enabled = state.voiceReadyCount > 0,
                     modifier = Modifier.weight(1.3f)
                 )
@@ -602,7 +597,7 @@ private fun DraftRow(line: AppState.VoiceDraftLine, onRemove: () -> Unit) {
                 )
             }
             SquareIconButton(
-                icon = Icons.Outlined.DeleteOutline,
+                icon = DropIcons.Trash,
                 onClick = onRemove,
                 contentDescription = "حذف این قلم",
                 size = 30.dp,
@@ -660,7 +655,7 @@ private fun ReviewCard(
                 }
             }
             SquareIconButton(
-                icon = Icons.Outlined.DeleteOutline,
+                icon = DropIcons.Trash,
                 onClick = onRemove,
                 contentDescription = "حذف این قلم",
                 size = 30.dp,
@@ -703,7 +698,7 @@ private fun ReviewCard(
             Spacer(modifier = Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
-                    imageVector = Icons.Outlined.Search,
+                    imageVector = DropIcons.Search,
                     contentDescription = null,
                     tint = colors.text3,
                     modifier = Modifier.size(14.dp)
@@ -733,7 +728,7 @@ private fun ReviewCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.Check,
+                        imageVector = DropIcons.Check,
                         contentDescription = null,
                         tint = if (selected) colors.ok else colors.text3,
                         modifier = Modifier.size(16.dp)

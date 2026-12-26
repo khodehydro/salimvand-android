@@ -1,4 +1,5 @@
 package com.hydro.salimvand.ui.sheets
+import com.hydro.salimvand.ui.icons.DropIcons
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -15,17 +16,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.Campaign
-import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.History
-import androidx.compose.material.icons.outlined.Inbox
-import androidx.compose.material.icons.outlined.QrCode2
-import androidx.compose.material.icons.outlined.QrCodeScanner
-import androidx.compose.material.icons.outlined.Remove
-import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -95,7 +85,7 @@ fun ProductDetailContent(state: AppState, productId: String) {
             title = product.name,
             subtitle = "کد ${product.code.fa()} • ${product.brand}",
             onClose = { state.closeSheet() },
-            icon = Icons.Outlined.Inbox
+            icon = DropIcons.Box
         )
 
         Spacer(modifier = Modifier.height(12.dp))
@@ -226,7 +216,7 @@ fun ProductDetailContent(state: AppState, productId: String) {
             AppButton(
                 text = "تاریخچهٔ قیمت فروش",
                 onClick = { state.openSheet(AppSheetState.PriceHistory(productId)) },
-                icon = Icons.Outlined.History,
+                icon = DropIcons.History,
                 variant = AppButtonVariant.Outline,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -255,7 +245,7 @@ fun ProductDetailContent(state: AppState, productId: String) {
         AppButton(
             text = if (isPublishing) "در حال انتشار در کانال‌ها…" else "انتشار محصول در کانال‌ها",
             onClick = { state.publishProductToChannels(productId) },
-            icon = Icons.Outlined.Campaign,
+            icon = DropIcons.Megaphone,
             variant = AppButtonVariant.Soft,
             enabled = !isPublishing && !product.isLocalDraft && !product.id.startsWith("local-"),
             modifier = Modifier.fillMaxWidth()
@@ -284,14 +274,14 @@ fun ProductDetailContent(state: AppState, productId: String) {
             AppButton(
                 text = "ویرایش",
                 onClick = { state.openSheet(AppSheetState.EditProduct(productId)) },
-                icon = Icons.Outlined.Edit,
+                icon = DropIcons.Edit,
                 variant = AppButtonVariant.Soft,
                 modifier = Modifier.weight(1f)
             )
             AppButton(
                 text = "تاریخچهٔ موجودی",
                 onClick = { state.openSheet(AppSheetState.Transactions(productId)) },
-                icon = Icons.Outlined.History,
+                icon = DropIcons.History,
                 variant = AppButtonVariant.Outline,
                 modifier = Modifier.weight(1f)
             )
@@ -303,20 +293,20 @@ fun ProductDetailContent(state: AppState, productId: String) {
             AppButton(
                 text = "دریافت",
                 onClick = { state.openSheet(AppSheetState.Stock(productId, StockMode.RECEIVE)) },
-                icon = Icons.Outlined.Add,
+                icon = DropIcons.Plus,
                 modifier = Modifier.weight(1f)
             )
             AppButton(
                 text = "اصلاح",
                 onClick = { state.openSheet(AppSheetState.Stock(productId, StockMode.ADJUST)) },
-                icon = Icons.Outlined.Remove,
+                icon = DropIcons.Minus,
                 variant = AppButtonVariant.Soft,
                 modifier = Modifier.weight(1f)
             )
             AppButton(
                 text = "انتقال",
                 onClick = { state.openSheet(AppSheetState.Stock(productId, StockMode.TRANSFER)) },
-                icon = Icons.Outlined.SwapHoriz,
+                icon = DropIcons.Swap,
                 variant = AppButtonVariant.Outline,
                 modifier = Modifier.weight(1f)
             )
@@ -374,7 +364,7 @@ fun EditProductContent(state: AppState, productId: String) {
             title = "ویرایش محصول",
             subtitle = product.name,
             onClose = { state.closeSheet() },
-            icon = Icons.Outlined.Edit
+            icon = DropIcons.Edit
         )
 
         Spacer(modifier = Modifier.height(12.dp))
@@ -488,7 +478,7 @@ fun EditProductContent(state: AppState, productId: String) {
                         state.closeSheet()
                     }
                 },
-                icon = Icons.Outlined.Edit,
+                icon = DropIcons.Edit,
                 modifier = Modifier.weight(1f)
             )
         }
@@ -506,7 +496,7 @@ fun PriceHistoryContent(state: AppState, productId: String) {
             title = "تاریخچهٔ قیمت فروش",
             subtitle = state.priceHistoryTitle.ifBlank { "روند قیمت این کالا" },
             onClose = { state.closeSheet() },
-            icon = Icons.Outlined.History
+            icon = DropIcons.History
         )
         Spacer(modifier = Modifier.height(12.dp))
 
@@ -538,7 +528,7 @@ fun PriceHistoryContent(state: AppState, productId: String) {
             }
             state.productPriceHistory.isEmpty() -> {
                 EmptyState(
-                    icon = Icons.Outlined.History,
+                    icon = DropIcons.History,
                     message = "تغییر قیمتی ثبت نشده است.",
                     hint = "هر تغییر واقعی قیمت فروش، پس از تأیید سرور در این بخش ثبت می‌شود."
                 )
@@ -624,7 +614,7 @@ fun TransactionsContent(state: AppState, productId: String) {
             title = "تاریخچهٔ موجودی",
             subtitle = state.transactionsTitle.ifBlank { "تغییرات ثبت‌شده در سرور" },
             onClose = { state.closeSheet() },
-            icon = Icons.Outlined.History
+            icon = DropIcons.History
         )
 
         Spacer(modifier = Modifier.height(12.dp))
@@ -657,7 +647,7 @@ fun TransactionsContent(state: AppState, productId: String) {
             }
             state.productTransactions.isEmpty() -> {
                 EmptyState(
-                    icon = Icons.Outlined.History,
+                    icon = DropIcons.History,
                     message = "تاریخچه‌ای ثبت نشده است.",
                     hint = "تغییرات موجودی این کالا پس از ثبت در سرور اینجا دیده می‌شود."
                 )
@@ -736,7 +726,7 @@ fun BarcodeContent(state: AppState) {
             title = "جست‌وجو با بارکد",
             subtitle = "بارکد کالا را وارد کنید یا با دوربین اسکن کنید",
             onClose = { state.closeSheet() },
-            icon = Icons.Outlined.QrCode2
+            icon = DropIcons.Scan
         )
 
         Spacer(modifier = Modifier.height(12.dp))
@@ -745,7 +735,7 @@ fun BarcodeContent(state: AppState) {
             value = code,
             onValueChange = { code = it },
             placeholder = "مثال: 6260001000014",
-            leadingIcon = Icons.Outlined.QrCode2,
+            leadingIcon = DropIcons.Scan,
             keyboardType = KeyboardType.Number,
             onDone = { state.lookupBarcode(code) }
         )
@@ -755,7 +745,7 @@ fun BarcodeContent(state: AppState) {
         AppButton(
             text = "اسکن با دوربین",
             onClick = { state.startBarcodeScan(AppState.BarcodeScanMode.LOOKUP) },
-            icon = Icons.Outlined.QrCodeScanner,
+            icon = DropIcons.Scan,
             variant = AppButtonVariant.Soft,
             modifier = Modifier.fillMaxWidth()
         )
@@ -765,7 +755,7 @@ fun BarcodeContent(state: AppState) {
         AppButton(
             text = if (state.barcodeLoading) "در حال جست‌وجو…" else "جست‌وجو",
             onClick = { state.lookupBarcode(code) },
-            icon = Icons.Outlined.Search,
+            icon = DropIcons.Search,
             enabled = code.trim().isNotEmpty() && !state.barcodeLoading,
             modifier = Modifier.fillMaxWidth()
         )

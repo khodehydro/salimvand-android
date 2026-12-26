@@ -1,4 +1,5 @@
 package com.hydro.salimvand.ui.sheets
+import com.hydro.salimvand.ui.icons.DropIcons
 
 import android.Manifest
 import android.content.Context
@@ -31,15 +32,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.ErrorOutline
-import androidx.compose.material.icons.outlined.FlashOff
-import androidx.compose.material.icons.outlined.FlashOn
-import androidx.compose.material.icons.outlined.QrCodeScanner
-import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -186,7 +178,7 @@ fun BarcodeScanContent(state: AppState) {
                 state.clearBarcodeFeedback()
                 state.closeSheet()
             },
-            icon = Icons.Outlined.QrCodeScanner
+            icon = DropIcons.Scan
         )
         Spacer(modifier = Modifier.height(10.dp))
 
@@ -214,7 +206,7 @@ fun BarcodeScanContent(state: AppState) {
                     Spacer(modifier = Modifier.width(8.dp))
                 }
                 Icon(
-                    imageVector = Icons.Outlined.QrCodeScanner,
+                    imageVector = DropIcons.Scan,
                     contentDescription = null,
                     tint = colors.brand300,
                     modifier = Modifier.size(22.dp)
@@ -310,7 +302,7 @@ fun BarcodeScanContent(state: AppState) {
                     AppButton(
                         text = if (torchOn) "خاموش کردن چراغ" else "روشن کردن چراغ",
                         onClick = { torchOn = controller.toggleTorch() },
-                        icon = if (torchOn) Icons.Outlined.FlashOff else Icons.Outlined.FlashOn,
+                        icon = if (torchOn) DropIcons.BoltOff else DropIcons.Bolt,
                         variant = AppButtonVariant.Outline,
                         modifier = Modifier.weight(1f)
                     )
@@ -319,7 +311,7 @@ fun BarcodeScanContent(state: AppState) {
                 AppButton(
                     text = "خاموش کردن دوربین",
                     onClick = { cameraEnabled = false },
-                    icon = Icons.Outlined.Close,
+                    icon = DropIcons.Close,
                     variant = AppButtonVariant.Outline,
                     modifier = Modifier.weight(1f)
                 )
@@ -345,7 +337,7 @@ fun BarcodeScanContent(state: AppState) {
                             cameraEnabled = true
                         }
                     },
-                    icon = Icons.Outlined.QrCodeScanner,
+                    icon = DropIcons.Scan,
                     variant = AppButtonVariant.Soft,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -369,8 +361,8 @@ fun BarcodeScanContent(state: AppState) {
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
-                        imageVector = if (accepted) Icons.Outlined.CheckCircle
-                        else Icons.Outlined.ErrorOutline,
+                        imageVector = if (accepted) DropIcons.CheckCircle
+                        else DropIcons.Error,
                         contentDescription = null,
                         tint = if (accepted) colors.ok else colors.danger,
                         modifier = Modifier.size(22.dp)
@@ -480,7 +472,7 @@ fun BarcodeScanContent(state: AppState) {
                 value = manualCode,
                 onValueChange = { manualCode = it },
                 placeholder = "کد بارکد…",
-                leadingIcon = Icons.Outlined.QrCodeScanner,
+                leadingIcon = DropIcons.Scan,
                 keyboardType = KeyboardType.Text,
                 onDone = {
                     val code = manualCode.trim()
@@ -502,7 +494,7 @@ fun BarcodeScanContent(state: AppState) {
                         state.submitBarcode(code)
                     }
                 },
-                icon = Icons.Outlined.Search,
+                icon = DropIcons.Search,
                 enabled = manualCode.trim().isNotEmpty(),
                 variant = AppButtonVariant.Soft,
                 modifier = Modifier.fillMaxWidth()
@@ -516,7 +508,7 @@ fun BarcodeScanContent(state: AppState) {
                 state.clearBarcodeFeedback()
                 state.closeSheet()
             },
-            icon = Icons.Outlined.Check,
+            icon = DropIcons.Check,
             modifier = Modifier.fillMaxWidth()
         )
     }

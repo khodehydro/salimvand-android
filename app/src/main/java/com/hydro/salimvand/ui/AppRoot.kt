@@ -1,4 +1,5 @@
 package com.hydro.salimvand.ui
+import com.hydro.salimvand.ui.icons.DropIcons
 
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.background
@@ -8,16 +9,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AddCircleOutline
-import androidx.compose.material.icons.filled.AddCircle
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Receipt
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.QrCode2
-import androidx.compose.material.icons.outlined.Receipt
-import androidx.compose.material.icons.outlined.Search
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
 import androidx.compose.material3.AlertDialog
@@ -154,33 +145,33 @@ private fun MainShell(state: AppState) {
     val navItems = listOf(
         BottomNavItemData(
             label = "محصولات",
-            outlinedIcon = Icons.Outlined.Home,
-            filledIcon = Icons.Filled.Home,
+            outlinedIcon = DropIcons.Home,
+            filledIcon = DropIcons.HomeFilled,
             selected = state.tab == AppTab.PRODUCTS
         ) { state.tab = AppTab.PRODUCTS },
         BottomNavItemData(
             label = "فاکتور",
-            outlinedIcon = Icons.Outlined.Receipt,
-            filledIcon = Icons.Filled.Receipt,
+            outlinedIcon = DropIcons.Receipt,
+            filledIcon = DropIcons.Receipt,
             selected = state.tab == AppTab.INVOICE
         ) { state.tab = AppTab.INVOICE },
         BottomNavItemData(
             label = "اسکن بارکد",
-            outlinedIcon = Icons.Outlined.QrCode2,
-            filledIcon = Icons.Outlined.QrCode2,
+            outlinedIcon = DropIcons.Scan,
+            filledIcon = DropIcons.Scan,
             selected = false,
             center = true
         ) { state.startBarcodeScan(AppState.BarcodeScanMode.LOOKUP) },
         BottomNavItemData(
             label = "محصول جدید",
-            outlinedIcon = Icons.Outlined.AddCircleOutline,
-            filledIcon = Icons.Filled.AddCircle,
+            outlinedIcon = DropIcons.PlusCircle,
+            filledIcon = DropIcons.PlusCircle,
             selected = state.tab == AppTab.CREATE
         ) { state.tab = AppTab.CREATE },
         BottomNavItemData(
             label = "جست‌وجو",
-            outlinedIcon = Icons.Outlined.Search,
-            filledIcon = Icons.Filled.Search,
+            outlinedIcon = DropIcons.Search,
+            filledIcon = DropIcons.Search,
             selected = false
         ) {
             val wasProducts = state.tab == AppTab.PRODUCTS

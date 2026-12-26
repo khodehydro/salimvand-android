@@ -1,7 +1,6 @@
 package com.hydro.salimvand.ui.components
+import com.hydro.salimvand.ui.icons.DropIcons
 
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.LocalShipping
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import com.hydro.salimvand.ui.theme.LocalAppColors
@@ -15,7 +14,7 @@ fun SupplierBadge(name: String, modifier: Modifier = Modifier) {
     InfoPill(
         text = "تأمین‌کننده: $supplier",
         modifier = modifier,
-        icon = Icons.Outlined.LocalShipping,
+        icon = DropIcons.Truck,
         tint = colors.brand300,
         background = colors.infoSoft
     )

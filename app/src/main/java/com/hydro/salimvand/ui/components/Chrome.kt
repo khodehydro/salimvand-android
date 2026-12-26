@@ -1,4 +1,12 @@
 package com.hydro.salimvand.ui.components
+import com.hydro.salimvand.ui.icons.DropIcons
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.animation.animateDpAsState
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -37,11 +45,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Brightness4
-import androidx.compose.material.icons.outlined.Logout
-import androidx.compose.material.icons.outlined.WbSunny
-import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -93,7 +96,7 @@ fun AppHeader(
     elevated: Boolean = false,
     modifier: Modifier = Modifier
 ) {
-    // ناحیهٔ لایم بالای صفحه دقیقاً مثل تصویر مرجع؛ تیره/روشن بودن پوسته فقط عمق بدنه را عوض می‌کند
+    // هدر در هر دو تم ثابت و سرمه‌ای است؛ سوییچ فقط بدنه (سفید/خاکستری روشن) را جابه‌جا می‌کند
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -156,20 +159,82 @@ fun AppHeader(
                     maxLines = 1
                 )
             }
-            // دکمهٔ تغییر پوسته — مربع مشکی با آیکون لایم (جای دکمهٔ جام تصویر مرجع)
-            HeaderIconButton(
-                icon = if (darkTheme) Icons.Outlined.WbSunny else Icons.Outlined.Brightness4,
-                onClick = onToggleTheme,
-                contentDescription = "تغییر پوسته"
-            )
+            // سوییچ پوسته — پیل خورشید/ماه از پک مرجع (جای دکمهٔ جام تصویر مرجع)
+            ThemeSwitch(darkTheme = darkTheme, onToggle = onToggleTheme)
             Spacer(modifier = Modifier.width(7.dp))
-            // دکمهٔ همگام‌سازی — مربع مشکی با آیکون لایم و نقطهٔ قرمز (جای دکمهٔ زنگ تصویر مرجع)
+            // دکمهٔ وضعیت همگام‌سازی — زنگ مرجع با نقطهٔ قرمز پالس‌دار
             HeaderIconButton(
-                icon = Icons.Outlined.Sync,
+                icon = DropIcons.Bell,
                 onClick = onPendingClick,
                 contentDescription = "وضعیت همگام‌سازی" +
                     if (pendingCount > 0) " — $pendingCount مورد در انتظار" else "",
                 badgeCount = pendingCount
+            )
+        }
+    }
+}
+
+
+/**
+ * سوییچ واقعی روشن/تیره در هدر — پیل ‎۵۴×۲۸‎ با شستِ لغزان و آیکون‌های
+ * Sun/Moon از پک مرجع ([DropIcons]). روشن: شست سمت آغاز (راست در RTL) با
+ * خورشید سرمه‌ای روی سفید؛ تیره: شست به سمت انتها می‌لغزد و ماه دیده می‌شود.
+ * نقش Switch برای دسترسی‌پذیری دارد و انتخاب در [AppState] ذخیره می‌شود
+ * (ماندگار در اجرای بعدی برنامه از طریق MainActivity).
+ */
+@Composable
+private fun ThemeSwitch(darkTheme: Boolean, onToggle: () -> Unit) {
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val thumbShift by animateDpAsState(
+        targetValue = if (darkTheme) (if (rtl) (-26).dp else 26.dp) else 0.dp,
+        animationSpec = tween(durationMillis = 300, easing = Motion.WebEaseInOut),
+        label = "themeThumb"
+    )
+    Box(
+        modifier = Modifier
+            .size(width = 54.dp, height = 28.dp)
+            .clip(RoundedCornerShape(99.dp))
+            .background(Zeynx.Black)
+            .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(99.dp))
+            .semantics {
+                contentDescription =
+                    if (darkTheme) "پوستهٔ تیره فعال است" else "پوستهٔ روشن فعال است"
+            }
+            .toggleable(value = darkTheme, onValueChange = { onToggle() }, role = Role.Switch)
+    ) {
+        Icon(
+            imageVector = DropIcons.Sun,
+            contentDescription = null,
+            tint = Zeynx.HeaderMuted.copy(alpha = 0.85f),
+            modifier = Modifier
+                .align(Alignment.CenterStart)
+                .padding(start = 6.dp)
+                .size(15.dp)
+        )
+        Icon(
+            imageVector = DropIcons.Moon,
+            contentDescription = null,
+            tint = Zeynx.HeaderMuted.copy(alpha = 0.85f),
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .padding(end = 6.dp)
+                .size(15.dp)
+        )
+        Box(
+            modifier = Modifier
+                .align(Alignment.CenterStart)
+                .padding(start = 3.dp)
+                .offset(x = thumbShift)
+                .size(22.dp)
+                .clip(CircleShape)
+                .background(Color.White),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = if (darkTheme) DropIcons.Moon else DropIcons.Sun,
+                contentDescription = null,
+                tint = Zeynx.Accent,
+                modifier = Modifier.size(13.dp)
             )
         }
     }

@@ -1,4 +1,5 @@
 package com.hydro.salimvand.ui.screens
+import com.hydro.salimvand.ui.icons.DropIcons
 
 import android.Manifest
 import android.content.pm.PackageManager
@@ -48,25 +49,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.KeyboardArrowDown
-import androidx.compose.material.icons.outlined.MoreHoriz
-import androidx.compose.material.icons.outlined.Receipt
-import androidx.compose.material.icons.outlined.ArrowUpward
-import androidx.compose.material.icons.outlined.Visibility
-import androidx.compose.material.icons.outlined.VisibilityOff
-import androidx.compose.material.icons.outlined.CameraAlt
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.ErrorOutline
-import androidx.compose.material.icons.outlined.Inbox
-import androidx.compose.material.icons.outlined.Mic
-import androidx.compose.material.icons.outlined.QrCodeScanner
-import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.Remove
-import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.ShoppingBasket
-import androidx.compose.material.icons.outlined.TrendingDown
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -554,7 +536,7 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
                                         label = "chevronRotation"
                                     )
                                     Icon(
-                                        imageVector = Icons.Outlined.KeyboardArrowDown,
+                                        imageVector = DropIcons.ChevronDown,
                                         contentDescription = if (heroExpanded) "بستن جزئیات موجودی" else "نمایش جزئیات موجودی",
                                         tint = Color.White,
                                         modifier = Modifier
@@ -587,7 +569,7 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Icon(
-                                    imageVector = Icons.Outlined.Mic,
+                                    imageVector = DropIcons.Mic,
                                     contentDescription = null,
                                     tint = colors.softFg,
                                     modifier = Modifier.size(15.dp)
@@ -603,7 +585,7 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 SquareIconButton(
-                                    icon = Icons.Outlined.Close,
+                                    icon = DropIcons.Close,
                                     onClick = {
                                         voiceQuery = null
                                         query = ""
@@ -636,11 +618,11 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
                                 value = query,
                                 onValueChange = { query = it },
                                 placeholder = if (voiceListening) "در حال شنیدن…" else "جست‌وجو با نام، کد، بارکد یا شماره قطعه…",
-                                leadingIcon = Icons.Outlined.Search,
+                                leadingIcon = DropIcons.Search,
                                 modifier = Modifier.weight(1f),
                                 trailing = {
                                     SquareIconButton(
-                                        icon = Icons.Outlined.Mic,
+                                        icon = DropIcons.Mic,
                                         onClick = { toggleVoiceSearch() },
                                         contentDescription = if (voiceListening) "پایان شنیدن" else "جست‌وجوی صوتی",
                                         size = 38.dp,
@@ -652,7 +634,7 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
                             )
                             Spacer(modifier = Modifier.width(7.dp))
                             SquareIconButton(
-                                icon = Icons.Outlined.CameraAlt,
+                                icon = DropIcons.Camera,
                                 onClick = { state.openSheet(AppSheetState.Barcode) },
                                 contentDescription = "جست‌وجو با بارکد",
                                 size = 47.dp,
@@ -667,7 +649,7 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
                             Spacer(modifier = Modifier.height(6.dp))
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(
-                                    imageVector = Icons.Outlined.Mic,
+                                    imageVector = DropIcons.Mic,
                                     contentDescription = null,
                                     tint = colors.danger,
                                     modifier = Modifier.size(14.dp)
@@ -740,7 +722,7 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
-                                    imageVector = Icons.Outlined.Add,
+                                    imageVector = DropIcons.Plus,
                                     contentDescription = "همهٔ دسته‌ها",
                                     tint = colors.primary,
                                     modifier = Modifier.size(17.dp)
@@ -789,7 +771,7 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
                         item {
                             AppFilterChip(
                                 text = "کمبود موجودی",
-                                icon = Icons.Outlined.TrendingDown,
+                                icon = DropIcons.TrendingDown,
                                 selected = stockFilter == StockFilter.LOW,
                                 onClick = { stockFilter = StockFilter.LOW }
                             )
@@ -797,7 +779,7 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
                         item {
                             AppFilterChip(
                                 text = "ناموجود",
-                                icon = Icons.Outlined.ErrorOutline,
+                                icon = DropIcons.Error,
                                 selected = stockFilter == StockFilter.OUT,
                                 onClick = { stockFilter = StockFilter.OUT }
                             )
@@ -805,7 +787,7 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
                         item {
                             AppFilterChip(
                                 text = if (shelfFilter == "all") "قفسه" else "قفسهٔ ${shelfFilter.fa()}",
-                                icon = Icons.Outlined.Inbox,
+                                icon = DropIcons.Box,
                                 selected = shelfFilter != "all",
                                 onClick = {
                                     shelfFilterVisible = !shelfFilterVisible
@@ -878,7 +860,7 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
-                                imageVector = Icons.Outlined.Search,
+                                imageVector = DropIcons.Search,
                                 contentDescription = null,
                                 tint = colors.text2,
                                 modifier = Modifier.size(15.dp)
@@ -950,7 +932,7 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
                             )
                             Spacer(modifier = Modifier.width(7.dp))
                             SquareIconButton(
-                                icon = Icons.Outlined.Refresh,
+                                icon = DropIcons.Refresh,
                                 onClick = { state.refreshProducts() },
                                 contentDescription = "به‌روزرسانی",
                                 size = 30.dp,
@@ -976,7 +958,7 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
                     item(key = "empty") {
                         Box(modifier = Modifier.padding(horizontal = Dimens.ScreenPadding)) {
                             EmptyState(
-                                icon = Icons.Outlined.Search,
+                                icon = DropIcons.Search,
                                 message = when {
                                     serverActive -> "کالایی با این عبارت در سرور پیدا نشد."
                                     q.isNotEmpty() -> "کالایی با این عبارت در کش محلی پیدا نشد."
@@ -1433,7 +1415,7 @@ private fun ProductCard(
                         item {
                             InfoPill(
                                 text = shelfAddress.fa(),
-                                icon = Icons.Outlined.Inbox,
+                                icon = DropIcons.Box,
                                 tint = colors.text2,
                                 background = colors.surface3
                             )
@@ -1448,7 +1430,7 @@ private fun ProductCard(
                         item {
                             InfoPill(
                                 text = basketText.fa(),
-                                icon = Icons.Outlined.ShoppingBasket,
+                                icon = DropIcons.Basket,
                                 tint = colors.brand300,
                                 background = colors.infoSoft
                             )
@@ -1515,7 +1497,7 @@ private fun ProductCard(
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     SquareIconButton(
-                        icon = Icons.Outlined.Add,
+                        icon = DropIcons.Plus,
                         onClick = onReceive,
                         contentDescription = "افزایش موجودی",
                         size = 28.dp,
@@ -1525,7 +1507,7 @@ private fun ProductCard(
                         usePressAnimation = false
                     )
                     SquareIconButton(
-                        icon = Icons.Outlined.Remove,
+                        icon = DropIcons.Minus,
                         onClick = onAdjust,
                         contentDescription = "کاهش موجودی",
                         size = 28.dp,
@@ -1682,7 +1664,7 @@ private fun InventorySummaryCard(
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.MoreHoriz,
+                            imageVector = DropIcons.More,
                             contentDescription = "به‌روزرسانی موجودی",
                             tint = Zeynx.CardLabel,
                             modifier = Modifier.size(18.dp)
@@ -1749,7 +1731,7 @@ private fun InventorySummaryCard(
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = if (moneyHidden) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                            imageVector = if (moneyHidden) DropIcons.EyeOff else DropIcons.Eye,
                             contentDescription = if (moneyHidden) "نمایش مبالغ" else "پنهان کردن مبالغ",
                             tint = Zeynx.CardAmount,
                             modifier = Modifier.size(12.dp)
@@ -1760,7 +1742,7 @@ private fun InventorySummaryCard(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     HeroPill(
                         text = "${summary.itemCount.num()} قلم کالا",
-                        icon = Icons.Outlined.ArrowUpward
+                        icon = DropIcons.ArrowUp
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
@@ -1787,28 +1769,28 @@ private fun InventorySummaryCard(
                 // چهار اکشن مشکی — عین ردیف Send/Request/Payment/Withdraw تصویر مرجع
                 Row(modifier = Modifier.fillMaxWidth()) {
                     QuickActionTile(
-                        icon = Icons.Outlined.QrCodeScanner,
+                        icon = DropIcons.Scan,
                         label = "اسکن بارکد",
                         onClick = onBarcodeScan,
                         modifier = Modifier.weight(1f),
                         entranceIndex = 0
                     )
                     QuickActionTile(
-                        icon = Icons.Outlined.Mic,
+                        icon = DropIcons.Mic,
                         label = "جست‌وجوی صوتی",
                         onClick = onVoiceSearch,
                         modifier = Modifier.weight(1f),
                         entranceIndex = 1
                     )
                     QuickActionTile(
-                        icon = Icons.Outlined.Add,
+                        icon = DropIcons.Plus,
                         label = "محصول جدید",
                         onClick = onNewProduct,
                         modifier = Modifier.weight(1f),
                         entranceIndex = 2
                     )
                     QuickActionTile(
-                        icon = Icons.Outlined.Receipt,
+                        icon = DropIcons.Receipt,
                         label = "فاکتور جدید",
                         onClick = onNewInvoice,
                         modifier = Modifier.weight(1f),

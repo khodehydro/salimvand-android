@@ -1,4 +1,5 @@
 package com.hydro.salimvand.ui.components
+import com.hydro.salimvand.ui.icons.DropIcons
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -11,8 +12,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.KeyboardArrowLeft
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -182,7 +181,7 @@ fun ViewAllPill(
         )
         Spacer(modifier = Modifier.width(2.dp))
         Icon(
-            imageVector = Icons.Outlined.KeyboardArrowLeft,
+            imageVector = DropIcons.ChevronLeft,
             contentDescription = null,
             tint = colors.text,
             modifier = Modifier.size(10.dp)

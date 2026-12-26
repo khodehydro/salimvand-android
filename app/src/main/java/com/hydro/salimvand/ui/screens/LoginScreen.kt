@@ -1,4 +1,5 @@
 package com.hydro.salimvand.ui.screens
+import com.hydro.salimvand.ui.icons.DropIcons
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
@@ -18,12 +19,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.Login
-import androidx.compose.material.icons.outlined.Person
-import androidx.compose.material.icons.outlined.Visibility
-import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -138,7 +133,7 @@ fun LoginScreen(state: AppState) {
                     onValueChange = { username = it },
                     label = "نام کاربری",
                     placeholder = "username",
-                    leadingIcon = Icons.Outlined.Person,
+                    leadingIcon = DropIcons.User,
                     enabled = !loggingIn
                 )
 
@@ -149,7 +144,7 @@ fun LoginScreen(state: AppState) {
                     onValueChange = { password = it },
                     label = "رمز عبور",
                     placeholder = "••••••••",
-                    leadingIcon = Icons.Outlined.Lock,
+                    leadingIcon = DropIcons.Lock,
                     enabled = !loggingIn,
                     keyboardType = KeyboardType.Password,
                     visualTransformation = if (passwordVisible) {
@@ -159,7 +154,7 @@ fun LoginScreen(state: AppState) {
                     },
                     trailing = {
                         SquareIconButton(
-                            icon = if (passwordVisible) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                            icon = if (passwordVisible) DropIcons.EyeOff else DropIcons.Eye,
                             onClick = { passwordVisible = !passwordVisible },
                             size = 34.dp,
                             iconSize = 17.dp,
@@ -196,7 +191,7 @@ fun LoginScreen(state: AppState) {
                     text = if (loggingIn) "در حال ورود…" else "ورود",
                     onClick = { state.login(username.trim(), password) },
                     enabled = !loggingIn && username.isNotBlank() && password.isNotBlank(),
-                    icon = Icons.Outlined.Login,
+                    icon = DropIcons.Login,
                     modifier = Modifier.fillMaxWidth()
                 )
             }

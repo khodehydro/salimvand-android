@@ -30,11 +30,21 @@ class MainActivity : ComponentActivity() {
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         )
+        // انتخاب پوستهٔ کاربر (روشن/تیره) بین اجراها ماندگار می‌شود
+        val uiPrefs = getSharedPreferences("salimvand_ui", MODE_PRIVATE)
         setContent {
             // اپلیکیشن کاملاً راست‌چین و فارسی است
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                 val scope = rememberCoroutineScope()
-                val state = remember(scope) { AppState(scope) }
+                val state = remember(scope) {
+                    AppState(
+                        scope = scope,
+                        initialDarkTheme = uiPrefs.getBoolean("dark_theme", false),
+                        onDarkThemeChanged = { dark ->
+                            uiPrefs.edit().putBoolean("dark_theme", dark).apply()
+                        }
+                    )
+                }
                 SalimvandTheme(darkTheme = state.darkTheme) {
                     AppRoot(state = state)
                 }

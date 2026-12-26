@@ -1,4 +1,5 @@
 package com.hydro.salimvand.ui.screens
+import com.hydro.salimvand.ui.icons.DropIcons
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -20,13 +21,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.CameraAlt
-import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.ExpandMore
-import androidx.compose.material.icons.outlined.QrCode2
-import androidx.compose.material.icons.outlined.Save
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -293,7 +287,7 @@ fun CreateProductScreen(state: AppState, listState: LazyListState) {
                     text = if (imagePath.isBlank()) "انتخاب تصویر (اختیاری)" else "تغییر تصویر",
                     onClick = { imagePicker.launch("image/*") },
                     variant = AppButtonVariant.Soft,
-                    icon = Icons.Outlined.CameraAlt,
+                    icon = DropIcons.Camera,
                     modifier = Modifier.fillMaxWidth()
                 )
                 if (imagePath.isNotBlank()) {
@@ -337,7 +331,7 @@ fun CreateProductScreen(state: AppState, listState: LazyListState) {
                             if (lines.size > 1) lines = lines.toMutableList().apply { removeAt(index) }
                         }) {
                             Icon(
-                                imageVector = Icons.Outlined.DeleteOutline,
+                                imageVector = DropIcons.Trash,
                                 contentDescription = "حذف قلم",
                                 tint = colors.danger
                             )
@@ -444,7 +438,7 @@ fun CreateProductScreen(state: AppState, listState: LazyListState) {
                             this[index] = this[index].copy(barcode = generateEan13())
                         }
                     }) {
-                        Icon(imageVector = Icons.Outlined.QrCode2, contentDescription = "تولید بارکد", tint = colors.primary)
+                        Icon(imageVector = DropIcons.Scan, contentDescription = "تولید بارکد", tint = colors.primary)
                     }
                 }
                 Spacer(modifier = Modifier.height(10.dp))
@@ -601,7 +595,7 @@ fun CreateProductScreen(state: AppState, listState: LazyListState) {
                     }
                 },
                 variant = AppButtonVariant.Outline,
-                icon = Icons.Outlined.Add,
+                icon = DropIcons.Plus,
                 modifier = Modifier.fillMaxWidth()
             )
         }
@@ -644,7 +638,7 @@ fun CreateProductScreen(state: AppState, listState: LazyListState) {
                     if (created) resetForm()
                     creating = false
                 },
-                icon = Icons.Outlined.Save,
+                icon = DropIcons.Save,
                 modifier = Modifier.fillMaxWidth(),
                 minHeight = 50.dp
             )
@@ -713,7 +707,7 @@ private fun PickerField(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Icon(imageVector = Icons.Outlined.ExpandMore, contentDescription = null, tint = colors.text3, modifier = Modifier.size(18.dp))
+                Icon(imageVector = DropIcons.ChevronDown, contentDescription = null, tint = colors.text3, modifier = Modifier.size(18.dp))
             }
         }
         DropdownMenu(

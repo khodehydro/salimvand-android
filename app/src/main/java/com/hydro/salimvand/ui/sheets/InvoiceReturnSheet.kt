@@ -1,4 +1,5 @@
 package com.hydro.salimvand.ui.sheets
+import com.hydro.salimvand.ui.icons.DropIcons
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -7,8 +8,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Receipt
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -125,7 +124,7 @@ fun InvoiceReturnContent(state: AppState, invoiceId: String) {
                 if (!state.invoiceReturnSubmitting) state.closeSheet()
                 else state.showToast("مرجوعی در حال ثبت است؛ چند لحظه صبر کنید.")
             },
-            icon = Icons.Outlined.Receipt
+            icon = DropIcons.Receipt
         )
         Spacer(modifier = Modifier.height(12.dp))
 
@@ -138,7 +137,7 @@ fun InvoiceReturnContent(state: AppState, invoiceId: String) {
                 )
             }
             invoice == null -> EmptyState(
-                icon = Icons.Outlined.Receipt,
+                icon = DropIcons.Receipt,
                 message = "فاکتور انتخاب‌شده پیدا نشد.",
                 hint = "از فهرست فاکتورهای صادرشده دوباره انتخاب کنید."
             )
@@ -159,12 +158,12 @@ fun InvoiceReturnContent(state: AppState, invoiceId: String) {
                 )
             }
             invoice.status.equals("voided", ignoreCase = true) -> EmptyState(
-                icon = Icons.Outlined.Receipt,
+                icon = DropIcons.Receipt,
                 message = "این فاکتور باطل شده است.",
                 hint = "فاکتور باطل‌شده قابل مرجوعی نیست."
             )
             returnableItems.isEmpty() -> EmptyState(
-                icon = Icons.Outlined.Receipt,
+                icon = DropIcons.Receipt,
                 message = "قلم قابل مرجوعی باقی نمانده است.",
                 hint = "همهٔ اقلام این فاکتور قبلاً به‌طور کامل مرجوع شده‌اند."
             )
@@ -301,7 +300,7 @@ fun InvoiceReturnContent(state: AppState, invoiceId: String) {
                             confirmationVisible = true
                         }
                     },
-                    icon = Icons.Outlined.Receipt,
+                    icon = DropIcons.Receipt,
                     enabled = !state.invoiceReturnSubmitting && selectedItem != null,
                     modifier = Modifier.fillMaxWidth()
                 )

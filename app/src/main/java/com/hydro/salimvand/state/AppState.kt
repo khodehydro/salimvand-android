@@ -116,11 +116,14 @@ private const val REALTIME_POLL_MS = 15_000L
 /** مکث تایپ‌به‌تایپ جست‌وجوی محصول طبق قرارداد endpoint (سقف نرخ ۳۰۰ درخواست/دقیقه) */
 private const val MOBILE_SEARCH_DEBOUNCE_MS = 300L
 
+/** پیش‌فرضِ بدون اثر برای ذخیرهٔ انتخاب پوسته (وقتی فراخواننده‌ای ذخیره نمی‌خواهد). */
+private val NoopDarkThemeChanged: (Boolean) -> Unit = {}
+
 @Stable
-class AppState(private val scope: CoroutineScope) {
+class AppState(private val scope: CoroutineScope, initialDarkTheme: Boolean = false, private val onDarkThemeChanged: (Boolean) -> Unit = NoopDarkThemeChanged) {
 
     // ---------- پوسته و ناوبری ----------
-    var darkTheme by mutableStateOf(false)
+    var darkTheme by mutableStateOf(initialDarkTheme)
         private set
     var tab by mutableStateOf(AppTab.PRODUCTS)
     var activeSheet by mutableStateOf<AppSheetState?>(null)
@@ -555,6 +558,8 @@ class AppState(private val scope: CoroutineScope) {
     // ---------- اقدامات عمومی ----------
     fun toggleTheme() {
         darkTheme = !darkTheme
+        // انتخاب کاربر ماندگار می‌شود (از طریق MainActivity در ترجیحات ذخیره می‌شود)
+        onDarkThemeChanged(darkTheme)
         showToast(if (darkTheme) "پوستهٔ تاریک فعال شد." else "پوستهٔ روشن فعال شد.")
     }
 

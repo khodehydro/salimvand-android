@@ -1,4 +1,5 @@
 package com.hydro.salimvand.ui.components
+import com.hydro.salimvand.ui.icons.DropIcons
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -31,16 +32,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.ErrorOutline
-import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.Schedule
-import androidx.compose.material.icons.outlined.Sync
-import androidx.compose.material.icons.outlined.Warning
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -83,43 +74,43 @@ fun SyncBadge(status: SyncStatus, modifier: Modifier = Modifier) {
         SyncStatus.PENDING -> {
             background = colors.infoSoft
             foreground = colors.brand300
-            icon = Icons.Outlined.Schedule
+            icon = DropIcons.Clock
             label = "در انتظار ارسال"
         }
         SyncStatus.SENDING -> {
             background = colors.infoSoft
             foreground = colors.brand300
-            icon = Icons.Outlined.Sync
+            icon = DropIcons.Sync
             label = "در حال ارسال"
         }
         SyncStatus.APPLIED -> {
             background = colors.okSoft
             foreground = colors.ok
-            icon = Icons.Outlined.CheckCircle
+            icon = DropIcons.CheckCircle
             label = "ثبت شد"
         }
         SyncStatus.CONFLICT -> {
             background = colors.warnSoft
             foreground = colors.warn
-            icon = Icons.Outlined.Warning
+            icon = DropIcons.Warning
             label = "تضاد"
         }
         SyncStatus.FAILED -> {
             background = colors.dangerSoft
             foreground = colors.danger
-            icon = Icons.Outlined.ErrorOutline
+            icon = DropIcons.Error
             label = "خطا"
         }
         SyncStatus.WAITING_AUTH -> {
             background = colors.warnSoft
             foreground = colors.warn
-            icon = Icons.Outlined.Lock
+            icon = DropIcons.Lock
             label = "نیاز به ورود"
         }
         SyncStatus.DRAFT -> {
             background = colors.infoSoft
             foreground = colors.brand300
-            icon = Icons.Outlined.Edit
+            icon = DropIcons.Edit
             label = "پیش‌نویس"
         }
         SyncStatus.NONE -> return
@@ -291,7 +282,7 @@ fun SheetHeader(
         }
         IconButton(onClick = onClose) {
             Icon(
-                imageVector = Icons.Outlined.Close,
+                imageVector = DropIcons.Close,
                 contentDescription = "بستن",
                 tint = colors.text2,
                 modifier = Modifier.size(20.dp)
@@ -347,9 +338,9 @@ fun AppToast(
             ) {
                 Icon(
                     imageVector = when (kind) {
-                        com.hydro.salimvand.state.ToastKind.Success -> Icons.Outlined.CheckCircle
-                        com.hydro.salimvand.state.ToastKind.Error -> Icons.Outlined.ErrorOutline
-                        com.hydro.salimvand.state.ToastKind.Info -> Icons.Outlined.Info
+                        com.hydro.salimvand.state.ToastKind.Success -> DropIcons.CheckCircle
+                        com.hydro.salimvand.state.ToastKind.Error -> DropIcons.Error
+                        com.hydro.salimvand.state.ToastKind.Info -> DropIcons.Info
                     },
                     contentDescription = null,
                     tint = when (kind) {
@@ -366,7 +357,7 @@ fun AppToast(
                     modifier = Modifier.weight(1f)
                 )
                 Icon(
-                    imageVector = Icons.Outlined.Close,
+                    imageVector = DropIcons.Close,
                     contentDescription = "بستن",
                     tint = Color.White.copy(alpha = 0.75f),
                     modifier = Modifier
