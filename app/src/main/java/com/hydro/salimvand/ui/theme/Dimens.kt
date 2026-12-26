@@ -12,7 +12,7 @@ object Dimens {
     val RadiusSheet = 28.dp
     val RadiusNavItem = 11.dp
 
-    val ScreenPadding = 16.dp
+    val ScreenPadding = 20.dp
     val CardPadding = 11.dp
     val GapSmall = 4.dp
     val GapCard = 8.dp
@@ -22,7 +22,7 @@ object Dimens {
     val ChipMinHeight = 34.dp
     val IconButtonSize = 44.dp
     val SquareButtonSize = 34.dp
-    val HeaderHeight = 64.dp
+    val HeaderHeight = 58.dp
     val NavHeight = 68.dp
     /** ارتفاع قوسِ وسط داک بالای نوار (فضای بیرون‌زدگی دکمهٔ مرکزی) */
     val NavHillHeight = 28.dp

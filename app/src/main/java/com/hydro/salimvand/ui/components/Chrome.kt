@@ -92,7 +92,7 @@ fun AppHeader(
                 .statusBarsPadding()
                 .fillMaxWidth()
                 .heightIn(min = Dimens.HeaderHeight)
-                .padding(start = 20.dp, end = 16.dp, top = 10.dp, bottom = 12.dp),
+                .padding(start = 20.dp, end = 16.dp, top = 6.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             // آواتار دایره‌ای ابتدای هدر — لمس آن خروج از حساب است (دکمهٔ خروج جداگانه در تصویر نیست)
@@ -221,10 +221,10 @@ fun BottomNav(
             val barRight = w - barLeft
             val corner = 30.dp.toPx()
             val cx = w / 2f
-            val hillHeight = 18.dp.toPx()
+            val hillHeight = 20.dp.toPx()
             val hillTopY = barTopY - hillHeight
-            val plateauHalf = 56.dp.toPx()
-            val shoulder = 34.dp.toPx()
+            val plateauHalf = 52.dp.toPx()
+            val shoulder = 38.dp.toPx()
             val hillStartX = cx - plateauHalf - shoulder
             val hillEndX = cx + plateauHalf + shoulder
 
@@ -327,7 +327,7 @@ fun BottomNav(
             Box(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
-                    .offset(y = (protrusion - 18.dp) - 6.dp)
+                    .offset(y = (protrusion - 20.dp) - 6.dp)
                     .size(62.dp)
                     .shadow(elevation = 6.dp, shape = CircleShape, clip = false)
                     .background(

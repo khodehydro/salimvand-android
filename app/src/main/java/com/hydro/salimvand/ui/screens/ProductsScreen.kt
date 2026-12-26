@@ -113,7 +113,6 @@ import com.hydro.salimvand.ui.components.HeroPill
 import com.hydro.salimvand.ui.components.QuickActionTile
 import com.hydro.salimvand.ui.components.SquareIconButton
 import com.hydro.salimvand.ui.components.StockLevel
-import com.hydro.salimvand.ui.components.StockProgress
 import com.hydro.salimvand.ui.components.SupplierBadge
 import com.hydro.salimvand.ui.components.SyncBadge
 import com.hydro.salimvand.ui.components.bouncyClick
@@ -663,15 +662,6 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
                     }
                 }
 
-                // گزارش فروش امروز (کش محلی؛ برای پایان شیفت)
-                if (state.authState == AuthState.LOGGED_IN) {
-                    item(key = "daily-report") {
-                        Box(modifier = Modifier.padding(horizontal = Dimens.ScreenPadding)) {
-                            DailyReportCard(state = state)
-                        }
-                    }
-                }
-
                 // فیلترهای موجودی/قفسه/برند/مرتب‌سازی همراه فهرست حرکت می‌کنند
                 item(key = "stock-filters") {
                     LazyRow(
@@ -922,6 +912,16 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
                     }
                 }
 
+                // گزارش فروش امروز (کش محلی؛ برای پایان شیفت) — تهِ فهرست می‌نشیند
+                // تا جریان دسته‌بندی ← کالاها مثل مرجع مستقیم بماند
+                if (state.authState == AuthState.LOGGED_IN) {
+                    item(key = "daily-report") {
+                        Box(modifier = Modifier.padding(horizontal = Dimens.ScreenPadding)) {
+                            DailyReportCard(state = state)
+                        }
+                    }
+                }
+
                 // صفحه‌بندی نتایج آنلاین: رسیدن به انتهای فهرست، صفحهٔ بعد را می‌گیرد.
                 if (serverActive && filtered.isNotEmpty() &&
                     state.mobileSearchPage < state.mobileSearchTotalPages
@@ -1150,7 +1150,7 @@ private fun CategoryContactCard(
         Column {
             Text(
                 text = category.name,
-                style = MaterialTheme.typography.labelLarge,
+                style = MaterialTheme.typography.titleSmall,
                 color = colors.text,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -1231,12 +1231,6 @@ private fun ProductCard(
         StockLevel.WARN -> colors.warn
         StockLevel.DANGER -> colors.danger
     }
-    val fraction = if (product.minStock <= 0) {
-        1f
-    } else {
-        (product.stock.toFloat() / (product.minStock * 3f)).coerceIn(0f, 1f)
-    }
-
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -1272,32 +1266,33 @@ private fun ProductCard(
                 }
                 Text(
                     text = "کد ${product.code.fa()} • ${product.brand} • ${product.partNumber}",
-                    style = MaterialTheme.typography.labelSmall,
+                    style = MaterialTheme.typography.bodySmall,
                     color = colors.text3,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                if (product.supplierName.isNotBlank()) {
-                    Spacer(modifier = Modifier.height(5.dp))
-                    SupplierBadge(name = product.supplierName)
-                }
+                // همهٔ بج‌های کالا در یک ردیف افقی (اسکرول‌پذیر) تا ردیف مثل
+                // تراکنش‌های مرجع فشرده بماند، نه ستونی بلند از چند ردیف بج
                 Spacer(modifier = Modifier.height(5.dp))
-                Row(
+                LazyRow(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
+                    if (product.supplierName.isNotBlank()) {
+                        item { SupplierBadge(name = product.supplierName) }
+                    }
                     val shelfAddress = listOf(product.warehouse, product.shelf)
                         .filter { it.isNotBlank() }
                         .joinToString(" · ")
                     if (shelfAddress.isNotBlank()) {
-                        InfoPill(
-                            text = shelfAddress.fa(),
-                            icon = Icons.Outlined.Inbox,
-                            tint = colors.text2,
-                            background = colors.surface3,
-                            modifier = Modifier.weight(1f, fill = false)
-                        )
+                        item {
+                            InfoPill(
+                                text = shelfAddress.fa(),
+                                icon = Icons.Outlined.Inbox,
+                                tint = colors.text2,
+                                background = colors.surface3
+                            )
+                        }
                     }
                     if (product.basket.isNotBlank()) {
                         val basketText = if (product.basket.startsWith("سبد")) {
@@ -1305,25 +1300,25 @@ private fun ProductCard(
                         } else {
                             "سبد ${product.basket}"
                         }
-                        InfoPill(
-                            text = basketText.fa(),
-                            icon = Icons.Outlined.ShoppingBasket,
-                            tint = colors.brand300,
-                            background = colors.infoSoft,
-                            modifier = Modifier.weight(1f, fill = false)
-                        )
+                        item {
+                            InfoPill(
+                                text = basketText.fa(),
+                                icon = Icons.Outlined.ShoppingBasket,
+                                tint = colors.brand300,
+                                background = colors.infoSoft
+                            )
+                        }
+                    }
+                    if (product.priceUpdatedAtJalali.isNotBlank()) {
+                        item {
+                            InfoPill(
+                                text = "قیمت از ${product.priceUpdatedAtJalali}",
+                                tint = colors.brand300,
+                                background = colors.infoSoft
+                            )
+                        }
                     }
                 }
-                if (product.priceUpdatedAtJalali.isNotBlank()) {
-                    Spacer(modifier = Modifier.height(4.dp))
-                    InfoPill(
-                        text = "قیمت از ${product.priceUpdatedAtJalali}",
-                        tint = colors.brand300,
-                        background = colors.infoSoft
-                    )
-                }
-                Spacer(modifier = Modifier.height(7.dp))
-                StockProgress(fraction = fraction, level = level)
             }
             Spacer(modifier = Modifier.width(8.dp))
             // ستون مبلغ و موجودی در انتهای ردیف — عین جای مبلغ و ساعت در ردیف تراکنش تصویر
@@ -1455,7 +1450,7 @@ private fun InventorySummaryCard(
 ) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(28.dp),
+        shape = RoundedCornerShape(30.dp),
         color = Zeynx.LimeCard,
         contentColor = Zeynx.OnLime,
         shadowElevation = 0.dp,
@@ -1586,11 +1581,11 @@ private fun InventorySummaryCard(
     }
 }
 
-/** نوار آمار تیره زیر کارت لایم — همان داده‌هایی که قبلاً داخل کارت Hero بودند. */
+/** نوار آمار تخت زیر کارت لایم (بدون کارت جدا) — همان داده‌های خلاصهٔ انبار. */
 @Composable
 private fun SummaryStatsStrip(summary: InventorySummary, moneyHidden: Boolean) {
     val colors = LocalAppColors.current
-    AppCard(modifier = Modifier.fillMaxWidth()) {
+    Column(modifier = Modifier.fillMaxWidth()) {
         Row(modifier = Modifier.fillMaxWidth()) {
             SummaryStat(
                 label = "اقلام",
@@ -1714,7 +1709,7 @@ private fun ReportRow(label: String, value: Long, color: Color, bold: Boolean = 
     }
 }
 
-/** مقدار مالی روی کارت تیرهٔ آمار. */
+/** مقدار مالیِ تخت در نوار آمار (بدون باکس). */
 @Composable
 private fun SummaryAmount(
     label: String,
@@ -1723,14 +1718,7 @@ private fun SummaryAmount(
     modifier: Modifier = Modifier
 ) {
     val colors = LocalAppColors.current
-    val amountShape = RoundedCornerShape(12.dp)
-    Column(
-        modifier = modifier
-            .clip(amountShape)
-            .background(colors.surface2)
-            .border(1.dp, colors.border, amountShape)
-            .padding(horizontal = 10.dp, vertical = 8.dp)
-    ) {
+    Column(modifier = modifier) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
