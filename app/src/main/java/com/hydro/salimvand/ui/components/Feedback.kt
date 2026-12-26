@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -57,6 +58,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -200,6 +202,7 @@ fun AppSheet(
     // confirmValueChange جلوی hidden شدن شیت را هنگام ارسال مرجوعی می‌گیرد،
     // حتی اگر callback بیرون از شیت هم فراخوانی شود.
     val dismissEnabledState = rememberUpdatedState(dismissEnabled)
+    val dismissRequest = rememberUpdatedState(onDismissRequest)
     val confirmValueChange = remember {
         { value: SheetValue ->
             value != SheetValue.Hidden || dismissEnabledState.value
@@ -209,41 +212,46 @@ fun AppSheet(
         skipPartiallyExpanded = true,
         confirmValueChange = confirmValueChange
     )
+    val sheetShape = RoundedCornerShape(
+        topStart = Dimens.RadiusSheet,
+        topEnd = Dimens.RadiusSheet
+    )
 
     ModalBottomSheet(
-        onDismissRequest = onDismissRequest,
+        // Material's predictive-back dialog can retain its initial callback on
+        // Android 13+. Always use the latest owner callback; AppRoot also guards
+        // the non-idempotent InvoiceReturn submission.
+        onDismissRequest = { dismissRequest.value() },
+        // Do not put heightIn here: Material uses the incoming constraints for
+        // its Hidden/Expanded anchors, and a 600dp outer cap would make those
+        // anchors screen-height dependent instead of bottom-aligned.
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(max = 600.dp),
+            .shadow(elevation = 24.dp, shape = sheetShape, clip = false),
         sheetState = sheetState,
         sheetMaxWidth = Dp.Unspecified,
-        sheetGesturesEnabled = dismissEnabled,
-        shape = RoundedCornerShape(
-            topStart = Dimens.RadiusSheet,
-            topEnd = Dimens.RadiusSheet
-        ),
+        shape = sheetShape,
         containerColor = colors.background,
         contentColor = colors.text,
         tonalElevation = 0.dp,
         scrimColor = Color(0xA6000000),
         dragHandle = { SheetDragHandle(color = colors.border2) },
-        // safeDrawing bottom، نوار ناوبری را داخل سطح شیت نگه می‌دارد؛ نه اینکه
-        // کل شیت را بالای نوار سیستم جابه‌جا کند.
-        contentWindowInsets = {
-            WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)
-        },
+        // The handle is outside the content slot. Apply the bottom safe-drawing
+        // inset inside the content cap instead, so the complete sheet stays at
+        // 600dp (26dp handle + at most 574dp content, including bottom insets).
+        contentWindowInsets = { WindowInsets(0) },
         properties = ModalBottomSheetProperties(
-            shouldDismissOnBackPress = dismissEnabled,
-            // نوار وضعیت روی پردهٔ تیره می‌ماند؛ آیکون‌های روشنِ MainActivity حفظ شود.
-            isAppearanceLightStatusBars = false,
-            isAppearanceLightNavigationBars = colors.background.luminance() > 0.5f
+            shouldDismissOnBackPress = dismissEnabled
         )
     ) {
         KeepSheetWindowEdgeToEdge(colors.background)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(max = 600.dp)
+                .heightIn(max = 600.dp - 26.dp)
+                .windowInsetsPadding(
+                    WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)
+                )
                 .padding(bottom = 22.dp, start = 20.dp, end = 20.dp)
         ) {
             Column(
@@ -283,6 +291,9 @@ private fun KeepSheetWindowEdgeToEdge(color: Color) {
             window.isNavigationBarContrastEnforced = false
         }
         WindowCompat.getInsetsController(window, window.decorView).apply {
+            // The status bar is behind the dark scrim; navigation icons sit on
+            // the sheet surface and must contrast with its current theme color.
+            isAppearanceLightStatusBars = false
             isAppearanceLightNavigationBars = color.luminance() > 0.5f
         }
     }
