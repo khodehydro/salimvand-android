@@ -548,12 +548,6 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
                         }
                     }
 
-                    // نوار آمار تیره زیر کارت — اقلام/موجودی/کمبود/ناموجود و ارزش خرید و فروش
-                    item(key = "summary-strip") {
-                        Box(modifier = Modifier.padding(horizontal = Dimens.ScreenPadding)) {
-                            SummaryStatsStrip(summary = summary, moneyHidden = moneyHidden)
-                        }
-                    }
                 }
 
                 // عبارت شنیده‌شده — با ✕ هم جست‌وجو و هم حالت صوتی پاک می‌شود
@@ -1591,6 +1585,7 @@ private fun InventorySummaryCard(
     onNewInvoice: () -> Unit,
     onRefresh: () -> Unit
 ) {
+    val colors = LocalAppColors.current
     val cardShape = RoundedCornerShape(25.dp)
 
     // شمارش صعودی عدد — countTo در مرجع از مقدار فعلی تا هدف، ۱۶۰۰ms
@@ -1822,6 +1817,35 @@ private fun InventorySummaryCard(
                                 modifier = Modifier.weight(1f)
                             )
                         }
+                        // آمار تعداد انبار — داخل کارت و فقط هنگام باز بودن دیده می‌شود
+                        // (قبلاً نوار بیرونی بالای سرچ‌باکس بود و ارزش‌ها آنجا تکرار می‌شدند)
+                        Spacer(modifier = Modifier.height(14.dp))
+                        Row(modifier = Modifier.fillMaxWidth()) {
+                            ExpandedStat(
+                                label = "تعداد اقلام",
+                                value = summary.itemCount.num(),
+                                valueColor = Zeynx.CardAmount,
+                                modifier = Modifier.weight(1f)
+                            )
+                            ExpandedStat(
+                                label = "موجودی کل",
+                                value = summary.totalQuantity.num(),
+                                valueColor = Zeynx.CardAmount,
+                                modifier = Modifier.weight(1f)
+                            )
+                            ExpandedStat(
+                                label = "کمبود",
+                                value = summary.lowStockCount.num(),
+                                valueColor = if (summary.lowStockCount > 0) colors.warn else Zeynx.CardAmount,
+                                modifier = Modifier.weight(1f)
+                            )
+                            ExpandedStat(
+                                label = "ناموجود",
+                                value = summary.outOfStockCount.num(),
+                                valueColor = if (summary.outOfStockCount > 0) colors.danger else Zeynx.CardAmount,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
                     }
                 }
             }
@@ -1884,55 +1908,38 @@ private fun ExpandedAmountBox(label: String, value: String, modifier: Modifier =
     }
 }
 
-/** نوار آمار تخت زیر کارت لایم (بدون کارت جدا) — همان داده‌های خلاصهٔ انبار. */
+/**
+ * آمار تک‌عددِ درون کارت هنگام گسترش (تعداد اقلام/موجودی کل/کمبود/ناموجود) —
+ * زیر باکس‌های ارزش خرید و فروش می‌نشیند تا با باز کردن کارت دیده شود.
+ */
 @Composable
-private fun SummaryStatsStrip(summary: InventorySummary, moneyHidden: Boolean) {
-    val colors = LocalAppColors.current
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Row(modifier = Modifier.fillMaxWidth()) {
-            SummaryStat(
-                label = "اقلام",
-                value = summary.itemCount.num(),
-                valueColor = colors.text,
-                modifier = Modifier.weight(1f)
-            )
-            SummaryStat(
-                label = "موجودی کل",
-                value = summary.totalQuantity.num(),
-                valueColor = colors.text,
-                modifier = Modifier.weight(1f)
-            )
-            SummaryStat(
-                label = "کمبود",
-                value = summary.lowStockCount.num(),
-                valueColor = if (summary.lowStockCount > 0) colors.warn else colors.text,
-                modifier = Modifier.weight(1f)
-            )
-            SummaryStat(
-                label = "ناموجود",
-                value = summary.outOfStockCount.num(),
-                valueColor = if (summary.outOfStockCount > 0) colors.danger else colors.text,
-                modifier = Modifier.weight(1f)
-            )
-        }
-        Spacer(modifier = Modifier.height(8.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            SummaryAmount(
-                label = "ارزش خرید",
-                value = if (moneyHidden) "•••••• تومان" else "${summary.purchaseValue.moneyRial()} تومان",
-                valueColor = colors.text,
-                modifier = Modifier.weight(1f)
-            )
-            SummaryAmount(
-                label = "ارزش فروش",
-                value = if (moneyHidden) "•••••• تومان" else "${summary.saleValue.moneyRial()} تومان",
-                valueColor = colors.primary,
-                modifier = Modifier.weight(1f)
-            )
-        }
+private fun ExpandedStat(
+    label: String,
+    value: String,
+    valueColor: Color,
+    modifier: Modifier = Modifier
+) {
+    Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(
+            text = value,
+            style = MaterialTheme.typography.titleSmall.copy(
+                fontSize = 15.sp,
+                lineHeight = 19.sp,
+                fontWeight = FontWeight.SemiBold
+            ),
+            color = valueColor,
+            maxLines = 1
+        )
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontSize = 9.5.sp,
+                lineHeight = 12.sp
+            ),
+            color = Zeynx.OnLimeMuted,
+            maxLines = 1
+        )
     }
 }
 
@@ -2010,46 +2017,5 @@ private fun ReportRow(label: String, value: Long, color: Color, bold: Boolean = 
     }
 }
 
-/** مقدار مالیِ تخت در نوار آمار (بدون باکس). */
-@Composable
-private fun SummaryAmount(
-    label: String,
-    value: String,
-    valueColor: Color,
-    modifier: Modifier = Modifier
-) {
-    val colors = LocalAppColors.current
-    Column(modifier = modifier) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            color = colors.text3
-        )
-        Spacer(modifier = Modifier.height(2.dp))
-        Text(
-            text = value,
-            style = MaterialTheme.typography.titleSmall,
-            color = valueColor,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-    }
-}
 
-@Composable
-private fun SummaryStat(
-    label: String,
-    value: String,
-    modifier: Modifier = Modifier,
-    valueColor: Color = LocalAppColors.current.text
-) {
-    val colors = LocalAppColors.current
-    Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(text = value, style = MaterialTheme.typography.titleMedium, color = valueColor)
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            color = colors.text3
-        )
-    }
-}
+
