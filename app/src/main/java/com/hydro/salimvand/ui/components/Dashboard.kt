@@ -278,7 +278,7 @@ private fun BoxScope.HeroBlobs() {
 }
 
 /** کمک‌های کوچک برای جلوگیری از تکرار مشخصات انیمیشن حباب‌ها. */
-private fun infiniteReferenceFloat(): androidx.compose.animation.core.InfiniteAnimationSpec<Float> =
+private fun infiniteReferenceFloat(): androidx.compose.animation.core.InfiniteRepeatableSpec<Float> =
     infiniteRepeatable(
         animation = tween<Float>(
             durationMillis = Motion.FloatMillis,
