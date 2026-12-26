@@ -76,6 +76,7 @@ import com.hydro.salimvand.ui.components.AppCard
 import com.hydro.salimvand.ui.components.AppDivider
 import com.hydro.salimvand.ui.components.AppSearchField
 import com.hydro.salimvand.ui.components.AppSegmented
+import com.hydro.salimvand.ui.components.AppSwipeToDelete
 import com.hydro.salimvand.ui.components.AppTextField
 import com.hydro.salimvand.ui.components.EmptyState
 import com.hydro.salimvand.ui.components.IconTile
@@ -875,7 +876,9 @@ private fun CartLineRow(
     onRemove: () -> Unit
 ) {
     val colors = LocalAppColors.current
-    AppCard(modifier = Modifier.fillMaxWidth()) {
+    // ژست کشیدن برای حذف — قرارداد iOS؛ دکمهٔ حذف داخل کارت هم سر جای خودش می‌ماند
+    AppSwipeToDelete(onAction = onRemove, modifier = Modifier.fillMaxWidth(), enabled = !locked) {
+        AppCard(modifier = Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (thumbnailProduct != null) {
                 ProductImageThumbnail(
@@ -943,6 +946,7 @@ private fun CartLineRow(
                 }
             }
         }
+        }
     }
 }
 
@@ -984,7 +988,9 @@ private fun DraftRow(
 ) {
     val colors = LocalAppColors.current
     val canEdit = draft.status != SyncStatus.PENDING && draft.status != SyncStatus.SENDING
-    AppCard(modifier = Modifier.fillMaxWidth()) {
+    // کشیدن کامل ردیف = حذف پیش‌نویس (فقط وقتی قابل ویرایش است؛ همان شرط دکمهٔ حذف)
+    AppSwipeToDelete(onAction = onDelete, modifier = Modifier.fillMaxWidth(), enabled = canEdit) {
+        AppCard(modifier = Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
@@ -1023,6 +1029,7 @@ private fun DraftRow(
                     background = colors.dangerSoft
                 )
             }
+        }
         }
     }
 }

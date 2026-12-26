@@ -68,11 +68,23 @@ fun AppHeader(
     pendingCount: Int,
     onPendingClick: () -> Unit,
     onLogout: (() -> Unit)? = null,
+    /** اثر لبهٔ اسکرول iOS: با دورشدن محتوا از بالای صفحه، هدر متریال (سایهٔ نرم) می‌گیرد */
+    elevated: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val colors = LocalAppColors.current
-    Column(modifier = modifier.fillMaxWidth().background(colors.surface)) {
-        Row(
+    val headerElevation by animateDpAsState(
+        targetValue = if (elevated) 12.dp else 0.dp,
+        animationSpec = Motion.snappy(),
+        label = "headerEdgeElevation"
+    )
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        color = colors.surface,
+        shadowElevation = headerElevation
+    ) {
+        Column {
+            Row(
             modifier = Modifier
                 .statusBarsPadding()
                 .fillMaxWidth()
@@ -115,7 +127,8 @@ fun AppHeader(
                 )
             }
         }
-        AppDivider()
+            AppDivider()
+        }
     }
 }
 

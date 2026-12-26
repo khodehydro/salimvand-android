@@ -158,6 +158,16 @@ private fun MainShell(state: AppState) {
         AppTab.CREATE -> "ثبت کالای جدید"
     }
 
+    // اثر لبهٔ اسکرول iOS: وقتی فهرست تب جاری از بالای صفحه دور شده، هدر سایه می‌گیرد
+    val headerElevated = when (state.tab) {
+        AppTab.PRODUCTS -> productsListState.firstVisibleItemIndex > 0 ||
+            productsListState.firstVisibleItemScrollOffset > 2
+        AppTab.INVOICE -> invoiceListState.firstVisibleItemIndex > 0 ||
+            invoiceListState.firstVisibleItemScrollOffset > 2
+        AppTab.CREATE -> createProductListState.firstVisibleItemIndex > 0 ||
+            createProductListState.firstVisibleItemScrollOffset > 2
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -178,7 +188,8 @@ private fun MainShell(state: AppState) {
                 onToggleTheme = { state.toggleTheme() },
                 pendingCount = state.pendingCount + state.openConflictCount,
                 onPendingClick = { state.openSheet(AppSheetState.Queue) },
-                onLogout = { state.logout() }
+                onLogout = { state.logout() },
+                elevated = headerElevated
             )
 
             Box(
