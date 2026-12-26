@@ -289,9 +289,10 @@ data class BottomNavItemData(
 /**
  * داک پایینی — پورت مستقیم مسیر SVG مرجع در WalletApp.tsx:
  * `M41 706C41 691 50 682 66 682H161C176 682 179 667.5 204.5 667.5S233 682 248 682H348…`
- * یعنی نوار تمام‌عرضِ چسبیده به پایین صفحه با گوشه‌های بالایی ۲۵، قوس وسطِ
+ * یعنی نوار تمام‌عرضِ چسبیده به پایین صفحه با گوشه‌های بالایی نرمِ ۳۰، قوس وسطِ
  * فقط ۱۴٫۵ بالاتر از لبهٔ تخت (بدون سکوی تخت — یک گنبد نرم) و گوشه‌های
- * پایینیِ ۴۵ که کف صفحه را پر می‌کنند. روی اندروید اینست ناوبری سیستم به
+ * پایینیِ ۴۵ که کف صفحه را پر می‌کنند. ارتفاع کامل مسیر ۹۲ است تا قوس پایین
+ * با قوس بالا تداخل نکند. روی اندروید اینست ناوبری سیستم به
  * پایین آن اضافه می‌شود تا لایم با ناوبری سیستم ادغام شود و ردیف آیتم‌ها
  * بالای آن بایستد. دایرهٔ مرکزی ۵۵ با گرادیان شعاعی ‎#8b9d27→#475209→#1c2402‎
  * و حلقهٔ موج ۲٫۴ ثانیه‌ای (با تأخیر شروع ۱٫۵s) عین مرجع است.
@@ -308,7 +309,7 @@ fun BottomNav(
     // ارتفاع قوس وسط بالای نوار — در مرجع ۱۴٫۵ (NavHillHeight)
     val protrusion = Dimens.NavHillHeight
     // ارتفاع ناوبری سیستم: لایم داک تا پایین فیزیکی صفحه کشیده می‌شود و با
-    // ناوبری سیستم ادغام می‌شود؛ ردیف آیتم‌ها به اندازهٔ آن بالا می‌نشیند
+    // ناوبری سیستم ادغام می‌شود؛ ردیف نسبت به بالای داک ثابت می‌ماند.
     val navInset = with(LocalDensity.current) {
         WindowInsets.navigationBars.getBottom(this).toDp()
     }
@@ -333,7 +334,8 @@ fun BottomNav(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(barHeight + protrusion + navInset)
+            // ارتفاع کامل مرجع (۹۱٫۵) گرد شده به ۹۲؛ inset فقط امتداد پایین را اضافه می‌کند.
+            .height(Dimens.NavOverlayHeight + navInset)
             .webEnter(delayMillis = 300, durationMillis = 800, fromY = 110.dp, easing = Motion.WebNav)
     ) {
         // مسیر دقیق SVG مرجع، با مختصات dp متناظر با بوم ۳۳۲تایی طرح اصلی
@@ -343,14 +345,17 @@ fun BottomNav(
             val bottomY = size.height
             val cx = w / 2f
             val hillHalf = 43.5.dp.toPx()
+            val topCorner = Dimens.RadiusNavTop.toPx()
+            // کنترلِ منحنی به نسبت مرجع؛ باعث می‌شود هر دو گوشه نرم و متقارن باشند.
+            val cornerControl = topCorner * 0.375f
 
             val path = Path().apply {
-                moveTo(0f, flatTopY + 24.dp.toPx())
-                // گوشهٔ بالای چپ: از لبهٔ چپ تا لبهٔ تخت (۲۵×۲۴)
+                moveTo(0f, flatTopY + topCorner)
+                // گوشهٔ بالای چپ: انحنای ۳۰ با کنترل‌های متناسب
                 cubicTo(
-                    x1 = 0f, y1 = flatTopY + 9.dp.toPx(),
-                    x2 = 9.dp.toPx(), y2 = flatTopY,
-                    x3 = 25.dp.toPx(), y3 = flatTopY
+                    x1 = 0f, y1 = flatTopY + cornerControl,
+                    x2 = cornerControl, y2 = flatTopY,
+                    x3 = topCorner, y3 = flatTopY
                 )
                 lineTo(cx - hillHalf, flatTopY)
                 // گنبد وسط — اعداد دقیق مسیر مرجع: دهانهٔ ۸۷ (از ۱۲۰ تا ۲۰۷)، کنترل‌های ۱۵ و ۲۵٫۵، رأس در مرکز
@@ -364,12 +369,12 @@ fun BottomNav(
                     x2 = cx + hillHalf - 15.dp.toPx(), y2 = flatTopY,
                     x3 = cx + hillHalf, y3 = flatTopY
                 )
-                lineTo(w - 25.dp.toPx(), flatTopY)
-                // گوشهٔ بالای راست
+                lineTo(w - topCorner, flatTopY)
+                // گوشهٔ بالای راست — کنترل y باید به سمت پایین باشد تا قوس کامل شود
                 cubicTo(
-                    x1 = w - 9.dp.toPx(), y1 = flatTopY,
-                    x2 = w, y2 = flatTopY,
-                    x3 = w, y3 = flatTopY + 24.dp.toPx()
+                    x1 = w - cornerControl, y1 = flatTopY,
+                    x2 = w, y2 = flatTopY + cornerControl,
+                    x3 = w, y3 = flatTopY + topCorner
                 )
                 lineTo(w, bottomY - 45.dp.toPx())
                 // گوشهٔ پایین راست (۴۵×۴۵ با کنترل‌های ۱۷/۲۸ مرجع)
@@ -385,17 +390,18 @@ fun BottomNav(
                     x2 = 0f, y2 = bottomY - 17.dp.toPx(),
                     x3 = 0f, y3 = bottomY - 45.dp.toPx()
                 )
-                lineTo(0f, flatTopY + 24.dp.toPx())
+                lineTo(0f, flatTopY + topCorner)
                 close()
             }
             drawPath(path, Zeynx.Accent)
         }
 
-        // ردیف آیتم‌ها: ۹ پایین‌تر از لبهٔ تخت شروع می‌شود (مختصات مرجع)
+        // ردیف آیتم‌ها از لبهٔ تخت شروع می‌شود و پدینگ ۹ دارد (مختصات مرجع).
+        // inset فقط ارتفاع مسیر را به پایین اضافه می‌کند؛ آیتم‌ها جابه‌جا نمی‌شوند.
         Row(
             modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .offset(y = -navInset)
+                .align(Alignment.TopCenter)
+                .offset(y = protrusion)
                 .fillMaxWidth()
                 .height(barHeight)
                 .padding(horizontal = 17.dp)
@@ -584,7 +590,7 @@ fun AppFab(
 
 /**
  * کارت خلاصهٔ برندی — پورت کارت Total Balance مرجع (.card):
- * شعاع ۲۵، موج درخشش ۶s، ورود anim-card (از ‎+30px‎ و مقیاس ‎.92‎، ‏.8s با تأخیر ‎.08s‎).
+ * گوشه‌های بالا ۲۵ و پایین ۳۰، موج درخشش ۶s، ورود anim-card (از ‎+30px‎ و مقیاس ‎.92‎، ‏.8s با تأخیر ‎.08s‎).
  */
 @Composable
 fun BrandSummaryCard(
@@ -595,7 +601,12 @@ fun BrandSummaryCard(
     modifier: Modifier = Modifier,
     stats: List<Pair<String, String>> = emptyList()
 ) {
-    val cardShape = RoundedCornerShape(Dimens.RadiusCard)
+    val cardShape = RoundedCornerShape(
+        topStart = Dimens.RadiusCard,
+        topEnd = Dimens.RadiusCard,
+        bottomStart = Dimens.RadiusCardBottom,
+        bottomEnd = Dimens.RadiusCardBottom
+    )
     Box(
         modifier = modifier
             .fillMaxWidth()

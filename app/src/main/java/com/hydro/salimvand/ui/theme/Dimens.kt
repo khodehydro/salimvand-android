@@ -12,8 +12,10 @@ import androidx.compose.ui.unit.dp
  *  - کلید کی‌پد ‏12px‎، باکس گسترش‌یافته ‏14px‎
  */
 object Dimens {
-    /** کارت اصلی مرجع (.card) — ۲۵ */
+    /** کارت اصلی مرجع (.card) — ۲۵ برای گوشه‌های بالا */
     val RadiusCard = 25.dp
+    /** گوشه‌های پایین کارت‌های خلاصه — نرم‌تر از گوشه‌های بالا */
+    val RadiusCardBottom = 30.dp
     /** دکمهٔ اصلی/ورودی/ردیف شیت (.cta/input/.row) — ۱۴ */
     val RadiusControl = 14.dp
     /** کاشی تیره و چیپ (.dark-btn/.chip) — ۱۱ */
@@ -26,6 +28,8 @@ object Dimens {
     val RadiusSheet = 30.dp
     /** آیتم ناوبری — ۱۱ */
     val RadiusNavItem = 11.dp
+    /** گوشه‌های بالای داک — انحنای نرم‌تر از مقدار قبلی ۲۵ */
+    val RadiusNavTop = 30.dp
 
     // --- شعاع‌های دقیق مرجع برای کاربردهای خاص ---
     /** گوشهٔ پایین پوسته (.hero) — ۳۰ */

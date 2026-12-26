@@ -1564,7 +1564,12 @@ private fun InventorySummaryCard(
     onRefresh: () -> Unit
 ) {
     val colors = LocalAppColors.current
-    val cardShape = RoundedCornerShape(Dimens.RadiusCard)
+    val cardShape = RoundedCornerShape(
+        topStart = Dimens.RadiusCard,
+        topEnd = Dimens.RadiusCard,
+        bottomStart = Dimens.RadiusCardBottom,
+        bottomEnd = Dimens.RadiusCardBottom
+    )
 
     // شمارش صعودی عدد — countTo در مرجع از مقدار فعلی تا هدف، ۱۶۰۰ms
     val countAnimatable = remember { Animatable(0f) }
