@@ -14,6 +14,7 @@ import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
 import androidx.core.content.FileProvider
+import androidx.core.content.res.ResourcesCompat
 import com.hydro.salimvand.R
 import com.hydro.salimvand.data.InvoiceItemView
 import com.hydro.salimvand.data.ServerInvoice
@@ -57,12 +58,20 @@ object InvoiceShare {
     private const val DASH_OFF = 12f
     private const val TALL_H = 8000
 
+    // تایپ‌فیس استعداد (همان فونت رابط کاربری) — در renderBitmap از ریسورس‌ها بارگذاری می‌شود
+    private var estedadRegular: Typeface? = null
+    private var estedadBold: Typeface? = null
+
     private fun tp(sizeSp: Float, color: Int, bold: Boolean = false): TextPaint {
         val p = TextPaint(Paint.ANTI_ALIAS_FLAG)
         p.isAntiAlias = true
         p.color = color
         p.textSize = sizeSp * 2.6f
-        p.typeface = Typeface.create(Typeface.DEFAULT, if (bold) Typeface.BOLD else Typeface.NORMAL)
+        p.typeface = if (bold) {
+            estedadBold ?: Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        } else {
+            estedadRegular ?: Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
+        }
         return p
     }
 
@@ -428,6 +437,10 @@ object InvoiceShare {
     } catch (_: Throwable) { null }
 
     fun renderBitmap(context: Context, invoice: ServerInvoice): Bitmap {
+        if (estedadRegular == null) {
+            estedadRegular = ResourcesCompat.getFont(context, R.font.estedad_regular)
+            estedadBold = ResourcesCompat.getFont(context, R.font.estedad_bold)
+        }
         val logo = loadLogo(context)
         val h = paintOn(invoice, null, logo).toInt() + 40
         val fh = h.coerceAtLeast(900)
