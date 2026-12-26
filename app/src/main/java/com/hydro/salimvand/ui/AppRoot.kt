@@ -269,8 +269,6 @@ private fun MainShell(state: AppState) {
             // مرجوعی endpoint مالی و غیر-idempotent دارد؛ هنگام ثبت gesture/back/outside
             // را غیرفعال می‌کنیم تا کاربر تصور نکند عملیات لغو شده است.
             dismissEnabled = sheet !is AppSheetState.InvoiceReturn || !state.invoiceReturnSubmitting,
-            // جزئیات محصول محتوای طولانی‌تری دارد؛ از تمام فضای قابل نمایش استفاده کند.
-            fullHeight = sheet is AppSheetState.ProductDetail,
             onDismissRequest = {
                 if (sheet is AppSheetState.InvoiceReturn && state.invoiceReturnSubmitting) {
                     state.showToast("مرجوعی در حال ثبت است؛ چند لحظه صبر کنید.")

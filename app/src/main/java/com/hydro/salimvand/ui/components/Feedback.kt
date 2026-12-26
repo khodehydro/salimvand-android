@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -187,8 +186,7 @@ private fun SendingSyncRotation(): Float {
 /**
  * شیت پایین Material 3 با رفتار استاندارد مرجع: پردهٔ مشکی، کشیدن به پایین برای
  * بسته‌شدن، بازگشت و لمس بیرون. سطح شیت تا لبهٔ صفحه و درون نوار ناوبری ادامه دارد؛
- * inset پایین فقط داخل سطح اعمال می‌شود تا متن زیر نوار سیستم نماند. در حالت fullHeight
- * شیت جزئیات محصول از تمام ارتفاع قابل نمایش استفاده می‌کند و insets عمودی سیستم را حفظ می‌کند.
+ * inset پایین فقط داخل سطح اعمال می‌شود تا متن زیر نوار سیستم نماند.
  */
 @Composable
 @OptIn(ExperimentalMaterial3Api::class)
@@ -196,7 +194,6 @@ fun AppSheet(
     visible: Boolean,
     onDismissRequest: () -> Unit,
     dismissEnabled: Boolean = true,
-    fullHeight: Boolean = false,
     content: @Composable ColumnScope.() -> Unit
 ) {
     if (!visible) return
@@ -230,7 +227,6 @@ fun AppSheet(
         // anchors screen-height dependent instead of bottom-aligned.
         modifier = Modifier
             .fillMaxWidth()
-            .then(if (fullHeight) Modifier.fillMaxHeight() else Modifier)
             .shadow(elevation = 24.dp, shape = sheetShape, clip = false),
         sheetState = sheetState,
         sheetMaxWidth = Dp.Unspecified,
@@ -240,46 +236,27 @@ fun AppSheet(
         tonalElevation = 0.dp,
         scrimColor = Color(0xA6000000),
         dragHandle = { SheetDragHandle(color = colors.border2) },
-        // The handle is outside the content slot. In full-height mode the
-        // vertical safe-drawing insets are applied by Material around the handle
-        // and content; otherwise the bottom inset is applied inside the 600dp cap.
-        contentWindowInsets = {
-            if (fullHeight) {
-                WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical)
-            } else {
-                WindowInsets(0)
-            }
-        },
+        // The handle is outside the content slot. Apply the bottom safe-drawing
+        // inset inside the content cap instead, so the complete sheet stays at
+        // 600dp (26dp handle + at most 574dp content, including bottom insets).
+        contentWindowInsets = { WindowInsets(0) },
         properties = ModalBottomSheetProperties(
             shouldDismissOnBackPress = dismissEnabled
         )
     ) {
-        KeepSheetWindowEdgeToEdge(
-            color = colors.background,
-            statusBarOnSheet = fullHeight
-        )
-        val contentModifier = if (fullHeight) {
-            // The sheet surface has a bounded full-height constraint. Fill the
-            // space left after the handle so the product details get the maximum
-            // possible viewport instead of the shared 600dp cap.
-            Modifier
-                .fillMaxWidth()
-                .weight(1f, fill = true)
-        } else {
-            Modifier
+        KeepSheetWindowEdgeToEdge(colors.background)
+        Column(
+            modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(max = 600.dp - 26.dp)
                 .windowInsetsPadding(
                     WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)
                 )
-        }
-        Column(
-            modifier = contentModifier
                 .padding(bottom = 22.dp, start = 20.dp, end = 20.dp)
         ) {
             Column(
                 modifier = Modifier
-                    .weight(1f, fill = fullHeight)
+                    .weight(1f, fill = false)
                     .verticalScroll(rememberScrollState()),
                 content = content
             )
@@ -304,10 +281,7 @@ private fun SheetDragHandle(color: Color) {
  * را خاموش می‌کند تا نوار ناوبری شفاف، رنگ سطح شیت را نشان دهد.
  */
 @Composable
-private fun KeepSheetWindowEdgeToEdge(
-    color: Color,
-    statusBarOnSheet: Boolean = false
-) {
+private fun KeepSheetWindowEdgeToEdge(color: Color) {
     val view = LocalView.current
     SideEffect {
         val window = findDialogWindow(view) ?: return@SideEffect
@@ -317,11 +291,10 @@ private fun KeepSheetWindowEdgeToEdge(
             window.isNavigationBarContrastEnforced = false
         }
         WindowCompat.getInsetsController(window, window.decorView).apply {
-            // A regular sheet leaves the status bar behind the dark scrim. A
-            // full-height sheet draws its own surface there instead.
-            val lightIcons = color.luminance() > 0.5f
-            isAppearanceLightStatusBars = if (statusBarOnSheet) lightIcons else false
-            isAppearanceLightNavigationBars = lightIcons
+            // The status bar is behind the dark scrim; navigation icons sit on
+            // the sheet surface and must contrast with its current theme color.
+            isAppearanceLightStatusBars = false
+            isAppearanceLightNavigationBars = color.luminance() > 0.5f
         }
     }
 }
