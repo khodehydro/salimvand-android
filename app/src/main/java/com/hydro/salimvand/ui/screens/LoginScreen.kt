@@ -4,6 +4,7 @@ import com.hydro.salimvand.ui.icons.DropIcons
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,6 +35,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.hydro.salimvand.state.AppState
 import com.hydro.salimvand.state.AuthState
 import com.hydro.salimvand.ui.components.AppButton
@@ -234,4 +236,4 @@ fun LoginScreen(state: AppState) {
 
 /** Keep the root background explicit while retaining the theme's color token. */
 private fun Modifier.backgroundLogin(color: Color): Modifier =
-    this.then(androidx.compose.foundation.background(color))
+    this.background(color)

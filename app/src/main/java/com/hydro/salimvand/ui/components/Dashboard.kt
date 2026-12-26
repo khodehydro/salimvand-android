@@ -14,12 +14,14 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -216,9 +218,7 @@ fun ReferenceHero(
                         Zeynx.HeroSecond,
                         Zeynx.HeroThird,
                         Zeynx.LimeHeroBottom
-                    ),
-                    // CSS 160deg در مرجع؛ در Compose زاویه از محور افقی اندازه‌گیری می‌شود.
-                    angle = 70f
+                    )
                 )
             )
     ) {
@@ -229,7 +229,7 @@ fun ReferenceHero(
 
 /** حباب‌های تزئینی .hero span؛ لمس را نمی‌گیرند. */
 @Composable
-private fun HeroBlobs() {
+private fun BoxScope.HeroBlobs() {
     val transition = rememberInfiniteTransition(label = "referenceHeroBlobs")
     val first by transition.animateFloat(
         initialValue = 0f,
@@ -278,14 +278,17 @@ private fun HeroBlobs() {
 }
 
 /** کمک‌های کوچک برای جلوگیری از تکرار مشخصات انیمیشن حباب‌ها. */
-private fun infiniteReferenceFloat() =
-    androidx.compose.animation.core.infiniteRepeatable(
-        animation = tween(durationMillis = Motion.FloatMillis, easing = Motion.WebEaseInOut),
+private fun infiniteReferenceFloat(): androidx.compose.animation.core.InfiniteAnimationSpec<Float> =
+    infiniteRepeatable(
+        animation = tween<Float>(
+            durationMillis = Motion.FloatMillis,
+            easing = Motion.WebEaseInOut
+        ),
         repeatMode = androidx.compose.animation.core.RepeatMode.Reverse
     )
 
 private fun Modifier.offsetReference(x: Dp, y: Dp): Modifier =
-    this.then(androidx.compose.foundation.layout.offset(x = x, y = y))
+    this.offset(x = x, y = y)
 
 /**
  * ردیف تراکنش — معادل .tx مرجع: کاشی ۳۳×۳۳ با شعاع ۱۰، فاصلهٔ ۱۳ تا متن،

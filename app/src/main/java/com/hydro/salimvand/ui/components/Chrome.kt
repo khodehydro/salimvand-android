@@ -113,8 +113,7 @@ fun AppHeader(
                                 Zeynx.HeroSecond,
                                 Zeynx.HeroThird,
                                 Zeynx.LimeHeroBottom
-                            ),
-                            angle = 70f
+                            )
                         )
                     )
                 } else Modifier
