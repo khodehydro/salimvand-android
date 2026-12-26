@@ -4,7 +4,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -12,6 +11,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -140,10 +140,23 @@ fun AppLogo(modifier: Modifier = Modifier, size: androidx.compose.ui.unit.Dp = 3
     }
 }
 
-/** نوار ناوبری پایین — معادل .bottom-nav (برای سه تب) */
+/** آیتم نوار ناوبری پایین — آیکون outlined برای حالت عادی و filled برای انتخاب‌شده (قرارداد iOS) */
+data class NavItem<T>(
+    val tab: T,
+    val label: String,
+    val outlinedIcon: ImageVector,
+    val filledIcon: ImageVector
+)
+
+/**
+ * نوار ناوبری پایین — داک شناور iOS-گونه:
+ * به‌جای نوار تمام‌عرض چسبیده به لبه، یک کپسول گرد شناور با سایه که کمی از
+ * لبهٔ پایین فاصله دارد. به‌جای آن‌که background هر تب جداگانه fade شود (و برای
+ * چند فریم دو تب هم‌زمان هایلایت شوند)، تنها یک indicator مشترک بین تب‌ها حرکت می‌کند.
+ */
 @Composable
 fun <T : Enum<T>> BottomNav(
-    items: List<Triple<T, String, ImageVector>>,
+    items: List<NavItem<T>>,
     selected: T,
     onSelect: (T) -> Unit,
     modifier: Modifier = Modifier
@@ -151,89 +164,96 @@ fun <T : Enum<T>> BottomNav(
     val colors = LocalAppColors.current
     // تعویض تب = تغییر مقدار گسسته → تیک ظریف هپتیک (معادل UISelectionFeedbackGenerator)
     val haptics = rememberAppHaptics()
-    val selectedIndex = items.indexOfFirst { it.first == selected }.coerceAtLeast(0)
+    val selectedIndex = items.indexOfFirst { it.tab == selected }.coerceAtLeast(0)
 
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .background(colors.surface)
             .navigationBarsPadding()
+            .padding(horizontal = 10.dp, vertical = 8.dp)
     ) {
-        AppDivider()
-        // به‌جای آن‌که background هر تب جداگانه fade شود (و برای چند فریم دو
-        // تب هم‌زمان هایلایت شوند)، تنها یک indicator مشترک بین تب‌ها حرکت می‌کند.
-        BoxWithConstraints(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(Dimens.NavHeight)
-                .padding(horizontal = 8.dp, vertical = 7.dp)
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(Dimens.RadiusNavItem + 7.dp),
+            color = colors.surface,
+            contentColor = colors.text,
+            shadowElevation = 14.dp,
+            tonalElevation = 0.dp,
+            border = BorderStroke(1.dp, colors.border2)
         ) {
-            val gap = 2.dp
-            val itemWidth = if (items.isEmpty()) 0.dp else {
-                (maxWidth - gap * (items.size - 1)) / items.size
-            }
-            val indicatorOffset by animateDpAsState(
-                targetValue = itemWidth * selectedIndex,
-                animationSpec = tween(durationMillis = 210, easing = Motion.Ease),
-                label = "navIndicatorOffset"
-            )
-
-            if (items.isNotEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.CenterStart)
-                        .offset(x = indicatorOffset)
-                        .width(itemWidth)
-                        .fillMaxHeight()
-                        .clip(RoundedCornerShape(Dimens.RadiusNavItem))
-                        .background(colors.navActiveBg)
-                )
-            }
-
-            Row(
-                modifier = Modifier.fillMaxSize(),
-                horizontalArrangement = Arrangement.spacedBy(gap)
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(Dimens.NavHeight)
+                    .padding(horizontal = 8.dp, vertical = 7.dp)
             ) {
-                items.forEach { (item, label, icon) ->
-                    val isSelected = item == selected
-                    val foreground by animateColorAsState(
-                        targetValue = if (isSelected) colors.navActiveFg else colors.text3,
-                        animationSpec = Motion.Color,
-                        label = "navForeground"
-                    )
-                    val iconScale by animateFloatAsState(
-                        targetValue = if (isSelected) 1.08f else 1f,
-                        animationSpec = Motion.bouncy(),
-                        label = "navIconScale"
-                    )
-                    Column(
+                val gap = 2.dp
+                val itemWidth = if (items.isEmpty()) 0.dp else {
+                    (maxWidth - gap * (items.size - 1)) / items.size
+                }
+                val indicatorOffset by animateDpAsState(
+                    targetValue = itemWidth * selectedIndex,
+                    animationSpec = Motion.snappy(),
+                    label = "navIndicatorOffset"
+                )
+
+                if (items.isNotEmpty()) {
+                    Box(
                         modifier = Modifier
-                            .weight(1f)
+                            .align(Alignment.CenterStart)
+                            .offset(x = indicatorOffset)
+                            .width(itemWidth)
+                            .fillMaxHeight()
                             .clip(RoundedCornerShape(Dimens.RadiusNavItem))
-                            .bouncyClick(scale = 0.95f, onClick = {
-                                haptics.tick()
-                                onSelect(item)
-                            })
-                            .padding(vertical = 3.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
-                    ) {
-                        Icon(
-                            imageVector = icon,
-                            contentDescription = label,
-                            tint = foreground,
+                            .background(colors.navActiveBg)
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxSize(),
+                    horizontalArrangement = Arrangement.spacedBy(gap)
+                ) {
+                    items.forEach { navItem ->
+                        val isSelected = navItem.tab == selected
+                        val foreground by animateColorAsState(
+                            targetValue = if (isSelected) colors.navActiveFg else colors.text3,
+                            animationSpec = Motion.Color,
+                            label = "navForeground"
+                        )
+                        val iconScale by animateFloatAsState(
+                            targetValue = if (isSelected) 1.08f else 1f,
+                            animationSpec = Motion.bouncy(),
+                            label = "navIconScale"
+                        )
+                        Column(
                             modifier = Modifier
-                                .size(20.dp)
-                                .scale(iconScale)
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = label,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = foreground,
-                            maxLines = 1,
-                            textAlign = TextAlign.Center
-                        )
+                                .weight(1f)
+                                .clip(RoundedCornerShape(Dimens.RadiusNavItem))
+                                .bouncyClick(scale = 0.95f, onClick = {
+                                    haptics.tick()
+                                    onSelect(navItem.tab)
+                                })
+                                .padding(vertical = 3.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            Icon(
+                                imageVector = if (isSelected) navItem.filledIcon else navItem.outlinedIcon,
+                                contentDescription = navItem.label,
+                                tint = foreground,
+                                modifier = Modifier
+                                    .size(20.dp)
+                                    .scale(iconScale)
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = navItem.label,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = foreground,
+                                maxLines = 1,
+                                textAlign = TextAlign.Center
+                            )
+                        }
                     }
                 }
             }

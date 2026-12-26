@@ -10,6 +10,9 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AddCircleOutline
+import androidx.compose.material.icons.filled.AddCircle
+import androidx.compose.material.icons.filled.Inbox
+import androidx.compose.material.icons.filled.Receipt
 import androidx.compose.material.icons.outlined.Inbox
 import androidx.compose.material.icons.outlined.Receipt
 import androidx.compose.material3.AlertDialog
@@ -26,6 +29,7 @@ import com.hydro.salimvand.state.AppSheetState
 import com.hydro.salimvand.state.AuthState
 import com.hydro.salimvand.state.AppState
 import com.hydro.salimvand.state.AppTab
+import com.hydro.salimvand.ui.components.NavItem
 import com.hydro.salimvand.ui.components.AppHeader
 import com.hydro.salimvand.ui.components.AppSheet
 import com.hydro.salimvand.ui.components.AppToast
@@ -139,11 +143,12 @@ private fun MainShell(state: AppState) {
     val invoiceListState = rememberLazyListState()
     val createProductListState = rememberLazyListState()
 
+    // آیکون outlined برای حالت عادی و filled برای تب انتخاب‌شده — قرارداد iOS
     val navItems = remember {
         listOf(
-            Triple(AppTab.PRODUCTS, "محصولات", Icons.Outlined.Inbox),
-            Triple(AppTab.INVOICE, "فاکتور", Icons.Outlined.Receipt),
-            Triple(AppTab.CREATE, "محصول جدید", Icons.Outlined.AddCircleOutline)
+            NavItem(AppTab.PRODUCTS, "محصولات", Icons.Outlined.Inbox, Icons.Filled.Inbox),
+            NavItem(AppTab.INVOICE, "فاکتور", Icons.Outlined.Receipt, Icons.Filled.Receipt),
+            NavItem(AppTab.CREATE, "محصول جدید", Icons.Outlined.AddCircleOutline, Icons.Filled.AddCircle)
         )
     }
 
