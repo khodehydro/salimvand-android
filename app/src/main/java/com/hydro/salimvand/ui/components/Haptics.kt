@@ -23,7 +23,7 @@ import kotlinx.coroutines.launch
  * TextHandleMove)؛ نگاشت تا زمان افزودن انواع بیشتر همین است. performHapticFeedback
  * مجوز VIBRATE لازم ندارد و در نبود سخت‌افزار/تنظیم خاموش بی‌صدا رد می‌شود.
  */
-class AppHaptics private constructor(
+class AppHaptics(
     private val scope: CoroutineScope,
     private val feedback: HapticFeedback
 ) {

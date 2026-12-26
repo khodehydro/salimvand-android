@@ -90,7 +90,7 @@ import com.hydro.salimvand.state.AuthState
 import com.hydro.salimvand.ui.components.AppCard
 import com.hydro.salimvand.ui.components.AppDivider
 import com.hydro.salimvand.ui.components.AppFilterChip
-import com.hydro.salimvand.ui.components.AppTextField
+import com.hydro.salimvand.ui.components.AppSearchField
 import com.hydro.salimvand.ui.components.EmptyState
 import com.hydro.salimvand.ui.components.InfoPill
 import com.hydro.salimvand.ui.components.SquareIconButton

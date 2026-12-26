@@ -123,6 +123,13 @@ if command -v git >/dev/null 2>&1 && [ -x "$ROOT/scripts/check-kt-scope.py" ]; t
   fi
 fi
 
+# بررسی «فراخوانی کامپوننت بدون import» — همان خطای Unresolved reference که فقط
+# بیلد دستگاه نشان می‌داد (AppSearchField)؛ ارزان است و کل main را می‌پوشاند.
+if [ -x "$ROOT/scripts/check-kt-component-imports.py" ]; then
+  echo "— بررسی import کامپوننت‌ها…"
+  python3 "$ROOT/scripts/check-kt-component-imports.py" || exit 1
+fi
+
 echo "— کامپایل سورس‌های اصلی…"
 "$KOTLINC" -nowarn -cp "$CP" -d "$OUT/main" \
   "$OUT/stubs/org/junit/Junit.kt" "$OUT/stubs/androidx/room/Room.kt" \

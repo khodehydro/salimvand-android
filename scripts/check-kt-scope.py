@@ -180,6 +180,8 @@ def param_names(raw: str) -> set:
     names = set()
     for chunk in raw.split(","):
         head = re.split(r"[:=]", chunk, 1)[0].strip().strip("()")
+        # پارامتر vararg: «vararg bytes: Int» — کلیدواژهٔ vararg از نام جدا می‌شود
+        head = re.sub(r"^vararg\s+", "", head or "")
         if re.fullmatch(IDENT, head or ""):
             names.add(head)
     return names
