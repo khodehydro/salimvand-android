@@ -96,15 +96,11 @@ fun AppHeader(
     elevated: Boolean = false,
     modifier: Modifier = Modifier
 ) {
-    // هدر در هر دو تم ثابت و سرمه‌ای است؛ سوییچ فقط بدنه (سفید/خاکستری روشن) را جابه‌جا می‌کند
+    // هدر در هر دو تم ثابت و سرمه‌ای است؛ سوییچ فقط بدنه (سفید/خاکستری روشن) را جابه‌جا می‌کند.
+    // پس‌زمینهٔ هدر اینجا کشیده نمی‌شود: سطح واحدِ AppRoot از بالای صفحه تا پایین
+    // پوستهٔ کارت امتداد دارد و هدر و کارت روی همان یک سطح می‌نشینند (ادغام واقعی).
     Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .background(
-                Brush.verticalGradient(
-                    listOf(Zeynx.LimeHeroTop, Zeynx.HeroSecond)
-                )
-            )
+        modifier = modifier.fillMaxWidth()
     ) {
         Row(
             modifier = Modifier

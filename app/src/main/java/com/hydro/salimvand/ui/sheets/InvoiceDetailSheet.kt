@@ -135,7 +135,7 @@ fun InvoiceDetailContent(state: AppState, invoiceId: String) {
                 "${it.customerName.ifBlank { "بدون مشتری" }} • ${it.createdAt.dateTimeFa()}"
             } ?: "در حال دریافت…",
             onClose = { state.closeSheet() },
-            icon = DropIcons.Receipt
+            icon = DropIcons.History
         )
 
         Spacer(modifier = Modifier.height(12.dp))
@@ -150,7 +150,7 @@ fun InvoiceDetailContent(state: AppState, invoiceId: String) {
         }
         if (invoice == null) {
             EmptyState(
-                icon = DropIcons.Receipt,
+                icon = DropIcons.History,
                 message = "فاکتور پیدا نشد.",
                 hint = "فهرست فاکتورها را به‌روزرسانی کنید."
             )
@@ -343,7 +343,7 @@ fun InvoiceDetailContent(state: AppState, invoiceId: String) {
             AppButton(
                 text = "ثبت مرجوعی کالا",
                 onClick = { state.openInvoiceReturn(invoice.id) },
-                icon = DropIcons.Receipt,
+                icon = DropIcons.History,
                 variant = com.hydro.salimvand.ui.components.AppButtonVariant.Soft,
                 modifier = Modifier.fillMaxWidth()
             )

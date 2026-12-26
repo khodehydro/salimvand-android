@@ -287,7 +287,7 @@ fun CreateProductScreen(state: AppState, listState: LazyListState) {
                     text = if (imagePath.isBlank()) "انتخاب تصویر (اختیاری)" else "تغییر تصویر",
                     onClick = { imagePicker.launch("image/*") },
                     variant = AppButtonVariant.Soft,
-                    icon = DropIcons.Camera,
+                    icon = DropIcons.Scan,
                     modifier = Modifier.fillMaxWidth()
                 )
                 if (imagePath.isNotBlank()) {

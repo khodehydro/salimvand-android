@@ -9,7 +9,7 @@ import androidx.compose.ui.graphics.Color
  * فقط بدنهٔ محتوا با تم تغییر می‌کند (روشن: سفید، تیره: خاکستری روشن — پایین فایل).
  * ساختار و منحنی‌های مرجع (WalletApp.tsx) حفظ شده‌اند؛ فقط رنگ سطوح عوض شده است:
  *  - پوسته/هدر/داک: گرادیان سرمه‌ای تا ‎#071C30‎
- *  - کارت داخلی روشن (جای کارت ‎#DFF26F‎ مرجع): ‎#EDF1F5‎ با متن سرمه‌ای
+ *  - کارت داخلی نزدیک به پوسته (جای کارت ‎#DFF26F‎ مرجع): ‎#EDF1F5‎ با متن سرمه‌ای
  *  - کاشی‌های تیره و دکمه‌های هدر: ‎#14324F‎ با آیکون روشن
  */
 object Zeynx {
@@ -24,6 +24,11 @@ object Zeynx {
     val PaleCard = Color(0xFFEDF1F5)
     /** نام قدیمی کارت روشن — همان سطح روشن (سازگاری فراخوان‌ها) */
     val LimeCard = Color(0xFFEDF1F5)
+    /**
+     * زمینهٔ کارت داخلی روی پوسته — آبیِ روشنِ نزدیک به گرادیان پوسته،
+     * مثل نسبت کارت ‎#DFF26F‎ به پوستهٔ لایم در مرجع (نه سفیدِ جدا از پوسته).
+     */
+    val CardOnShell = Color(0xFF35648C)
 
     /** توقف‌های گرادیان پوسته — معادل ‎linear-gradient(160deg,…)‎ مرجع با سرمه‌ای */
     val LimeHeroTop = Color(0xFF0E2E49)
@@ -70,11 +75,11 @@ object Zeynx {
     val HeaderMuted = Color(0xFFA9BCD4)
 
     // --- متن‌های روی کارت روشن در مرجع، با معادل سرمه‌ای/خاکستری ---
-    val CardLabel = Color(0xFF24344A)
-    val CardAmount = Color(0xFF071C30)
-    val ActionLabel = Color(0xFF071C30)
-    /** باکس‌های گسترش‌یافتهٔ کارت — خاکستری-آبی روشن به‌جای ‎#C9E542‎ مرجع */
-    val ExpandedBox = Color(0xFFD7E2EE)
+    val CardLabel = Color(0xFFD7E5F2)
+    val CardAmount = Color(0xFFFFFFFF)
+    val ActionLabel = Color(0xFFEAF2F8)
+    /** باکس‌های گسترش‌یافتهٔ کارت — آبی تیره‌تر از کارت به‌جای ‎#C9E542‎ مرجع */
+    val ExpandedBox = Color(0xFF274B68)
 
     /** حاشیه‌ها و خط‌چین‌ها (کاربردهای بدنه از رنگ تم می‌گیرند؛ این‌ها جایگزین ثابت‌اند) */
     val ViewAllBorder = Color(0xFFA9BCCD)

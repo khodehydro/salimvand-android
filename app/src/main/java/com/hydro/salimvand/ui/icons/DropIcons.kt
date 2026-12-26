@@ -211,7 +211,7 @@ private fun ImageVector.Builder.dropPath(
 private fun strokeIcon(
     name: String,
     vararg paths: String,
-    strokeWidth: Float = 1.7f
+    strokeWidth: Float = 1.6f
 ): ImageVector =
     ImageVector.Builder(
         name = name,
@@ -358,14 +358,6 @@ object DropIcons {
             roundRectPath(9f, 3f, 6f, 11f, 3f),
             "M5.5 11a6.5 6.5 0 0 0 13 0",
             "M12 17.5V20M8.8 20.5h6.4"
-        
-    )
-    val Camera: ImageVector = strokeIcon(
-        "Camera",
-        
-            roundRectPath(3f, 7f, 18f, 13f, 3f),
-            circlePath(12f, 13.5f, 3.2f),
-            "M8.5 7 10 4.5h4L15.5 7"
         
     )
     val Edit: ImageVector = strokeIcon(
@@ -570,10 +562,6 @@ object DropIcons {
             roundRectPath(13f, 13f, 7f, 7f, 2f)
         
     )
-    val PlusCircle: ImageVector = strokeIcon(
-        "PlusCircle",
-        circlePath(12f, 12f, 8.5f), "M12 8.5v7M8.5 12h7"
-    )
     val Megaphone: ImageVector = strokeIcon(
         "Megaphone",
         
@@ -598,12 +586,5 @@ object DropIcons {
     val ArrowBack: ImageVector = strokeIcon(
         "ArrowBack",
         "M4.5 12h15M13.5 5.8 19.5 12l-6 6.2"
-    )
-    val Receipt: ImageVector = strokeIcon(
-        "Receipt",
-        
-            "M6.5 3.5h11v17l-2.8-1.8-2.7 1.8-2.7-1.8-2.8 1.8v-17Z",
-            "M9 8h6M9 11.5h6M9 15h4"
-        
     )
 }

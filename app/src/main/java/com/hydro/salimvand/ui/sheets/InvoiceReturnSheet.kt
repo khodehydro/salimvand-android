@@ -124,7 +124,7 @@ fun InvoiceReturnContent(state: AppState, invoiceId: String) {
                 if (!state.invoiceReturnSubmitting) state.closeSheet()
                 else state.showToast("مرجوعی در حال ثبت است؛ چند لحظه صبر کنید.")
             },
-            icon = DropIcons.Receipt
+            icon = DropIcons.History
         )
         Spacer(modifier = Modifier.height(12.dp))
 
@@ -137,7 +137,7 @@ fun InvoiceReturnContent(state: AppState, invoiceId: String) {
                 )
             }
             invoice == null -> EmptyState(
-                icon = DropIcons.Receipt,
+                icon = DropIcons.History,
                 message = "فاکتور انتخاب‌شده پیدا نشد.",
                 hint = "از فهرست فاکتورهای صادرشده دوباره انتخاب کنید."
             )
@@ -158,12 +158,12 @@ fun InvoiceReturnContent(state: AppState, invoiceId: String) {
                 )
             }
             invoice.status.equals("voided", ignoreCase = true) -> EmptyState(
-                icon = DropIcons.Receipt,
+                icon = DropIcons.History,
                 message = "این فاکتور باطل شده است.",
                 hint = "فاکتور باطل‌شده قابل مرجوعی نیست."
             )
             returnableItems.isEmpty() -> EmptyState(
-                icon = DropIcons.Receipt,
+                icon = DropIcons.History,
                 message = "قلم قابل مرجوعی باقی نمانده است.",
                 hint = "همهٔ اقلام این فاکتور قبلاً به‌طور کامل مرجوع شده‌اند."
             )
@@ -300,7 +300,7 @@ fun InvoiceReturnContent(state: AppState, invoiceId: String) {
                             confirmationVisible = true
                         }
                     },
-                    icon = DropIcons.Receipt,
+                    icon = DropIcons.History,
                     enabled = !state.invoiceReturnSubmitting && selectedItem != null,
                     modifier = Modifier.fillMaxWidth()
                 )

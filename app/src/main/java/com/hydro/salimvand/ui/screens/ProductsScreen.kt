@@ -72,6 +72,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -130,7 +131,7 @@ private data class VoiceFilterProducts(
 
 /** تب ۱: محصولات و موجودی */
 @Composable
-fun ProductsScreen(state: AppState, listState: LazyListState) {
+fun ProductsScreen(state: AppState, listState: LazyListState, onHeroHeight: (Int) -> Unit = {}) {
     var query by rememberSaveable { mutableStateOf("") }
     var categoryId by rememberSaveable { mutableStateOf("all") }
     var stockFilter by rememberSaveable { mutableStateOf(StockFilter.ALL) }
@@ -400,7 +401,11 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
                             // از زیر هدر شروع می‌شود، کارت روشن داخلش می‌نشیند و
                             // فلاشرِ وسطِ پایینش جزو همین پوسته است و با منحنی‌های
                             // Bézier نرم از پایینِ پوسته وارد بخش تیره می‌شود.
-                            Box(modifier = Modifier.fillMaxWidth()) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .onSizeChanged { onHeroHeight(it.height) }
+                            ) {
                                 val blobTransition = rememberInfiniteTransition(label = "heroBlobs")
                                 val blobProgress by blobTransition.animateFloat(
                                     initialValue = 0f,
@@ -422,32 +427,7 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
                                 )
                                 Canvas(modifier = Modifier.matchParentSize()) {
                                     val w = size.width
-                                    // زبانهٔ شورون در مرجع ۷۶×۲۰ و روی لبهٔ پایین هیرو می‌نشیند
-                                    val tabHeight = 20.dp.toPx()
-                                    val sheetBottomY = size.height - tabHeight
-                                    val corner = 30.dp.toPx()
-                                    val cx = w / 2f
-
-                                    // پوستهٔ اصلی هیرو: گرادیان ۱۶۰درجهٔ مرجع با گوشه‌های پایینِ ۳۰
-                                    val heroPath = Path().apply {
-                                        moveTo(0f, 0f)
-                                        lineTo(w, 0f)
-                                        lineTo(w, sheetBottomY - corner)
-                                        quadraticBezierTo(w, sheetBottomY, w - corner, sheetBottomY)
-                                        lineTo(corner, sheetBottomY)
-                                        quadraticBezierTo(0f, sheetBottomY, 0f, sheetBottomY - corner)
-                                        close()
-                                    }
-                                    drawPath(
-                                        heroPath,
-                                        brush = Brush.linearGradient(
-                                            colors = listOf(Zeynx.HeroSecond, Zeynx.HeroThird, Zeynx.LimeHeroBottom),
-                                            start = Offset(0f, 0f),
-                                            end = Offset(w * 0.9f, sheetBottomY)
-                                        )
-                                    )
-
-                                    // حباب‌های نورانی هیرو (.hero span) با انیمیشن float ‏۷s
+// حباب‌های نورانی هیرو (.hero span) با انیمیشن float ‏۷s
                                     val blobRadiusBase = 110.dp.toPx()
                                     val blobOneCenter = Offset(
                                         w - 50.dp.toPx() - 40.dp.toPx() * blobProgress,
@@ -477,27 +457,6 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
                                         radius = blobTwoRadius,
                                         center = blobTwoCenter
                                     )
-
-                                    // زبانهٔ شورون — مسیر دقیق SVG مرجع:
-                                    // M0 0C16 0 18 19 38 19S60 0 76 0Z روی لبهٔ پایین پوسته
-                                    val tabTopY = sheetBottomY - 1.dp.toPx()
-                                    val tabBottomY = tabTopY + 19.dp.toPx()
-                                    val tabHalfPx = 38.dp.toPx()
-                                    val tabPath = Path().apply {
-                                        moveTo(cx - tabHalfPx, tabTopY)
-                                        cubicTo(
-                                            x1 = cx - 22.dp.toPx(), y1 = tabTopY,
-                                            x2 = cx - 20.dp.toPx(), y2 = tabBottomY,
-                                            x3 = cx, y3 = tabBottomY
-                                        )
-                                        cubicTo(
-                                            x1 = cx + 20.dp.toPx(), y1 = tabBottomY,
-                                            x2 = cx + 22.dp.toPx(), y2 = tabTopY,
-                                            x3 = cx + tabHalfPx, y3 = tabTopY
-                                        )
-                                        close()
-                                    }
-                                    drawPath(tabPath, Zeynx.TabLime)
                                 }
                                 Column(
                                     modifier = Modifier.padding(
@@ -607,14 +566,15 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
                 // ============ جست‌وجو روی بدنهٔ تیره ============
                 item(key = "search") {
                     Column(modifier = Modifier.padding(horizontal = Dimens.ScreenPadding)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            AppSearchField(
-                                value = query,
-                                onValueChange = { query = it },
-                                placeholder = if (voiceListening) "در حال شنیدن…" else "جست‌وجو با نام، کد، بارکد یا شماره قطعه…",
-                                leadingIcon = DropIcons.Search,
-                                modifier = Modifier.weight(1f),
-                                trailing = {
+                        // سرچ یکپارچه: تایپ دستی، جست‌وجوی صوتی و اسکن بارکد در یک پیل واحد
+                        AppSearchField(
+                            value = query,
+                            onValueChange = { query = it },
+                            placeholder = if (voiceListening) "در حال شنیدن…" else "جست‌وجو با نام، کد، بارکد یا شماره قطعه…",
+                            leadingIcon = DropIcons.Search,
+                            modifier = Modifier.fillMaxWidth(),
+                            trailing = {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
                                     SquareIconButton(
                                         icon = DropIcons.Mic,
                                         onClick = { toggleVoiceSearch() },
@@ -624,21 +584,21 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
                                         tint = if (voiceListening) Color.White else Zeynx.LimeCard,
                                         background = if (voiceListening) colors.danger else Zeynx.Black
                                     )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    SquareIconButton(
+                                        icon = DropIcons.Scan,
+                                        onClick = { state.openSheet(AppSheetState.Barcode) },
+                                        contentDescription = "جست‌وجو با بارکد",
+                                        size = 38.dp,
+                                        iconSize = 19.dp,
+                                        tint = Zeynx.LimeCard,
+                                        background = Zeynx.Black
+                                    )
                                 }
-                            )
-                            Spacer(modifier = Modifier.width(7.dp))
-                            SquareIconButton(
-                                icon = DropIcons.Camera,
-                                onClick = { state.openSheet(AppSheetState.Barcode) },
-                                contentDescription = "جست‌وجو با بارکد",
-                                size = 47.dp,
-                                iconSize = 20.dp,
-                                tint = Zeynx.LimeCard,
-                                background = Zeynx.Black
-                            )
-                        }
+                            }
+                        )
 
-                        // وضعیت زندهٔ میکروفون / خطای تشخیص گفتار
+// وضعیت زندهٔ میکروفون / خطای تشخیص گفتار
                         if (voiceListening || voicePartial.isNotBlank()) {
                             Spacer(modifier = Modifier.height(6.dp))
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -682,8 +642,8 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
                         Text(
                             text = "دسته‌بندی‌ها",
                             style = MaterialTheme.typography.titleMedium.copy(
-                                fontSize = 12.sp,
-                                lineHeight = 15.sp,
+                                fontSize = 13.5.sp,
+                                lineHeight = 18.sp,
                                 fontWeight = FontWeight.SemiBold
                             ),
                             color = colors.text
@@ -883,8 +843,8 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
                                 Text(
                                     text = "کالاها",
                                     style = MaterialTheme.typography.titleMedium.copy(
-                                        fontSize = 12.sp,
-                                        lineHeight = 15.sp,
+                                        fontSize = 13.5.sp,
+                                        lineHeight = 18.sp,
                                         fontWeight = FontWeight.SemiBold
                                     ),
                                     color = colors.text
@@ -1257,9 +1217,9 @@ private fun CategoryContactCard(
             Text(
                 text = category.name,
                 style = MaterialTheme.typography.labelMedium.copy(
-                    fontSize = 12.5.sp,
-                    lineHeight = 14.sp,
-                    fontWeight = FontWeight.Normal
+                    fontSize = 13.5.sp,
+                    lineHeight = 17.sp,
+                    fontWeight = FontWeight.Medium
                 ),
                 color = colors.text,
                 maxLines = 1,
@@ -1268,8 +1228,8 @@ private fun CategoryContactCard(
             Text(
                 text = "${count.num()} کالا",
                 style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 9.5.sp,
-                    lineHeight = 12.sp
+                    fontSize = 10.5.sp,
+                    lineHeight = 14.sp
                 ),
                 color = colors.text3,
                 maxLines = 1
@@ -1353,7 +1313,7 @@ private fun ProductCard(
         Row(
             modifier = Modifier.padding(
                 horizontal = Dimens.ScreenPadding,
-                vertical = 6.dp
+                vertical = 9.dp
             ),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -1364,9 +1324,9 @@ private fun ProductCard(
                     Text(
                         text = product.name,
                         style = MaterialTheme.typography.bodyMedium.copy(
-                            fontSize = 12.sp,
-                            lineHeight = 16.sp,
-                            fontWeight = FontWeight.Medium
+                            fontSize = 13.5.sp,
+                            lineHeight = 19.sp,
+                            fontWeight = FontWeight.SemiBold
                         ),
                         color = colors.text,
                         maxLines = 1,
@@ -1385,8 +1345,8 @@ private fun ProductCard(
                 Text(
                     text = "کد ${product.code.fa()} • ${product.brand} • ${product.partNumber}",
                     style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 10.sp,
-                        lineHeight = 14.sp
+                        fontSize = 11.5.sp,
+                        lineHeight = 16.sp
                     ),
                     color = colors.text3,
                     maxLines = 1,
@@ -1452,7 +1412,7 @@ private fun ProductCard(
                         append(product.sellPrice.moneyRial())
                         withStyle(
                             SpanStyle(
-                                fontSize = 9.5.sp,
+                                fontSize = 10.5.sp,
                                 fontWeight = FontWeight.Normal,
                                 color = colors.text3
                             )
@@ -1461,9 +1421,9 @@ private fun ProductCard(
                         }
                     },
                     style = MaterialTheme.typography.bodyMedium.copy(
-                        fontSize = 12.sp,
-                        lineHeight = 16.sp,
-                        fontWeight = FontWeight.Medium
+                        fontSize = 13.5.sp,
+                        lineHeight = 19.sp,
+                        fontWeight = FontWeight.SemiBold
                     ),
                     color = colors.text,
                     maxLines = 1,
@@ -1473,8 +1433,8 @@ private fun ProductCard(
                     Text(
                         text = product.stock.num(),
                         style = MaterialTheme.typography.labelLarge.copy(
-                            fontSize = 11.sp,
-                            lineHeight = 14.sp,
+                            fontSize = 12.5.sp,
+                            lineHeight = 16.sp,
                             fontWeight = FontWeight.Bold
                         ),
                         color = stockColor
@@ -1483,8 +1443,8 @@ private fun ProductCard(
                     Text(
                         text = product.unit,
                         style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 9.5.sp,
-                            lineHeight = 12.sp
+                            fontSize = 10.5.sp,
+                            lineHeight = 14.sp
                         ),
                         color = colors.text3
                     )
@@ -1528,8 +1488,8 @@ private fun ProductThumb(product: Product, category: Category?) {
     }
     Box(
         modifier = Modifier
-            .size(36.dp)
-            .clip(RoundedCornerShape(10.dp))
+            .size(42.dp)
+            .clip(RoundedCornerShape(12.dp))
             .background(Zeynx.TileDark),
         contentAlignment = Alignment.Center
     ) {
@@ -1538,7 +1498,7 @@ private fun ProductThumb(product: Product, category: Category?) {
                 imageVector = categoryIcon(category?.icon ?: com.hydro.salimvand.data.CategoryIcon.ALL),
                 contentDescription = null,
                 tint = Zeynx.LimeCard,
-                modifier = Modifier.size(17.dp)
+                modifier = Modifier.size(20.dp)
             )
         } else {
             AsyncImage(
@@ -1623,8 +1583,8 @@ private fun InventorySummaryCard(
         Surface(
             modifier = Modifier.fillMaxWidth(),
             shape = cardShape,
-            color = Zeynx.LimeCard,
-            contentColor = Zeynx.OnLime,
+            color = Zeynx.CardOnShell,
+            contentColor = Zeynx.CardAmount,
             shadowElevation = 0.dp,
             tonalElevation = 0.dp
         ) {
@@ -1690,7 +1650,7 @@ private fun InventorySummaryCard(
                                         SpanStyle(
                                             fontSize = 15.sp,
                                             fontWeight = FontWeight.Medium,
-                                            color = Zeynx.OnLimeMuted
+                                            color = Zeynx.HeaderMuted
                                         )
                                     ) {
                                         append(" تومان")
@@ -1728,7 +1688,7 @@ private fun InventorySummaryCard(
                         Icon(
                             imageVector = if (moneyHidden) DropIcons.EyeOff else DropIcons.Eye,
                             contentDescription = if (moneyHidden) "نمایش مبالغ" else "پنهان کردن مبالغ",
-                            tint = Zeynx.CardAmount,
+                            tint = Zeynx.Accent,
                             modifier = Modifier.size(12.dp)
                         )
                     }
@@ -1785,7 +1745,7 @@ private fun InventorySummaryCard(
                         entranceIndex = 2
                     )
                     QuickActionTile(
-                        icon = DropIcons.Receipt,
+                        icon = DropIcons.Card,
                         label = "فاکتور جدید",
                         onClick = onNewInvoice,
                         modifier = Modifier.weight(1f),
@@ -1836,13 +1796,13 @@ private fun InventorySummaryCard(
                             ExpandedStat(
                                 label = "کمبود",
                                 value = summary.lowStockCount.num(),
-                                valueColor = if (summary.lowStockCount > 0) colors.warn else Zeynx.CardAmount,
+                                valueColor = if (summary.lowStockCount > 0) Color(0xFFE8B34B) else Zeynx.CardAmount,
                                 modifier = Modifier.weight(1f)
                             )
                             ExpandedStat(
                                 label = "ناموجود",
                                 value = summary.outOfStockCount.num(),
-                                valueColor = if (summary.outOfStockCount > 0) colors.danger else Zeynx.CardAmount,
+                                valueColor = if (summary.outOfStockCount > 0) Color(0xFFFF9C8F) else Zeynx.CardAmount,
                                 modifier = Modifier.weight(1f)
                             )
                         }
@@ -1937,7 +1897,7 @@ private fun ExpandedStat(
                 fontSize = 9.5.sp,
                 lineHeight = 12.sp
             ),
-            color = Zeynx.OnLimeMuted,
+            color = Zeynx.HeaderMuted,
             maxLines = 1
         )
     }

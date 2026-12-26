@@ -296,7 +296,7 @@ private fun InvoiceCreateContent(
             item {
                 AppCard(modifier = Modifier.fillMaxWidth()) {
                     EmptyState(
-                        icon = DropIcons.Receipt,
+                        icon = DropIcons.History,
                         message = "هنوز کالایی به فاکتور اضافه نشده است.",
                         hint = "با «افزودن کالا»، «افزودن صوتی» یا «اسکن بارکد» قلم اضافه کنید."
                     )
@@ -470,7 +470,7 @@ private fun InvoiceStickyBar(state: AppState) {
                 AppButton(
                     text = if (submitting) "در حال ارسال…" else "ثبت فاکتور",
                     onClick = { state.submitInvoice() },
-                    icon = DropIcons.Receipt,
+                    icon = DropIcons.History,
                     enabled = state.cart.isNotEmpty() && !submitting && optionsReady,
                     minHeight = 48.dp
                 )
@@ -666,7 +666,7 @@ private fun InvoiceListContent(state: AppState, listState: androidx.compose.foun
             item {
                 AppCard(modifier = Modifier.fillMaxWidth()) {
                     EmptyState(
-                        icon = DropIcons.Receipt,
+                        icon = DropIcons.History,
                         message = "فاکتوری از سرور دریافت نشده است.",
                         hint = "با دکمهٔ به‌روزرسانی، فهرست را از سرور بگیرید."
                     )
@@ -837,7 +837,7 @@ private fun DraftBanner(draftNumber: String?, officialNumber: String?, status: S
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconTile(
-                icon = DropIcons.Receipt,
+                icon = DropIcons.History,
                 size = 36.dp,
                 iconSize = 18.dp,
                 tint = colors.brand300,
@@ -881,10 +881,10 @@ private fun CartLineRow(
                 ProductImageThumbnail(
                     product = thumbnailProduct,
                     size = 46.dp,
-                    fallbackIcon = DropIcons.Receipt
+                    fallbackIcon = DropIcons.History
                 )
             } else {
-                IconTile(icon = DropIcons.Receipt, size = 46.dp, iconSize = 20.dp)
+                IconTile(icon = DropIcons.History, size = 46.dp, iconSize = 20.dp)
             }
             Spacer(modifier = Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {
@@ -1045,7 +1045,7 @@ private fun IssuedInvoiceRow(state: AppState, invoice: ServerInvoice, onClick: (
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconTile(
-                icon = DropIcons.Receipt,
+                icon = DropIcons.History,
                 size = 40.dp,
                 iconSize = 18.dp
             )
@@ -1155,7 +1155,7 @@ private fun IssuedInvoiceRow(state: AppState, invoice: ServerInvoice, onClick: (
             AppButton(
                 text = "ثبت مرجوعی کالا",
                 onClick = { state.openInvoiceReturn(invoice.id) },
-                icon = DropIcons.Receipt,
+                icon = DropIcons.History,
                 variant = AppButtonVariant.Soft,
                 enabled = !invoice.status.equals("voided", ignoreCase = true) &&
                     invoice.items.any { it.returnableQuantity > 0 },
