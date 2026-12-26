@@ -4,7 +4,7 @@ import androidx.compose.ui.unit.dp
 
 /** فاصله‌ها و شعاع‌های متناظر با توکن‌های پنل وب. */
 object Dimens {
-    val RadiusCard = 22.dp
+    val RadiusCard = 16.dp
     val RadiusControl = 14.dp
     val RadiusChip = 12.dp
     val RadiusPill = 13.dp

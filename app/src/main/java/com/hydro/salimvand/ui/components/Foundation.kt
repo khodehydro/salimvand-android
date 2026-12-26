@@ -45,7 +45,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.hydro.salimvand.ui.theme.Dimens
 import com.hydro.salimvand.ui.theme.LocalAppColors
 import com.hydro.salimvand.ui.theme.Motion
@@ -155,8 +157,8 @@ fun InfoPill(
     ) {
         Row(
             modifier = Modifier
-                .heightIn(min = 22.dp)
-                .padding(horizontal = 8.dp, vertical = 2.dp),
+                .heightIn(min = 26.dp)
+                .padding(horizontal = 10.dp, vertical = 3.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
@@ -165,7 +167,11 @@ fun InfoPill(
             }
             Text(
                 text = text,
-                style = MaterialTheme.typography.labelMedium,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontSize = 11.sp,
+                    lineHeight = 14.sp,
+                    fontWeight = FontWeight.Medium
+                ),
                 maxLines = 1
             )
         }

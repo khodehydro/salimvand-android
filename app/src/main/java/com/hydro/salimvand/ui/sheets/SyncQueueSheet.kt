@@ -191,7 +191,13 @@ private fun QueueStat(
 @Composable
 private fun OperationRow(state: AppState, operation: OperationLog) {
     val colors = LocalAppColors.current
-    AppCard(modifier = Modifier.fillMaxWidth()) {
+    AppCard(
+        modifier = Modifier.fillMaxWidth(),
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
+        containerColor = colors.surface2,
+        borderColor = Color.Transparent,
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 11.dp)
+    ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(

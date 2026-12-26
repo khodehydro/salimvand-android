@@ -97,7 +97,7 @@ fun AppTextField(
     val borderColor by animateColorAsState(
         targetValue = when {
             isError -> colors.danger
-            focused -> colors.brand400
+            focused -> colors.primary
             else -> colors.border
         },
         animationSpec = Motion.Color,
@@ -126,8 +126,8 @@ fun AppTextField(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 47.dp)
-                    .padding(horizontal = 12.dp, vertical = 4.dp),
+                    .heightIn(min = 44.dp)
+                    .padding(horizontal = 14.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(9.dp)
             ) {
@@ -135,7 +135,7 @@ fun AppTextField(
                     Icon(
                         imageVector = leadingIcon,
                         contentDescription = null,
-                        tint = if (focused) colors.brand300 else colors.text3,
+                        tint = if (focused) colors.primary else colors.text3,
                         modifier = Modifier.size(19.dp)
                     )
                 }
@@ -174,7 +174,7 @@ fun AppTextField(
                         visualTransformation = visualTransformation,
                         singleLine = singleLine,
                         maxLines = if (singleLine) 1 else maxLines,
-                        cursorBrush = SolidColor(colors.brand300)
+                        cursorBrush = SolidColor(colors.primary)
                     )
                 }
                 if (trailing != null) {

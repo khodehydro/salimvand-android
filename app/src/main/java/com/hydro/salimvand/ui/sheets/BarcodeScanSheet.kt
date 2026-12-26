@@ -281,7 +281,7 @@ fun BarcodeScanContent(state: AppState) {
                         .align(Alignment.Center)
                         .fillMaxSize()
                         .padding(horizontal = 26.dp, vertical = 18.dp)
-                        .border(2.dp, Zeynx.LimeCard, RoundedCornerShape(28.dp))
+                        .border(2.dp, colors.primary, RoundedCornerShape(28.dp))
                 )
                 Box(
                     modifier = Modifier
@@ -290,7 +290,7 @@ fun BarcodeScanContent(state: AppState) {
                         .fillMaxWidth()
                         .padding(horizontal = 40.dp)
                         .height(2.dp)
-                        .background(Zeynx.LimeCard)
+                        .background(colors.primary)
                 )
                 Text(
                     text = "بارکد را داخل خط وسط نگه دارید",

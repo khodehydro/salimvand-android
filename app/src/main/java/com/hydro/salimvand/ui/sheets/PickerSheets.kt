@@ -52,6 +52,8 @@ import com.hydro.salimvand.ui.components.InfoPill
 import com.hydro.salimvand.ui.components.ProductImageThumbnail
 import com.hydro.salimvand.ui.components.SheetHeader
 import com.hydro.salimvand.ui.components.SquareIconButton
+import com.hydro.salimvand.ui.components.webEnter
+import androidx.compose.foundation.shape.RoundedCornerShape
 import com.hydro.salimvand.ui.icons.categoryIcon
 import com.hydro.salimvand.ui.theme.Dimens
 import com.hydro.salimvand.ui.theme.LocalAppColors
@@ -119,13 +121,14 @@ fun ProductPickerContent(state: AppState) {
             )
         } else {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                results.forEach { product ->
+                results.forEachIndexed { index, product ->
                     // پاسخ /invoices/options تصویر را برنمی‌گرداند. تصویر همان
                     // آیتم موجودیِ cache‌شده با itemId مشترک است؛ از آن برای thumb
                     // استفاده می‌کنیم، درحالی‌که قیمت/stock همچنان از options می‌آید.
                     val cachedProduct = cachedProductsByItemId[product.itemId]
                     PickerProductRow(
                         product = product,
+                        entranceDelayMillis = (index * 70).coerceAtMost(420),
                         thumbnailProduct = cachedProduct ?: product,
                         categoryName = state.categoryById(product.categoryId)?.name.orEmpty(),
                         icon = state.categoryById(product.categoryId)?.icon ?: CategoryIcon.ALL,
@@ -151,13 +154,20 @@ private fun PickerProductRow(
     thumbnailProduct: Product,
     categoryName: String,
     icon: CategoryIcon,
+    entranceDelayMillis: Int = 0,
     onAdd: () -> Unit
 ) {
     val colors = LocalAppColors.current
     val outOfStock = product.stock <= 0
+    // ردیف شیت با استایل .row مرجع: شعاع ۱۴، زمینهٔ surface2، پدینگ ۱۴/۱۰ و ورود anim-slide
     AppCard(
-        modifier = Modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(10.dp)
+        modifier = Modifier
+            .fillMaxWidth()
+            .webEnter(delayMillis = entranceDelayMillis, durationMillis = 600, fromX = 34.dp),
+        shape = RoundedCornerShape(14.dp),
+        containerColor = colors.surface2,
+        borderColor = Color.Transparent,
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             ProductImageThumbnail(
@@ -364,7 +374,10 @@ private fun CustomerRow(customer: Customer, debtRial: Long = 0L, onSelect: () ->
         modifier = Modifier
             .fillMaxWidth()
             .padding(bottom = 8.dp),
-        contentPadding = PaddingValues(10.dp)
+        shape = RoundedCornerShape(14.dp),
+        containerColor = colors.surface2,
+        borderColor = Color.Transparent,
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(

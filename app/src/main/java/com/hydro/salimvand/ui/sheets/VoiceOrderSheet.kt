@@ -325,14 +325,14 @@ fun VoiceOrderContent(state: AppState) {
                     modifier = Modifier
                         .size(if (micActive) 92.dp else 76.dp)
                         .clip(CircleShape)
-                        .background(if (micActive) colors.danger else com.hydro.salimvand.ui.theme.Zeynx.LimeCard)
+                        .background(if (micActive) colors.danger else colors.primary)
                         .clickable { micTapped() },
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.Mic,
                         contentDescription = if (micActive) "توقف" else "شروع گفتار",
-                        tint = if (micActive) Color.White else com.hydro.salimvand.ui.theme.Zeynx.OnLime,
+                        tint = Color.White,
                         modifier = Modifier.size(if (micActive) 40.dp else 32.dp)
                     )
                 }

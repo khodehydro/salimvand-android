@@ -30,6 +30,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -264,7 +266,7 @@ fun <T> AppSegmented(
     }
 }
 
-/** چیپ فیلتر — معادل .filter-chip */
+/** پیل فیلتر شیت/فهرست — معادل .pills مرجع: شعاع ۲۰، پدینگ ‎4/13‎، متن ۱۱؛ فعال = رنگ شاخص سرمه‌ای. */
 @Composable
 fun AppFilterChip(
     text: String,
@@ -280,7 +282,7 @@ fun AppFilterChip(
         label = "chipBackground"
     )
     val border by animateColorAsState(
-        targetValue = if (selected) colors.chipActiveBorder else colors.border,
+        targetValue = if (selected) colors.chipActiveBorder else colors.border2,
         animationSpec = Motion.Color,
         label = "chipBorder"
     )
@@ -291,26 +293,34 @@ fun AppFilterChip(
     )
     val haptics = rememberAppHaptics()
     Surface(
-        modifier = modifier.bouncyClick(scale = 0.94f, onClick = {
+        modifier = modifier.bouncyClick(scale = 0.9f, onClick = {
             haptics.tick()
             onClick()
         }),
-        shape = RoundedCornerShape(Dimens.RadiusChip),
+        shape = RoundedCornerShape(20.dp),
         color = background,
         contentColor = foreground,
         border = BorderStroke(1.dp, border)
     ) {
         Row(
             modifier = Modifier
-                .heightIn(min = Dimens.ChipMinHeight)
-                .padding(horizontal = 11.dp),
+                .heightIn(min = 30.dp)
+                .padding(horizontal = 13.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             if (icon != null) {
-                Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(15.dp))
+                Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(14.dp))
             }
-            Text(text = text, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+            Text(
+                text = text,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontSize = 11.sp,
+                    lineHeight = 14.sp,
+                    fontWeight = FontWeight.Medium
+                ),
+                maxLines = 1
+            )
         }
     }
 }

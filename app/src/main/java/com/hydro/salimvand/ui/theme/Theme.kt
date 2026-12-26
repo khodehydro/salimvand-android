@@ -38,7 +38,7 @@ private val LightScheme = lightColorScheme(
     onError = Color.White,
     errorContainer = LightAppColors.dangerSoft,
     onErrorContainer = LightAppColors.danger,
-    scrim = Color(0xFF050D01)
+    scrim = Color(0xFF071C30)
 )
 
 private val DarkScheme = darkColorScheme(
@@ -67,7 +67,7 @@ private val DarkScheme = darkColorScheme(
     onError = DarkAppColors.brand950,
     errorContainer = DarkAppColors.dangerSoft,
     onErrorContainer = DarkAppColors.danger,
-    scrim = Color(0xFF050D01)
+    scrim = Color(0xFF071C30)
 )
 
 @Composable

@@ -57,6 +57,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import com.hydro.salimvand.data.SyncStatus
@@ -166,8 +168,10 @@ private fun SendingSyncRotation(): Float {
 }
 
 /**
- * شیت پایین — معادل .overlay / .sheet در پنل وب.
- * با حرکت فنری از پایین بالا می‌آید و با دکمهٔ بازگشت هم بسته می‌شود.
+ * شیت پایین — پورت مستقیم .overlay/.sheet مرجع (WalletApp): پردهٔ مشکی ‎۶۶٪‎،
+ * ورود ‎.۴s‎ با ‎cubic-bezier(.2,1,.3,1)‎ از ‎translateY(100%)‎، شعاع بالا ۳۰،
+ * دستگیرهٔ ‎40×4‎. رنگ بدنهٔ شیت از تم گرفته می‌شود (روشن: سفید، تیره: خاکستری روشن).
+ * با حرکت ورود مرجع از پایین بالا می‌آید و با دکمهٔ بازگشت هم بسته می‌شود.
  */
 @Composable
 fun AppSheet(
@@ -186,7 +190,7 @@ fun AppSheet(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color(0x990A1600))
+                    .background(Color(0xA6000000))
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null
@@ -215,7 +219,7 @@ fun AppSheet(
                     topStart = Dimens.RadiusSheet,
                     topEnd = Dimens.RadiusSheet
                 ),
-                color = Zeynx.SheetBg,
+                color = colors.background,
                 contentColor = colors.text,
                 shadowElevation = 24.dp,
                 tonalElevation = 0.dp
@@ -231,7 +235,7 @@ fun AppSheet(
                             .size(width = 40.dp, height = 4.dp)
                             .align(Alignment.CenterHorizontally)
                             .clip(RoundedCornerShape(99.dp))
-                            .background(Zeynx.Grab)
+                            .background(colors.border2)
                     )
                     Spacer(modifier = Modifier.size(12.dp))
                     Column(
@@ -260,15 +264,26 @@ fun SheetHeader(
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (icon != null) {
-            IconTile(icon = icon, size = 39.dp, iconSize = 19.dp)
+            IconTile(icon = icon, size = 33.dp, iconSize = 17.dp)
             Spacer(modifier = Modifier.width(9.dp))
         }
         Column(modifier = Modifier.weight(1f)) {
-            Text(text = title, style = MaterialTheme.typography.titleLarge, color = colors.text)
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleLarge.copy(
+                    fontSize = 15.sp,
+                    lineHeight = 19.sp,
+                    fontWeight = FontWeight.SemiBold
+                ),
+                color = colors.text
+            )
             if (subtitle != null) {
                 Text(
                     text = subtitle,
-                    style = MaterialTheme.typography.labelSmall,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 10.sp,
+                        lineHeight = 13.sp
+                    ),
                     color = colors.text3,
                     maxLines = 2
                 )
@@ -279,7 +294,7 @@ fun SheetHeader(
                 imageVector = Icons.Outlined.Close,
                 contentDescription = "بستن",
                 tint = colors.text2,
-                modifier = Modifier.size(22.dp)
+                modifier = Modifier.size(20.dp)
             )
         }
     }
@@ -340,7 +355,7 @@ fun AppToast(
                     tint = when (kind) {
                         com.hydro.salimvand.state.ToastKind.Success -> Color(0xFF5BD97A)
                         com.hydro.salimvand.state.ToastKind.Error -> Color(0xFFFFA9A9)
-                        com.hydro.salimvand.state.ToastKind.Info -> Color(0xFFDEF26F)
+                        com.hydro.salimvand.state.ToastKind.Info -> Color(0xFFEAF2F8)
                     },
                     modifier = Modifier.size(17.dp)
                 )

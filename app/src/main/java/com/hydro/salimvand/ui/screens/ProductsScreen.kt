@@ -556,7 +556,7 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
                                     Icon(
                                         imageVector = Icons.Outlined.KeyboardArrowDown,
                                         contentDescription = if (heroExpanded) "بستن جزئیات موجودی" else "نمایش جزئیات موجودی",
-                                        tint = Zeynx.OnLime,
+                                        tint = Color.White,
                                         modifier = Modifier
                                             .size(18.dp)
                                             .graphicsLayer { rotationZ = chevronRotation }
@@ -734,15 +734,15 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
                                 modifier = Modifier
                                     .size(width = 43.dp, height = 45.dp)
                                     .clip(RoundedCornerShape(10.dp))
-                                    .background(Zeynx.CardDark)
-                                    .dashedRoundedBorder(Zeynx.DashedBorder, corner = 10.dp)
+                                    .background(colors.surface)
+                                    .dashedRoundedBorder(colors.border2, corner = 10.dp)
                                     .bouncyClick(scale = 0.9f, onClick = { categoryId = "all" }),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
                                     imageVector = Icons.Outlined.Add,
                                     contentDescription = "همهٔ دسته‌ها",
-                                    tint = Color.White,
+                                    tint = colors.primary,
                                     modifier = Modifier.size(17.dp)
                                 )
                             }
@@ -930,7 +930,7 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
                                         fontSize = 9.5.sp,
                                         lineHeight = 12.sp
                                     ),
-                                    color = Zeynx.TodayText
+                                    color = colors.text3
                                 )
                             }
                             Spacer(modifier = Modifier.width(8.dp))
@@ -1253,7 +1253,7 @@ private fun CategoryContactCard(
             .background(colors.surface)
             .border(
                 if (selected) 1.5.dp else 1.dp,
-                if (selected) Zeynx.LimeCard else Color.Transparent,
+                if (selected) colors.primary else Color.Transparent,
                 shape
             )
             .bouncyClick(scale = 0.9f, onClick = onClick)
@@ -1272,7 +1272,7 @@ private fun CategoryContactCard(
             Icon(
                 imageVector = categoryIcon(category.icon),
                 contentDescription = null,
-                tint = Zeynx.LimeCard,
+                tint = colors.primary,
                 modifier = Modifier.size(17.dp)
             )
         }
@@ -1295,7 +1295,7 @@ private fun CategoryContactCard(
                     fontSize = 9.5.sp,
                     lineHeight = 12.sp
                 ),
-                color = Zeynx.ContactSub,
+                color = colors.text3,
                 maxLines = 1
             )
         }
@@ -1412,7 +1412,7 @@ private fun ProductCard(
                         fontSize = 10.sp,
                         lineHeight = 14.sp
                     ),
-                    color = Zeynx.TxSub,
+                    color = colors.text3,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -1478,7 +1478,7 @@ private fun ProductCard(
                             SpanStyle(
                                 fontSize = 9.5.sp,
                                 fontWeight = FontWeight.Normal,
-                                color = Zeynx.TxSub
+                                color = colors.text3
                             )
                         ) {
                             append(" تومان")
@@ -1510,7 +1510,7 @@ private fun ProductCard(
                             fontSize = 9.5.sp,
                             lineHeight = 12.sp
                         ),
-                        color = Zeynx.TxSub
+                        color = colors.text3
                     )
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1520,7 +1520,7 @@ private fun ProductCard(
                         contentDescription = "افزایش موجودی",
                         size = 28.dp,
                         iconSize = 16.dp,
-                        tint = Zeynx.LimeCard,
+                        tint = colors.primary,
                         background = colors.surface3,
                         usePressAnimation = false
                     )
@@ -1530,7 +1530,7 @@ private fun ProductCard(
                         contentDescription = "کاهش موجودی",
                         size = 28.dp,
                         iconSize = 16.dp,
-                        tint = Zeynx.LimeCard,
+                        tint = colors.primary,
                         background = colors.surface3,
                         usePressAnimation = false
                     )
@@ -1947,7 +1947,7 @@ private fun SummaryStatsStrip(summary: InventorySummary, moneyHidden: Boolean) {
             SummaryAmount(
                 label = "ارزش فروش",
                 value = if (moneyHidden) "•••••• تومان" else "${summary.saleValue.moneyRial()} تومان",
-                valueColor = Zeynx.LimeCard,
+                valueColor = colors.primary,
                 modifier = Modifier.weight(1f)
             )
         }

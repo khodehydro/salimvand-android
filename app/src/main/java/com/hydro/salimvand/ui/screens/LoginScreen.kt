@@ -102,13 +102,13 @@ fun LoginScreen(state: AppState) {
                     Text(
                         text = "سلیم‌وند",
                         style = MaterialTheme.typography.headlineMedium,
-                        color = com.hydro.salimvand.ui.theme.Zeynx.OnLime
+                        color = Color.White
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = "پنل مدیریت فروشگاه",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = com.hydro.salimvand.ui.theme.Zeynx.OnLimeMuted
+                        color = com.hydro.salimvand.ui.theme.Zeynx.HeaderMuted
                     )
                 }
             }

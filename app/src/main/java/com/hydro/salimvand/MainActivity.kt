@@ -3,6 +3,7 @@ package com.hydro.salimvand
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.compose.runtime.CompositionLocalProvider
@@ -24,7 +25,11 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         // آماده‌سازی پایگاه داده، ذخیره‌سازی امن و زمان‌بندی همگام‌سازی
         ServiceLocator.init(this)
-        enableEdgeToEdge()
+        // هدر و داک در هر دو تم ثابت و سرمه‌ای‌اند؛ پس آیکون‌های نوار سیستم همیشه روشن می‌مانند
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+        )
         setContent {
             // اپلیکیشن کاملاً راست‌چین و فارسی است
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {

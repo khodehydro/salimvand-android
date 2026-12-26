@@ -28,8 +28,8 @@ import kotlin.math.min
  */
 object InvoiceShare {
 
-    private const val BRAND_900 = 0xFF14260A.toInt()
-    private const val BRAND_500 = 0xFF6E9420.toInt()
+    private const val BRAND_900 = 0xFF071C30.toInt()
+    private const val BRAND_500 = 0xFF2E587D.toInt()
     private const val BRAND_50  = 0xFFF1F6FD.toInt()
     private const val OK       = 0xFF1F9D55.toInt()
     private const val OK_SOFT  = 0xFFE6F4EC.toInt()
@@ -41,12 +41,12 @@ object InvoiceShare {
     private const val SURFACE_2= 0xFFF5F7FB.toInt()
     private const val PAGE_BG  = 0xFFE5EAF0.toInt()
     private const val BORDER   = 0xFFD7DEE8.toInt()
-    private const val TEXT     = 0xFF14260A.toInt()
+    private const val TEXT     = 0xFF071C30.toInt()
     private const val TEXT_2   = 0xFF4B5969.toInt()
     private const val TEXT_3   = 0xFF8A94A6.toInt()
     private const val WHITE    = Color.WHITE
     private const val WHITE_75 = 0xBFFFFFFF.toInt()
-    private const val GREEN_TOT= 0xFF7EE2A8.toInt()
+    private const val GREEN_TOT= 0xFFB4C8DD.toInt()
     private const val AMBER_TOT= 0xFFFFD08A.toInt()
     private const val DASHED   = 0xFFC8D4E3.toInt()
 

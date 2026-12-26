@@ -27,6 +27,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.hydro.salimvand.ui.theme.LocalAppColors
 import com.hydro.salimvand.ui.theme.Motion
 import com.hydro.salimvand.ui.theme.Zeynx
 
@@ -155,12 +156,13 @@ fun ViewAllPill(
     modifier: Modifier = Modifier
 ) {
     val haptics = rememberAppHaptics()
+    val colors = LocalAppColors.current
     val pillShape = RoundedCornerShape(12.dp)
     Row(
         modifier = modifier
             .height(20.dp)
             .clip(pillShape)
-            .border(1.dp, Zeynx.ViewAllBorder, pillShape)
+            .border(1.dp, colors.border2, pillShape)
             .bouncyClick(scale = 0.9f, onClick = {
                 haptics.tick()
                 onClick()
@@ -175,14 +177,14 @@ fun ViewAllPill(
                 lineHeight = 13.sp,
                 fontWeight = FontWeight.Medium
             ),
-            color = Color.White,
+            color = colors.text,
             maxLines = 1
         )
         Spacer(modifier = Modifier.width(2.dp))
         Icon(
             imageVector = Icons.Outlined.KeyboardArrowLeft,
             contentDescription = null,
-            tint = Color.White,
+            tint = colors.text,
             modifier = Modifier.size(10.dp)
         )
     }

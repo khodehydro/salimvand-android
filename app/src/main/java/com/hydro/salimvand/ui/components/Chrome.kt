@@ -143,7 +143,7 @@ fun AppHeader(
                         lineHeight = 14.sp,
                         fontWeight = FontWeight.Medium
                     ),
-                    color = Zeynx.OnLime,
+                    color = Color.White,
                     maxLines = 1
                 )
                 Text(
@@ -152,7 +152,7 @@ fun AppHeader(
                         fontSize = 9.5.sp,
                         lineHeight = 12.sp
                     ),
-                    color = Zeynx.OnLimeMuted,
+                    color = Zeynx.HeaderMuted,
                     maxLines = 1
                 )
             }
@@ -309,7 +309,7 @@ fun BottomNav(
                 lineTo(0f, flatTopY + 24.dp.toPx())
                 close()
             }
-            drawPath(path, Zeynx.LimeCard)
+            drawPath(path, Zeynx.Accent)
         }
 
         // ردیف آیتم‌ها: ۹ پایین‌تر از لبهٔ تخت شروع می‌شود (مختصات مرجع)
