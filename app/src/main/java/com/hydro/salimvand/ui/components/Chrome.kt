@@ -98,7 +98,7 @@ fun AppHeader(
             // آواتار دایره‌ای ابتدای هدر — لمس آن خروج از حساب است (دکمهٔ خروج جداگانه در تصویر نیست)
             Box(
                 modifier = Modifier
-                    .size(46.dp)
+                    .size(42.dp)
                     .clip(CircleShape)
                     .background(Zeynx.Black)
                     .then(
@@ -217,14 +217,14 @@ fun BottomNav(
             val w = size.width
             val barTopY = protrusion.toPx()
             val barBottomY = size.height
-            val barLeft = 12.dp.toPx()
+            val barLeft = 15.dp.toPx()
             val barRight = w - barLeft
-            val corner = 30.dp.toPx()
+            val corner = 32.dp.toPx()
             val cx = w / 2f
             val hillHeight = 20.dp.toPx()
             val hillTopY = barTopY - hillHeight
-            val plateauHalf = 52.dp.toPx()
-            val shoulder = 38.dp.toPx()
+            val plateauHalf = 48.dp.toPx()
+            val shoulder = 44.dp.toPx()
             val hillStartX = cx - plateauHalf - shoulder
             val hillEndX = cx + plateauHalf + shoulder
 
@@ -264,7 +264,7 @@ fun BottomNav(
                 .align(Alignment.BottomCenter)
                 .offset(y = -navInset)
                 .fillMaxWidth()
-                .padding(horizontal = 18.dp)
+                .padding(horizontal = 21.dp)
                 .height(barHeight),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -300,7 +300,7 @@ fun BottomNav(
                             contentDescription = item.label,
                             tint = foreground,
                             modifier = Modifier
-                                .size(23.dp)
+                                .size(25.dp)
                                 .scale(iconScale)
                         )
                         Spacer(modifier = Modifier.height(2.dp))
@@ -328,7 +328,7 @@ fun BottomNav(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .offset(y = (protrusion - 20.dp) - 6.dp)
-                    .size(62.dp)
+                    .size(68.dp)
                     .shadow(elevation = 6.dp, shape = CircleShape, clip = false)
                     .background(
                         Brush.verticalGradient(
@@ -348,7 +348,7 @@ fun BottomNav(
                     imageVector = centerItem.outlinedIcon,
                     contentDescription = centerItem.label,
                     tint = Zeynx.LimeCard,
-                    modifier = Modifier.size(29.dp)
+                    modifier = Modifier.size(32.dp)
                 )
             }
         }

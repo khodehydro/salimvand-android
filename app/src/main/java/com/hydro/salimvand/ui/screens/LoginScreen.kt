@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -65,48 +66,58 @@ fun LoginScreen(state: AppState) {
             .fillMaxSize()
             .background(colors.background)
     ) {
-        // هالهٔ لایم بالای صفحه، هم‌زبان با پوستهٔ تصویر مرجع
-        Box(
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .fillMaxWidth()
-                .height(260.dp)
-                .background(
-                    Brush.verticalGradient(
-                        listOf(com.hydro.salimvand.ui.theme.Zeynx.LimeCard.copy(alpha = 0.20f), Color.Transparent)
-                    )
-                )
-        )
-
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .statusBarsPadding()
                 .navigationBarsPadding()
                 // در صفحهٔ ورود هم دکمه و فیلد رمز هنگام باز شدن IME قابل اسکرول می‌مانند.
-                .imePadding()
-                .padding(horizontal = 20.dp),
+                .imePadding(),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Spacer(modifier = Modifier.height(46.dp))
+            // پوستهٔ لایم بالای صفحه (هم‌زبان با پوستهٔ اصلی مرجع): لوگو و نام روی لایم،
+            // لایم پشت نوار وضعیت هم ادامه دارد (edge-to-edge)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(
+                                com.hydro.salimvand.ui.theme.Zeynx.LimeHeroTop,
+                                com.hydro.salimvand.ui.theme.Zeynx.LimeHeroBottom
+                            )
+                        )
+                    )
+                    .statusBarsPadding()
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 20.dp, end = 20.dp, top = 30.dp, bottom = 48.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    AppLogo(size = 64.dp)
+                    Spacer(modifier = Modifier.height(14.dp))
+                    Text(
+                        text = "سلیم‌وند",
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = com.hydro.salimvand.ui.theme.Zeynx.OnLime
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "پنل مدیریت فروشگاه",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = com.hydro.salimvand.ui.theme.Zeynx.OnLimeMuted
+                    )
+                }
+            }
 
-            AppLogo(size = 66.dp)
-
-            Spacer(modifier = Modifier.height(16.dp))
-            Text(
-                text = "سلیم‌وند",
-                style = MaterialTheme.typography.headlineMedium,
-                color = colors.text
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                text = "پنل مدیریت فروشگاه",
-                style = MaterialTheme.typography.bodyMedium,
-                color = colors.text2
-            )
-            Spacer(modifier = Modifier.height(28.dp))
-
+            // کارت فرم روی لبهٔ پوستهٔ لایم می‌نشیند و وارد بدنهٔ تیره می‌شود
+            Box(
+                modifier = Modifier
+                    .padding(horizontal = 20.dp)
+                    .offset(y = (-24).dp)
+            ) {
             AppCard(modifier = Modifier.fillMaxWidth()) {
                 Text(
                     text = "ورود به حساب",
@@ -187,6 +198,7 @@ fun LoginScreen(state: AppState) {
                     icon = Icons.Outlined.Login,
                     modifier = Modifier.fillMaxWidth()
                 )
+            }
             }
 
             Spacer(modifier = Modifier.height(16.dp))

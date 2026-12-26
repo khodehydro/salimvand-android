@@ -404,11 +404,11 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
                             Box(modifier = Modifier.fillMaxWidth()) {
                                 Canvas(modifier = Modifier.matchParentSize()) {
                                     val w = size.width
-                                    val tabDepthPx = 15.dp.toPx()
+                                    val tabDepthPx = 17.dp.toPx()
                                     val sheetBottomY = size.height - tabDepthPx
                                     val cx = w / 2f
-                                    val tabHalf = 23.dp.toPx()
-                                    val shoulder = 26.dp.toPx()
+                                    val tabHalf = 24.dp.toPx()
+                                    val shoulder = 34.dp.toPx()
                                     val path = Path().apply {
                                         moveTo(0f, 0f)
                                         lineTo(w, 0f)
@@ -449,11 +449,11 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
                                 }
                                 Column(
                                     modifier = Modifier.padding(
-                                        start = 18.dp,
-                                        end = 18.dp,
+                                        start = 22.dp,
+                                        end = 22.dp,
                                         top = 8.dp,
-                                        // ۱۴ نوار لایم زیر کارت + ۱۵ فضای فلاشرِ پوسته
-                                        bottom = 29.dp
+                                        // ۲۰ نوار لایم زیر کارت + ۱۷ فضای فلاشرِ پوسته
+                                        bottom = 37.dp
                                     )
                                 ) {
                                     InventorySummaryCard(
@@ -637,8 +637,8 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
                         item(key = "category-all") {
                             Box(
                                 modifier = Modifier
-                                    .size(52.dp)
-                                    .clip(RoundedCornerShape(16.dp))
+                                    .size(60.dp)
+                                    .clip(RoundedCornerShape(17.dp))
                                     .dashedRoundedBorder(Color.White.copy(alpha = 0.45f))
                                     .bouncyClick(scale = 0.94f, onClick = { categoryId = "all" }),
                                 contentAlignment = Alignment.Center
@@ -1129,12 +1129,12 @@ private fun CategoryContactCard(
                 shape
             )
             .bouncyClick(scale = 0.94f, onClick = onClick)
-            .padding(8.dp),
+            .padding(10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
             modifier = Modifier
-                .size(36.dp)
+                .size(40.dp)
                 .clip(CircleShape)
                 .background(colors.surface3),
             contentAlignment = Alignment.Center
@@ -1143,7 +1143,7 @@ private fun CategoryContactCard(
                 imageVector = categoryIcon(category.icon),
                 contentDescription = null,
                 tint = Zeynx.LimeCard,
-                modifier = Modifier.size(18.dp)
+                modifier = Modifier.size(20.dp)
             )
         }
         Spacer(modifier = Modifier.width(8.dp))
@@ -1395,7 +1395,7 @@ private fun ProductThumb(product: Product, category: Category?) {
     }
     Box(
         modifier = Modifier
-            .size(48.dp)
+            .size(44.dp)
             .clip(RoundedCornerShape(14.dp))
             .background(Zeynx.TileDark)
             .border(1.dp, colors.border, RoundedCornerShape(14.dp)),
@@ -1450,7 +1450,7 @@ private fun InventorySummaryCard(
 ) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(30.dp),
+        shape = RoundedCornerShape(28.dp),
         color = Zeynx.LimeCard,
         contentColor = Zeynx.OnLime,
         shadowElevation = 0.dp,
@@ -1501,7 +1501,7 @@ private fun InventorySummaryCard(
                         }
                     },
                     style = MaterialTheme.typography.displaySmall,
-                    fontSize = 32.sp,
+                    fontSize = 34.sp,
                     fontWeight = FontWeight.Bold,
                     color = Zeynx.OnLime,
                     maxLines = 1,
@@ -1512,7 +1512,7 @@ private fun InventorySummaryCard(
                 // دکمهٔ چشم کنار عدد — عین تصویر مرجع: دایرهٔ لایمِ عمیق‌تر از کارت
                 Box(
                     modifier = Modifier
-                        .size(28.dp)
+                        .size(24.dp)
                         .clip(CircleShape)
                         .background(Zeynx.LimeDeep)
                         .bouncyClick(scale = 0.92f, onClick = onToggleHidden),
@@ -1522,7 +1522,7 @@ private fun InventorySummaryCard(
                         imageVector = if (moneyHidden) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
                         contentDescription = if (moneyHidden) "نمایش مبالغ" else "پنهان کردن مبالغ",
                         tint = Zeynx.OnLime,
-                        modifier = Modifier.size(15.dp)
+                        modifier = Modifier.size(13.dp)
                     )
                 }
             }

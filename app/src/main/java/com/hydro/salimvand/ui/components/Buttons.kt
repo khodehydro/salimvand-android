@@ -149,7 +149,7 @@ fun HeaderIconButton(
     Box(
         modifier = modifier
             .size(Dimens.IconButtonSize)
-            .clip(RoundedCornerShape(15.dp))
+            .clip(RoundedCornerShape(13.dp))
             .background(Zeynx.Black)
             .bouncyClick(scale = 0.93f, onClick = onClick)
     ) {
@@ -158,7 +158,7 @@ fun HeaderIconButton(
                 imageVector = icon,
                 contentDescription = contentDescription,
                 tint = Zeynx.LimeCard,
-                modifier = Modifier.size(22.dp)
+                modifier = Modifier.size(20.dp)
             )
         }
         if (badgeCount > 0) {

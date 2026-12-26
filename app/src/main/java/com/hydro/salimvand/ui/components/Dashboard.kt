@@ -52,14 +52,14 @@ fun QuickActionTile(
     enabled: Boolean = true
 ) {
     val haptics = rememberAppHaptics()
-    val tileShape = RoundedCornerShape(17.dp)
+    val tileShape = RoundedCornerShape(14.dp)
     Column(
         modifier = modifier,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Box(
             modifier = Modifier
-                .size(54.dp)
+                .size(48.dp)
                 .clip(tileShape)
                 .background(Zeynx.Black.copy(alpha = if (enabled) 1f else 0.45f))
                 .bouncyClick(scale = 0.92f, enabled = enabled, onClick = {
@@ -72,7 +72,7 @@ fun QuickActionTile(
                 imageVector = icon,
                 contentDescription = label,
                 tint = Zeynx.LimeCard.copy(alpha = if (enabled) 1f else 0.45f),
-                modifier = Modifier.size(24.dp)
+                modifier = Modifier.size(19.dp)
             )
         }
         Spacer(modifier = Modifier.height(6.dp))
