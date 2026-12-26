@@ -634,7 +634,7 @@ private fun InvoiceListContent(state: AppState, listState: androidx.compose.foun
         }
 
         item {
-            AppTextField(
+            AppSearchField(
                 value = invoiceSearchQuery,
                 onValueChange = { invoiceSearchQuery = it },
                 placeholder = "شماره فاکتور، نام مشتری یا شماره مشتری",
@@ -1223,7 +1223,7 @@ private fun QuickScanBar(state: AppState, locked: Boolean) {
             if (state.quickScanMode) {
                 // فیلد تایپ — فشرده و بدون label، با onDone برای Enter بارکدخوان
                 Box(modifier = Modifier.weight(1f)) {
-                    AppTextField(
+                    AppSearchField(
                         value = code,
                         onValueChange = { code = it },
                         placeholder = if (locked) "در حال ارسال فاکتور…" else "اسکن کنید…",

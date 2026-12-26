@@ -514,7 +514,7 @@ private fun ShelfDestinationPicker(
         }
         Spacer(modifier = Modifier.height(8.dp))
     } else {
-        AppTextField(
+        AppSearchField(
             value = query,
             onValueChange = { query = it },
             placeholder = "جست‌وجوی مکان (مثلاً ۳ یا ۱۲.۵)…",

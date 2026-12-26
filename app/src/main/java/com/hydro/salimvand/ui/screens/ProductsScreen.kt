@@ -357,7 +357,7 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
                     )
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    AppTextField(
+                    AppSearchField(
                         value = query,
                         onValueChange = { query = it },
                         placeholder = if (voiceListening) "در حال شنیدن…" else "جست‌وجو با نام، کد، بارکد یا شماره قطعه…",

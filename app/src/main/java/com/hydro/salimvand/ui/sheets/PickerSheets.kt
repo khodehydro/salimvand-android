@@ -101,7 +101,7 @@ fun ProductPickerContent(state: AppState) {
 
         Spacer(modifier = Modifier.height(12.dp))
 
-        AppTextField(
+        AppSearchField(
             value = query,
             onValueChange = { query = it },
             placeholder = "جست‌وجوی محصول…",
@@ -234,7 +234,7 @@ fun CustomerPickerContent(state: AppState) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(modifier = Modifier.weight(1f)) {
-                    AppTextField(
+                    AppSearchField(
                         value = searchQuery,
                         onValueChange = { searchQuery = it },
                         placeholder = "جست‌وجو در مشتریان سرور…",

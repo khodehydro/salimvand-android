@@ -81,6 +81,10 @@ fun AppTextField(
     enabled: Boolean = true,
     visualTransformation: VisualTransformation = VisualTransformation.None,
     shape: Shape = RoundedCornerShape(Dimens.RadiusControl),
+    /** رنگ سطح فیلد؛ خالی = رنگ استاندارد (برای فیلد جست‌وجوی توپُر iOS-گونه) */
+    containerColor: Color? = null,
+    /** حاشیهٔ فیلد؛ فیلد جست‌وجوی کپسولی iOS-گونه بدون حاشیه است */
+    showBorder: Boolean = true,
     /** با فشردن Enter/تمام: برای بارکدخوان‌های بلوتوثی و دستی که Enter می‌فرستند */
     onDone: (() -> Unit)? = null
 ) {
@@ -115,8 +119,8 @@ fun AppTextField(
         }
         Surface(
             shape = shape,
-            color = if (enabled) colors.surface else colors.surface2,
-            border = BorderStroke(1.dp, borderColor),
+            color = containerColor ?: if (enabled) colors.surface else colors.surface2,
+            border = if (showBorder) BorderStroke(1.dp, borderColor) else null,
             contentColor = colors.text
         ) {
             Row(
@@ -187,6 +191,41 @@ fun AppTextField(
             )
         }
     }
+}
+
+/**
+ * فیلد جست‌وجوی iOS-گونه: کپسول کامل (قرارداد UISearchTextField) توپُر روی
+ * رنگ ثانویهٔ گروه و بدون حاشیه — روی یک سطح هم‌رنگ، فیلد به‌جای خطِ دور
+ * با «پُر بودن» از پس‌زمینه جدا می‌شود.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun AppSearchField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    placeholder: String? = null,
+    leadingIcon: ImageVector? = null,
+    trailing: (@Composable () -> Unit)? = null,
+    enabled: Boolean = true,
+    keyboardType: KeyboardType = KeyboardType.Text,
+    onDone: (() -> Unit)? = null
+) {
+    val colors = LocalAppColors.current
+    AppTextField(
+        value = value,
+        onValueChange = onValueChange,
+        modifier = modifier,
+        placeholder = placeholder,
+        leadingIcon = leadingIcon,
+        trailing = trailing,
+        enabled = enabled,
+        keyboardType = keyboardType,
+        onDone = onDone,
+        shape = RoundedCornerShape(percent = 50),
+        containerColor = colors.surface3,
+        showBorder = false
+    )
 }
 
 /** کم/زیاد کنندهٔ عدد — معادل .quantity */
