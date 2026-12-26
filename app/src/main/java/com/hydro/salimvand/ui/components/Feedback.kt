@@ -1,7 +1,10 @@
 package com.hydro.salimvand.ui.components
+
+import android.os.Build
+import android.view.View
+import android.view.Window
 import com.hydro.salimvand.ui.icons.DropIcons
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -14,44 +17,56 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.ModalBottomSheetProperties
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.sp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.WindowCompat
 import com.hydro.salimvand.data.SyncStatus
 import com.hydro.salimvand.ui.theme.Dimens
 import com.hydro.salimvand.ui.theme.LocalAppColors
@@ -167,88 +182,121 @@ private fun SendingSyncRotation(): Float {
 }
 
 /**
- * شیت پایین — پورت مستقیم .overlay/.sheet مرجع (WalletApp): پردهٔ مشکی ‎۶۶٪‎،
- * ورود ‎.۴s‎ با ‎cubic-bezier(.2,1,.3,1)‎ از ‎translateY(100%)‎، شعاع بالا ۳۰،
- * دستگیرهٔ ‎40×4‎. رنگ بدنهٔ شیت از تم گرفته می‌شود (روشن: سفید، تیره: خاکستری روشن).
- * با حرکت ورود مرجع از پایین بالا می‌آید و با دکمهٔ بازگشت هم بسته می‌شود.
+ * شیت پایین Material 3 با رفتار استاندارد مرجع: پردهٔ مشکی، کشیدن به پایین برای
+ * بسته‌شدن، بازگشت و لمس بیرون. سطح شیت تا لبهٔ صفحه و درون نوار ناوبری ادامه دارد؛
+ * inset پایین فقط داخل سطح اعمال می‌شود تا متن زیر نوار سیستم نماند.
  */
 @Composable
+@OptIn(ExperimentalMaterial3Api::class)
 fun AppSheet(
     visible: Boolean,
     onDismissRequest: () -> Unit,
+    dismissEnabled: Boolean = true,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    BackHandler(enabled = visible) { onDismissRequest() }
+    if (!visible) return
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        AnimatedVisibility(
-            visible = visible,
-            enter = fadeIn(tween(durationMillis = Motion.FadeInMillis)),
-            exit = fadeOut(tween(durationMillis = Motion.FadeInMillis))
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color(0xA6000000))
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null
-                    ) { onDismissRequest() }
-            )
-        }
-
-        AnimatedVisibility(
-            visible = visible,
-            // AppSheet یک overlay سفارشی است، پس Material به‌صورت خودکار insetهای
-            // سیستم را برایش اعمال نمی‌کند. با هر دو inset، کف شیت همیشه بالای
-            // navigation bar و هنگام تایپ بالای IME می‌ایستد. Compose insetها را
-            // مصرف می‌کند، بنابراین در زمان نمایش کیبورد padding دوبل نمی‌شود.
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .navigationBarsPadding()
-                .imePadding(),
-            enter = slideInVertically(
-                tween(durationMillis = Motion.SheetMillis, easing = Motion.WebSheet)
-            ) { it } + fadeIn(tween(durationMillis = Motion.FadeInMillis)),
-            exit = slideOutVertically(
-                tween(durationMillis = Motion.SheetMillis, easing = Motion.WebSheet)
-            ) { it } + fadeOut(tween(durationMillis = Motion.FadeInMillis))
-        ) {
-            val colors = LocalAppColors.current
-            Surface(
-                shape = RoundedCornerShape(
-                    topStart = Dimens.RadiusSheet,
-                    topEnd = Dimens.RadiusSheet
-                ),
-                color = colors.background,
-                contentColor = colors.text,
-                shadowElevation = 24.dp,
-                tonalElevation = 0.dp
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 600.dp)
-                        .padding(top = 10.dp, bottom = 22.dp, start = 20.dp, end = 20.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(width = 40.dp, height = 4.dp)
-                            .align(Alignment.CenterHorizontally)
-                            .clip(RoundedCornerShape(99.dp))
-                            .background(colors.border2)
-                    )
-                    Spacer(modifier = Modifier.size(12.dp))
-                    Column(
-                        modifier = Modifier
-                            .weight(1f, fill = false)
-                            .verticalScroll(rememberScrollState()),
-                        content = content
-                    )
-                }
-            }
+    val colors = LocalAppColors.current
+    // confirmValueChange جلوی hidden شدن شیت را هنگام ارسال مرجوعی می‌گیرد،
+    // حتی اگر callback بیرون از شیت هم فراخوانی شود.
+    val dismissEnabledState = rememberUpdatedState(dismissEnabled)
+    val confirmValueChange = remember {
+        { value: SheetValue ->
+            value != SheetValue.Hidden || dismissEnabledState.value
         }
     }
+    val sheetState = rememberModalBottomSheetState(
+        skipPartiallyExpanded = true,
+        confirmValueChange = confirmValueChange
+    )
+
+    ModalBottomSheet(
+        onDismissRequest = onDismissRequest,
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(max = 600.dp),
+        sheetState = sheetState,
+        sheetMaxWidth = Dp.Unspecified,
+        sheetGesturesEnabled = dismissEnabled,
+        shape = RoundedCornerShape(
+            topStart = Dimens.RadiusSheet,
+            topEnd = Dimens.RadiusSheet
+        ),
+        containerColor = colors.background,
+        contentColor = colors.text,
+        tonalElevation = 0.dp,
+        scrimColor = Color(0xA6000000),
+        dragHandle = { SheetDragHandle(color = colors.border2) },
+        // safeDrawing bottom، نوار ناوبری را داخل سطح شیت نگه می‌دارد؛ نه اینکه
+        // کل شیت را بالای نوار سیستم جابه‌جا کند.
+        contentWindowInsets = {
+            WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)
+        },
+        properties = ModalBottomSheetProperties(
+            shouldDismissOnBackPress = dismissEnabled,
+            // نوار وضعیت روی پردهٔ تیره می‌ماند؛ آیکون‌های روشنِ MainActivity حفظ شود.
+            isAppearanceLightStatusBars = false,
+            isAppearanceLightNavigationBars = colors.background.luminance() > 0.5f
+        )
+    ) {
+        KeepSheetWindowEdgeToEdge(colors.background)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 600.dp)
+                .padding(bottom = 22.dp, start = 20.dp, end = 20.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState()),
+                content = content
+            )
+        }
+    }
+}
+
+/** دستگیرهٔ مرجع ۴۰×۴ با همان فضای بالا و پایین. */
+@Composable
+private fun SheetDragHandle(color: Color) {
+    Box(
+        modifier = Modifier
+            .padding(top = 10.dp, bottom = 12.dp)
+            .size(width = 40.dp, height = 4.dp)
+            .clip(RoundedCornerShape(99.dp))
+            .background(color)
+    )
+}
+
+/**
+ * پنجرهٔ dialog شیت را edge-to-edge نگه می‌دارد و contrast scrim اندروید ۱۵+
+ * را خاموش می‌کند تا نوار ناوبری شفاف، رنگ سطح شیت را نشان دهد.
+ */
+@Composable
+private fun KeepSheetWindowEdgeToEdge(color: Color) {
+    val view = LocalView.current
+    SideEffect {
+        val window = findDialogWindow(view) ?: return@SideEffect
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        window.navigationBarColor = android.graphics.Color.TRANSPARENT
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.isNavigationBarContrastEnforced = false
+        }
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightNavigationBars = color.luminance() > 0.5f
+        }
+    }
+}
+
+/** LocalView در نسخه‌های Compose می‌تواند ریشه یا فرزند DialogLayout باشد. */
+private fun findDialogWindow(view: View): Window? {
+    var current: View? = view
+    while (current != null) {
+        val currentView = current
+        (currentView as? DialogWindowProvider)?.let { return it.window }
+        current = currentView.parent as? View
+    }
+    return null
 }
 
 /** هدر شیت — معادل .sheet-header */

@@ -266,8 +266,9 @@ private fun MainShell(state: AppState) {
         val sheet: AppSheetState? = lastSheet
         AppSheet(
             visible = currentSheet != null,
-            // مرجوعی endpoint مالی و غیر-idempotent دارد؛ هنگام ثبت نه با لمس بیرون
-            // و نه با back شیت را نبند تا کاربر تصور نکند عملیات لغو شده است.
+            // مرجوعی endpoint مالی و غیر-idempotent دارد؛ هنگام ثبت gesture/back/outside
+            // را غیرفعال می‌کنیم تا کاربر تصور نکند عملیات لغو شده است.
+            dismissEnabled = sheet !is AppSheetState.InvoiceReturn || !state.invoiceReturnSubmitting,
             onDismissRequest = {
                 if (sheet is AppSheetState.InvoiceReturn && state.invoiceReturnSubmitting) {
                     state.showToast("مرجوعی در حال ثبت است؛ چند لحظه صبر کنید.")
