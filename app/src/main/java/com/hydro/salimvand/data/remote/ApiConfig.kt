@@ -57,8 +57,32 @@ object ApiConfig {
     /** انتشار محصول در تلگرام و بله: POST /products/{id}/publish */
     fun productPublish(productId: String): String = "/products/$productId/publish"
 
-    /** جست‌وجو با بارکد: GET /inventory/barcode/{barcode} */
+    /** جست‌وجو با بارکد: GET /inventory/barcode/{barcode} — API قدیمی قلم انبار؛
+     *  فقط به‌عنوان fallback سرویس می‌شود؛ نمایش محصول از mobileProductBarcode می‌آید. */
     fun barcodeLookup(barcode: String): String = "/inventory/barcode/$barcode"
+
+    // ---- جست‌وجوی هوشمند محصولات (docs/android-product-search-guide) ----
+
+    /**
+     * جست‌وجوی توکن‌محور محصول: GET /mobile/products/search
+     * مستقل از ترتیب کلمات، با نرمال‌سازی فارسی/عربی/ارقام و مرتب‌سازی
+     * «مرتب‌ترین اول». نقش‌های seller/warehouse/accountant و مدیران مجازند و
+     * سقف نرخ ۳۰۰ درخواست در دقیقه دارد (کلاینت با debounce ۳۰۰ms امن است).
+     */
+    const val MOBILE_PRODUCTS_SEARCH = "/mobile/products/search"
+
+    /**
+     * جست‌وجو با بارکد اسکن‌شده: GET /mobile/products/barcode/{barcode}
+     * بارکد ناشناخته خطا نیست: {ok:true, data:null} با HTTP 200 می‌آید تا اپ
+     * خودش حالت «پیدا نشد» را نشان دهد. ارقام فارسی/عربی هم پذیرفته می‌شود.
+     */
+    fun mobileProductBarcode(barcode: String): String = "/mobile/products/barcode/$barcode"
+
+    /** سقف رسمی طول عبارت جست‌وجو — بیشتر، سرور 400 می‌دهد؛ کلاینت همین‌جا می‌بُرد */
+    const val MOBILE_SEARCH_QUERY_LIMIT = 100
+
+    /** سقف رسمی pageSize در جست‌وجوی موبایل */
+    const val MOBILE_SEARCH_PAGE_SIZE_LIMIT = 50
 
     /** تاریخچهٔ تغییرات یک قلم: GET /inventory/items/{id}/transactions */
     fun itemTransactions(inventoryItemId: String): String = "/inventory/items/$inventoryItemId/transactions"

@@ -31,6 +31,8 @@ import com.hydro.salimvand.data.remote.EntityMapper
 import com.hydro.salimvand.data.remote.InventoryDto
 import com.hydro.salimvand.data.remote.InvoiceOptions
 import com.hydro.salimvand.data.remote.JsonPick
+import com.hydro.salimvand.data.remote.MobileProduct
+import com.hydro.salimvand.data.remote.MobileSearchPage
 import com.hydro.salimvand.data.remote.OperationAck
 import com.hydro.salimvand.data.remote.OperationRequest
 import com.hydro.salimvand.data.remote.ProductDto
@@ -2144,19 +2146,77 @@ class SyncRepository(
     suspend fun publishProduct(productId: String) = api.publishProduct(productId)
 
     /**
-     * جست‌وجوی بارکد: اول کش محلی، بعد سرور.
+     * جست‌وجوی بارکد: اول کش محلی، بعد endpoint جدید محصول‌محور (بخش ۴ راهنمای
+     * جست‌وجوی محصول)، بعد مسیر قدیمی قلم انبار برای بک‌اند‌های قبل از endpoint جدید.
      * نتیجهٔ سرور برای دفعات بعد کش می‌شود.
+     *
+     * بارکد ناشناخته در endpoint جدید خطا نیست ({ok:true, data:null}) → مسیر قدیمی
+     * هم یک‌بار امتحان می‌شود (مثلاً کالای پنهان که جست‌وجوی موبایل نمی‌بیند) و در
+     * نهایت null یعنی «پیدا نشد».
      */
     suspend fun lookupBarcode(barcode: String): ProductEntity? {
         catalogDao.productByBarcode(barcode)?.let { return it }
-        val obj = api.barcodeLookup(barcode)
-        if (obj.isEmpty()) return null
-        val mapped = EntityMapper.product(obj, emptyMap(), emptyMap(), buildLocationNames(), System.currentTimeMillis())
+
+        // ۱) endpoint جدید: پاسخ کامل محصول؛ ارقام فارسی/عربی هم سرور نرمال می‌کند.
+        //    فقط 404/405 (مسیر غایب در بک‌اند قدیمی) به مسیر قدیمی می‌افتد؛
+        //    خطاهای دیگر (401/شبکه/500) همان‌طور که هست به فراخواننده پرتاب می‌شوند.
+        val mobile = try {
+            api.mobileProductByBarcode(barcode)
+        } catch (e: ApiException) {
+            if (e.statusCode == 404 || e.statusCode == 405) null else throw e
+        }
+        if (mobile != null) return cacheMobileBarcode(mobile)
+
+        // ۲) مسیر قدیمی؛ خطایش نادیده گرفته می‌شود چون endpoint جدید مرجع است و
+        //    «پیدا نشد» نباید به پیام خطای شبکه تبدیل شود.
+        val legacyObj = runCatching { api.barcodeLookup(barcode) }.getOrNull()
+        if (legacyObj != null && legacyObj.isNotEmpty()) {
+            val mapped = EntityMapper.product(
+                legacyObj, emptyMap(), emptyMap(), buildLocationNames(), System.currentTimeMillis()
+            )
+            if (mapped.id.isNotBlank() || mapped.name.isNotBlank()) {
+                val entity = preservePendingImage(mapped)
+                runCatching { catalogDao.upsertProducts(listOf(entity)) }
+                return entity
+            }
+        }
+        return null
+    }
+
+    /** نتیجهٔ endpoint بارکد موبایل → کش؛ خروجی بدون شناسه/نام نادیده گرفته می‌شود */
+    private suspend fun cacheMobileBarcode(product: MobileProduct): ProductEntity? {
+        val mapped = EntityMapper.mobileProduct(product, System.currentTimeMillis())
         if (mapped.id.isBlank() && mapped.name.isBlank()) return null
         // پاسخ بارکد سرور تاریخ شمسی قیمت را ندارد؛ نباید badge کش‌شده را پاک کند
         val entity = preservePendingImage(mapped)
         runCatching { catalogDao.upsertProducts(listOf(entity)) }
         return entity
+    }
+
+    /**
+     * جست‌وجوی هوشمند محصول: GET /mobile/products/search (بخش ۳ راهنمای جست‌وجوی
+     * محصول). توکن‌محور و مستقل از ترتیب کلمات؛ سرور نرمال‌سازی فارسی/عربی/ارقام و
+     * رتبه‌بندی را انجام می‌دهد. فقط صفحهٔ اول در کش insert-if-absent می‌شود تا
+     * شیت جزئیات و عملیات موجودی برای محصولاتی که هنوز در کش نیستند هم کار کنند؛
+     * ردیف‌های موجودِ کش بازنویسی نمی‌شوند. قفل حساب با فراخواننده است
+     * (withAccountTransition در AppState) — این تابع قفل دوباره نمی‌گیرد.
+     */
+    suspend fun mobileProductSearch(query: String, page: Int = 1): MobileSearchPage {
+        val response = api.mobileProductSearch(q = query.ifBlank { null }, page = page)
+        val entities = response.rows
+            .map { EntityMapper.mobileProduct(it, System.currentTimeMillis()) }
+            .filter { it.id.isNotBlank() && it.name.isNotBlank() }
+        if (page == 1 && entities.isNotEmpty()) {
+            runCatching { catalogDao.insertProductsIfAbsent(entities) }
+                .onFailure { Log.w(TAG, "کش‌کردن نتیجهٔ جست‌وجوی موبایل ناموفق بود: ${safeErrorLabel(it)}") }
+        }
+        return MobileSearchPage(
+            products = entities,
+            page = response.meta.page,
+            pageSize = response.meta.pageSize,
+            total = response.meta.total,
+            totalPages = response.meta.totalPages
+        )
     }
 
     /** مشخصات کامل یک محصول از سرور + به‌روزرسانی کش */

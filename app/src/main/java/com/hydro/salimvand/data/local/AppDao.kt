@@ -134,6 +134,14 @@ interface CatalogDao {
     @Upsert
     suspend fun upsertProducts(items: List<ProductEntity>)
 
+    /**
+     * افزودن نتایج جست‌وجوی موبایل/بارکد بدون بازنویسی: فقط ردیف‌هایی که idشان
+     * در کش نیست اضافه می‌شوند. ردیف‌های موجودِ همگام‌شده (با اطلاعات قفسه، سبد و
+     * تأمین‌کننده) دست‌نخورده می‌مانند تا با دادهٔ کم‌حفظِ endpoint جست‌وجو از بین نروند.
+     */
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertProductsIfAbsent(items: List<ProductEntity>)
+
     @Query("UPDATE products SET deletedAt = :deletedAt WHERE id = :id")
     suspend fun softDeleteProduct(id: String, deletedAt: Long)
 

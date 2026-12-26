@@ -49,6 +49,7 @@ import com.hydro.salimvand.data.SyncStatus
 import com.hydro.salimvand.util.money
 import com.hydro.salimvand.util.moneyRial
 import com.hydro.salimvand.util.normalizeDigits
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -111,6 +112,9 @@ sealed class AppSheetState {
  */
 /** فاصلهٔ نوسازیِ پیوسته (میلی‌ثانیه) — رفتار رِیل‌تایم هنگامی که برنامه جلوی صفحه است */
 private const val REALTIME_POLL_MS = 15_000L
+
+/** مکث تایپ‌به‌تایپ جست‌وجوی محصول طبق قرارداد endpoint (سقف نرخ ۳۰۰ درخواست/دقیقه) */
+private const val MOBILE_SEARCH_DEBOUNCE_MS = 300L
 
 @Stable
 class AppState(private val scope: CoroutineScope) {
@@ -227,10 +231,44 @@ class AppState(private val scope: CoroutineScope) {
 
     /** نتایج جست‌وجوی سروری مشتری */
     var serverCustomersLoading by mutableStateOf(false)
-    var serverSearchLoading by mutableStateOf(false)
-        private set
     var serverCustomers by mutableStateOf<List<Customer>>(emptyList())
         private set
+
+    // ---------- جست‌وجوی هوشمند محصول (GET /mobile/products/search) ----------
+
+    /**
+     * نتایج آنلاین جست‌وجوی محصول به ترتیب مرتبط‌سازی سرور (دقیق‌ترین تطابق
+     * کد/شماره فنی/بارکد ≫ نام ≫ سازگاری خودرو ≫ …). این فهرست فقط وقتی معتبر
+     * است که mobileSearchQuery همان عبارت جاری UI باشد؛ در غیر این صورت
+     * (تعویض عبارت، خطا یا آفلاین) UI روی کش محلی فیلتر می‌کند.
+     */
+    var serverProducts by mutableStateOf<List<Product>>(emptyList())
+        private set
+    /** عبارتی که نتایج فعلی به آن تعلق دارند (نرمال‌شده با ارقام لاتین) */
+    var mobileSearchQuery by mutableStateOf("")
+        private set
+    var mobileSearchLoading by mutableStateOf(false)
+        private set
+    /** دریافت صفحهٔ بعدی نتایج در پس‌زمینه (footer «نتایج بیشتر») */
+    var mobileSearchLoadingMore by mutableStateOf(false)
+        private set
+    var mobileSearchError by mutableStateOf<String?>(null)
+        private set
+    /** تعداد کل نتایج سرور برای عبارت فعلی */
+    var mobileSearchTotal by mutableStateOf(0)
+        private set
+    var mobileSearchTotalPages by mutableStateOf(1)
+        private set
+    /** آخرین صفحهٔ دریافت‌شده از سرور */
+    var mobileSearchPage by mutableStateOf(1)
+        private set
+    /** درست یعنی پاسخ آنلاین نیامده و نمایش از کش محلی است (حالت آفلاین/خطا) */
+    var mobileSearchFromCache by mutableStateOf(false)
+        private set
+
+    private var mobileSearchJob: Job? = null
+    /** شناسهٔ درخواست برای دور ریختن پاسخ دیرهنگام یک عبارت قدیمی */
+    private var mobileSearchRequestId = 0L
 
     // ---------- فاکتور ----------
     val cart = mutableStateListOf<CartLine>()
@@ -1536,7 +1574,7 @@ class AppState(private val scope: CoroutineScope) {
             } catch (_: Exception) {
                 null
             }
-            if (entity != null) return entity.toProduct()
+            if (entity != null) return EntityMapper.productView(entity)
         }
         return null
     }
@@ -2391,7 +2429,7 @@ class AppState(private val scope: CoroutineScope) {
                                 null
                             }
                             if (entity != null) {
-                                found = entity.toProduct()
+                                found = EntityMapper.productView(entity)
                                 break
                             }
                         }
@@ -2425,36 +2463,135 @@ class AppState(private val scope: CoroutineScope) {
     }
 
     /**
-     * جست‌وجو/فیلتر سروری موجودی (قرارداد 5d71ef4 §۶): q، brandId، locationId،
-     * status=low|out. نتیجه در کش Upsert می‌شود و فیلتر محلی UI سر جایش می‌ماند.
+     * جست‌وجوی هوشمند محصول (قرارداد docs/android-product-search-guide):
+     * آنلاین → GET /mobile/products/search با debounce ۳۰۰ms؛ صفحهٔ ۱ کش می‌شود
+     * (insert-if-absent) تا شیت جزئیات/عملیات موجودی برای محصولاتی که در کش نیستند
+     * هم کار کند. آفلاین یا خطا → نمایش از کش محلی با همان نرمال‌سازی سرور
+     * (FaSearch). وقتی آنلاین، ترتیب ردیف‌ها همان رتبه‌بندی سرور است.
      */
-    fun searchServerItems(
-        query: String = "",
-        brandId: String? = null,
-        locationId: String? = null,
-        status: String? = null
-    ) {
+    fun searchMobileProducts(query: String) {
+        val q = query.normalizeDigits().trim().take(ApiConfig.MOBILE_SEARCH_QUERY_LIMIT)
+        if (q.isEmpty()) {
+            mobileSearchJob?.cancel()
+            resetMobileSearchState()
+            return
+        }
+        val repository = repositoryOrNull
+        if (repository == null || authState != AuthState.LOGGED_IN) {
+            // خارج از نشست: هیچ درخواستی نمی‌رود؛ UI روی فیلتر محلی می‌ماند
+            mobileSearchJob?.cancel()
+            resetMobileSearchState()
+            return
+        }
+        if (mobileSearchQuery == q && (serverProducts.isNotEmpty() || mobileSearchLoading)) return
+        mobileSearchJob?.cancel()
+        // debounce ۳۰۰ms طبق قرارداد endpoint (سقف نرخ ۳۰۰ درخواست در دقیقه)
+        mobileSearchJob = scope.launch {
+            delay(MOBILE_SEARCH_DEBOUNCE_MS)
+            runMobileSearch(q, page = 1)
+        }
+    }
+
+    /** دریافت صفحهٔ بعدی نتایج (footer فهرست)؛ ردیف‌های فعلی حفظ می‌شوند */
+    fun loadMoreMobileSearch() {
         val repository = repositoryOrNull ?: return
         if (authState != AuthState.LOGGED_IN) return
+        if (mobileSearchLoading || mobileSearchLoadingMore) return
+        if (mobileSearchFromCache || serverProducts.isEmpty()) return
+        if (mobileSearchPage >= mobileSearchTotalPages) return
+        val query = mobileSearchQuery
+        if (query.isBlank()) return
         val expectedAccountKey = repository.accountKeySnapshot
         scope.launch {
             if (repository.accountKeySnapshot != expectedAccountKey) return@launch
-            serverSearchLoading = true
+            mobileSearchLoadingMore = true
             try {
-                val params = mutableMapOf<String, String>()
-                if (query.isNotBlank()) params["q"] = query.trim()
-                if (!brandId.isNullOrBlank()) params["brandId"] = brandId
-                if (!locationId.isNullOrBlank()) params["locationId"] = locationId
-                if (!status.isNullOrBlank()) params["status"] = status
-                repository.withAccountTransition(expectedAccountKey) { fetchInventoryItems(params) }
+                repository.withAccountTransition(expectedAccountKey) {
+                    val result = this.mobileProductSearch(query, mobileSearchPage + 1)
+                    // اگر عبارت meanwhile عوض شده، صفحهٔ قدیمی دور ریخته می‌شود
+                    if (repository.accountKeySnapshot != expectedAccountKey) return@withAccountTransition
+                    if (mobileSearchQuery != query) return@withAccountTransition
+                    mobileSearchError = null
+                    serverProducts = serverProducts + result.products.map { EntityMapper.productView(it) }
+                    mobileSearchPage = result.page
+                    mobileSearchTotalPages = result.totalPages.coerceAtLeast(1)
+                }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 if (repository.accountKeySnapshot == expectedAccountKey) {
-                    showToast("جست‌وجوی موجودی ناموفق: ${errorMessage(e)}")
+                    mobileSearchError = errorMessage(e)
                 }
             } finally {
-                if (repository.accountKeySnapshot == expectedAccountKey) serverSearchLoading = false
+                if (repository.accountKeySnapshot == expectedAccountKey) {
+                    mobileSearchLoadingMore = false
+                }
             }
         }
+    }
+
+    private suspend fun runMobileSearch(query: String, page: Int) {
+        val repository = repositoryOrNull ?: return
+        val expectedAccountKey = repository.accountKeySnapshot
+        val requestId = ++mobileSearchRequestId
+        if (page == 1) mobileSearchLoading = true else mobileSearchLoadingMore = true
+        try {
+            repository.withAccountTransition(expectedAccountKey) {
+                val result = this.mobileProductSearch(query, page)
+                // پاسخ عبارت/حساب قدیمی دور ریخته می‌شود
+                if (repository.accountKeySnapshot != expectedAccountKey) return@withAccountTransition
+                if (page == 1 && requestId != mobileSearchRequestId) return@withAccountTransition
+                mobileSearchError = null
+                mobileSearchFromCache = false
+                mobileSearchQuery = query
+                val rows = result.products.map { EntityMapper.productView(it) }
+                if (page == 1) {
+                    serverProducts = rows
+                    mobileSearchTotal = result.total
+                } else {
+                    serverProducts = serverProducts + rows
+                }
+                mobileSearchPage = result.page
+                mobileSearchTotalPages = result.totalPages.coerceAtLeast(1)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (repository.accountKeySnapshot == expectedAccountKey && requestId == mobileSearchRequestId) {
+                if (page == 1) {
+                    // آفلاین/خطا: از کش محلی استفاده می‌شود (فیلتر محلی در UI می‌ماند)
+                    mobileSearchError = errorMessage(e)
+                    mobileSearchFromCache = true
+                    mobileSearchQuery = query
+                    serverProducts = emptyList()
+                    mobileSearchTotal = 0
+                    mobileSearchTotalPages = 1
+                    mobileSearchPage = 1
+                } else {
+                    // صفحهٔ بعدی ناموفق: ردیف‌های فعلی حفظ می‌شوند و پیام خطا کنارشان می‌آید
+                    mobileSearchError = errorMessage(e)
+                }
+            }
+        } finally {
+            if (repository.accountKeySnapshot == expectedAccountKey) {
+                if (page == 1) mobileSearchLoading = false else mobileSearchLoadingMore = false
+            }
+        }
+    }
+
+    /** پاک‌کردن کامل حالت جست‌وجوی موبایل — بعد از خروج/تعویض حساب هم فراخوانی می‌شود */
+    private fun resetMobileSearchState() {
+        mobileSearchJob?.cancel()
+        mobileSearchJob = null
+        mobileSearchQuery = ""
+        serverProducts = emptyList()
+        mobileSearchLoading = false
+        mobileSearchLoadingMore = false
+        mobileSearchError = null
+        mobileSearchTotal = 0
+        mobileSearchTotalPages = 1
+        mobileSearchPage = 1
+        mobileSearchFromCache = false
     }
 
     fun searchServerCustomers(query: String) {
@@ -2866,7 +3003,7 @@ class AppState(private val scope: CoroutineScope) {
         barcodeScanFeedback = null
         barcodeScanBusy = false
         serverCustomersLoading = false
-        serverSearchLoading = false
+        resetMobileSearchState()
         isRefreshing = false
         clearVoiceOrder()
         categoriesFromServer = false
@@ -2949,7 +3086,7 @@ class AppState(private val scope: CoroutineScope) {
                 val bootstrapped = repository.hasBootstrapped()
                 if (repository.accountKeySnapshot != expectedAccountKey) return@collect
                 if (list.isNotEmpty() || bootstrapped) {
-                    products = list.map { it.toProduct() }
+                    products = list.map { EntityMapper.productView(it) }
                     dataLoaded = true
                 }
             }
@@ -3451,39 +3588,6 @@ private fun String.farsi(): String {
 
 /** نرمال‌سازی ارقام فارسی/عربی ورودی کاربر به انگلیسی برای پارس عددی */
 private fun String.normDigits(): String = this.normalizeDigits()
-
-private fun ProductEntity.toProduct(): Product = Product(
-    id = id,
-    name = name,
-    code = code,
-    partNumber = partNumber,
-    barcode = barcode,
-    categoryId = categoryId,
-    brand = brand,
-    supplierId = supplierId,
-    supplierName = supplierName,
-    shelf = shelf,
-    warehouse = warehouse,
-    itemId = itemId,
-    buyPrice = buyPrice,
-    sellPrice = sellPrice,
-    stock = stock,
-    minStock = minStock,
-    unit = unit,
-    status = if (status.equals("hidden", ignoreCase = true) || status.equals("inactive", ignoreCase = true)) {
-        ProductStatus.HIDDEN
-    } else {
-        ProductStatus.ACTIVE
-    },
-    isLocalDraft = isLocalDraft,
-    imageUrl = imageUrl,
-    thumbUrl = thumbUrl,
-    basket = basket,
-    basketId = basketId,
-    pendingImagePath = pendingImagePath,
-    description = description,
-    priceUpdatedAtJalali = priceUpdatedAtJalali
-)
 
 private fun ServerInvoiceEntity.toServerInvoice(): ServerInvoice {
     val items = runCatching {

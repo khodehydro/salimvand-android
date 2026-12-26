@@ -81,6 +81,7 @@ import com.hydro.salimvand.data.Product
 import com.hydro.salimvand.data.ProductSort
 import com.hydro.salimvand.data.StockFilter
 import com.hydro.salimvand.data.StockMode
+import com.hydro.salimvand.data.search.FaSearch
 import com.hydro.salimvand.data.voice.VoiceProductMatcher
 import com.hydro.salimvand.data.voice.VoiceSearchQuery
 import com.hydro.salimvand.state.AppSheetState
@@ -206,27 +207,34 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
         }
     }
 
-    // جست‌وجوی سروری (با مکث): نتیجه در کش Upsert و فیلتر محلی هم‌زمان اعمال می‌شود
+    // جست‌وجوی هوشمند سرور (قرارداد docs/android-product-search-guide): مکث
+    // تایپ ۳۰۰ms داخل خود state مدیریت می‌شود؛ آفلاین/خطا → فیلتر محلی روی کش.
     LaunchedEffect(query) {
         val q = query.normalizeDigits().trim()
         // دست‌کاری دستی عبارت (نه نتیجهٔ صوتی) حالت جست‌وجوی صوتی را تمام می‌کند
         if (voiceQuery != null && q != voiceQuery) voiceQuery = null
-        if (q.length >= 2 && state.authState == AuthState.LOGGED_IN) {
-            kotlinx.coroutines.delay(600)
-            state.searchServerItems(query = q)
-        }
+        state.searchMobileProducts(q)
     }
 
     // بخش فیلتر روی Main thread اجرا می‌شود. نسخهٔ قبلی در حلقهٔ تک‌تک محصول‌ها
     // کل فهرست قفسه‌ها را filter می‌کرد؛ برای کاتالوگ بزرگ، لود و اسکرول را سنگین
     // می‌کرد. lookup قفسه یک‌بار ساخته می‌شود و سپس membership آن O(1) است.
+    val q = query.normalizeDigits().trim()
+    // نتایج آنلاین فقط وقتی نمایش داده می‌شوند که به همین عبارت تعلق داشته باشند؛
+    // در غیر این صورت (مکث debounce، خطا یا آفلاین) کش محلی فیلتر می‌شود.
+    val serverActive = q.isNotEmpty() &&
+        state.mobileSearchQuery == q &&
+        !state.mobileSearchFromCache
+
     val shelvesSnapshot = state.shelves.toList()
     val categoriesSnapshot = state.categories.toList()
     val categoriesById = remember(categoriesSnapshot) { categoriesSnapshot.associateBy(Category::id) }
     val filterResult = remember(
         state.products,
+        state.serverProducts,
         shelvesSnapshot,
-        query,
+        serverActive,
+        q,
         categoryId,
         stockFilter,
         shelfFilter,
@@ -234,7 +242,6 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
         sort,
         voiceQuery
     ) {
-        val q = query.normalizeDigits().trim()
         val spoken = voiceQuery
         val matchingShelfValues = if (shelfFilter == "all") {
             emptySet()
@@ -249,6 +256,11 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
         // کالا باشند («شمع پژو» یعنی شمع‌های پژو، نه هر کالای پژو). فقط اگر با
         // اشتراک کامل چیزی پیدا نشد، نزدیک‌ترین‌ها نشان داده می‌شوند تا کاربر به
         // بن‌بست نخورد — با اطلاع‌رسانی در UI (voiceRelaxed).
+        //
+        // وقتی نتایج آنلاین برای همین عبارت فعال است، مچر محلی صوتی کنار گذاشته
+        // می‌شود؛ موتور سرور (مترادف «شاگرد≡راست»، غلط یک‌حرفی، کلمهٔ چسبیده و
+        // نرمال‌سازی ارقام) خودش قوی‌تر جواب می‌دهد. مچر محلی فقط در حالت
+        // آفلاین/خطا به کار می‌آید.
         val voiceHaystack: (Product) -> VoiceProductMatcher.Haystack = { product ->
             VoiceProductMatcher.Haystack(
                 name = product.name,
@@ -257,7 +269,7 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
                 partNumber = product.partNumber
             )
         }
-        val voiceMatch = spoken?.let { phrase ->
+        val voiceMatch = spoken?.takeIf { !serverActive }?.let { phrase ->
             val strict = VoiceProductMatcher.matchAll(
                 query = phrase,
                 products = state.products,
@@ -275,29 +287,35 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
             }
         }
         val voiceList = voiceMatch?.products
-        val list = voiceList ?: state.products.filter { product ->
-            val matchesQuery = q.isEmpty() ||
-                product.name.contains(q, ignoreCase = true) ||
-                product.code.contains(q, ignoreCase = true) ||
-                product.partNumber.contains(q, ignoreCase = true) ||
-                product.barcode.contains(q, ignoreCase = true) ||
-                product.brand.contains(q, ignoreCase = true) ||
-                product.shelf.contains(q, ignoreCase = true) ||
-                product.basket.contains(q, ignoreCase = true)
-            val matchesCategory = categoryId == "all" || product.categoryId == categoryId
-            val matchesBrand = brandFilter == "all" || product.brand == brandFilter
-            val matchesStock = when (stockFilter) {
-                StockFilter.ALL -> true
-                StockFilter.LOW -> product.stock > 0 && product.stock <= product.minStock
-                StockFilter.OUT -> product.stock <= 0
+        val list = voiceList ?: if (serverActive) {
+            // نتایج آنلاین موتور جست‌وجوی سرور — در بخش ۳ راهنما ترتیب همان رتبه‌بندی است
+            state.serverProducts
+        } else {
+            // حالت آفلاین/خطا: همان قرارداد توکنی سرور روی کش محلی اجرا می‌شود
+            // (هر توکن باید جایی در نام/کد/شماره فنی/بارکد/برند باشد).
+            state.products.filter { product ->
+                val matchesQuery = q.isEmpty() || FaSearch.matchesAllTokens(
+                    q, product.name, product.code, product.partNumber, product.barcode,
+                    product.brand, product.shelf, product.basket
+                )
+                val matchesCategory = categoryId == "all" || product.categoryId == categoryId
+                val matchesBrand = brandFilter == "all" || product.brand == brandFilter
+                val matchesStock = when (stockFilter) {
+                    StockFilter.ALL -> true
+                    StockFilter.LOW -> product.stock > 0 && product.stock <= product.minStock
+                    StockFilter.OUT -> product.stock <= 0
+                }
+                val matchesShelf = shelfFilter == "all" ||
+                    product.shelf == shelfFilter || product.shelf in matchingShelfValues
+                matchesQuery && matchesCategory && matchesBrand && matchesStock && matchesShelf
             }
-            val matchesShelf = shelfFilter == "all" ||
-                product.shelf == shelfFilter || product.shelf in matchingShelfValues
-            matchesQuery && matchesCategory && matchesBrand && matchesStock && matchesShelf
         }
-        // در حالت صوتی ترتیب بر اساس میزان تطبیق با گفتهٔ کاربر است، نه فیلتر مرتب‌سازی
-        val ordered = if (spoken != null) list else when (sort) {
-            ProductSort.NAME -> list.sortedBy { it.name }
+        // وقتی نتایج آنلاین است، ترتیب همان رتبه‌بندی مرتبط‌سازی سرور می‌ماند؛
+        // در حالت صوتی ترتیب بر اساس میزان تطبیق با گفتهٔ کاربر است.
+        val ordered = if (spoken != null && !serverActive) {
+            list
+        } else when (sort) {
+            ProductSort.NAME -> if (serverActive) list else list.sortedBy { it.name }
             ProductSort.STOCK -> list.sortedByDescending { it.stock }
             ProductSort.PRICE -> list.sortedByDescending { it.sellPrice }
         }
@@ -592,34 +610,79 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
                     }
                 }
 
+                // جست‌وجوی آنلاین در جریان است (نتیجهٔ سرور هنوز برای این عبارت نیامده)
+                if (q.isNotEmpty() && state.mobileSearchLoading) {
+                    item(key = "mobile-search-loading") {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Search,
+                                contentDescription = null,
+                                tint = colors.text2,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "در حال جست‌وجو در سرور…",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colors.text2
+                            )
+                        }
+                    }
+                }
+
                 item {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 6.dp, bottom = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "${filtered.size.num()} کالا",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = colors.text
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "برای تغییر موجودی روی + یا − بزنید",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = colors.text3
-                        )
-                        Spacer(modifier = Modifier.weight(1f))
-                        SquareIconButton(
-                            icon = Icons.Outlined.Refresh,
-                            onClick = { state.refreshProducts() },
-                            contentDescription = "به‌روزرسانی",
-                            size = 30.dp,
-                            tint = colors.text2,
-                            background = colors.surface3,
-                            modifier = Modifier.rotate(if (state.isRefreshing) refreshAngle else 0f)
-                        )
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 6.dp, bottom = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = when {
+                                    serverActive -> "${state.mobileSearchTotal.num()} کالا"
+                                    else -> "${filtered.size.num()} کالا"
+                                },
+                                style = MaterialTheme.typography.titleMedium,
+                                color = colors.text
+                            )
+                            if (q.isNotEmpty()) {
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = when {
+                                        serverActive -> "نتایج سرور"
+                                        else -> "از کش محلی"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = colors.text3
+                                )
+                            }
+                            Spacer(modifier = Modifier.weight(1f))
+                            SquareIconButton(
+                                icon = Icons.Outlined.Refresh,
+                                onClick = { state.refreshProducts() },
+                                contentDescription = "به‌روزرسانی",
+                                size = 30.dp,
+                                tint = colors.text2,
+                                background = colors.surface3,
+                                modifier = Modifier.rotate(if (state.isRefreshing) refreshAngle else 0f)
+                            )
+                        }
+                        // حالت آفلاین/خطای صفحهٔ اول: توضیح اینکه چرا نتایج از کش آمده
+                        if (state.mobileSearchFromCache) {
+                            state.mobileSearchError?.let { message ->
+                                Text(
+                                    text = "جست‌وجوی سرور ناموفق بود؛ نتایج کش محلی نشان داده می‌شود ($message)",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = colors.text3
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -627,10 +690,18 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
                     item {
                         EmptyState(
                             icon = Icons.Outlined.Search,
-                            message = "کالایی با این فیلترها پیدا نشد.",
-                            hint = if (voiceQuery != null)
-                                "با میکروفون دوباره و شمرده‌تر بگویید، یا فیلترها را تغییر دهید."
-                            else "فیلترها را تغییر دهید یا عبارت جست‌وجو را پاک کنید."
+                            message = when {
+                                serverActive -> "کالایی با این عبارت در سرور پیدا نشد."
+                                q.isNotEmpty() -> "کالایی با این عبارت در کش محلی پیدا نشد."
+                                else -> "کالایی با این فیلترها پیدا نشد."
+                            },
+                            hint = when {
+                                voiceQuery != null ->
+                                    "با میکروفون دوباره و شمرده‌تر بگویید، یا فیلترها را تغییر دهید."
+                                serverActive ->
+                                    "عبارت کوتاه‌تر یا واژه‌های دیگری از نام/کد/بارکد کالا را امتحان کنید."
+                                else -> "فیلترها را تغییر دهید یا عبارت جست‌وجو را پاک کنید."
+                            }
                         )
                     }
                 } else {
@@ -658,7 +729,67 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
                         )
                     }
                 }
+
+                // صفحه‌بندی نتایج آنلاین: رسیدن به انتهای فهرست، صفحهٔ بعد را می‌گیرد.
+                // کلید بر پایهٔ شمارهٔ صفحه است تا پس از هر صفحهٔ جدید دوباره تریگر شود.
+                if (serverActive && filtered.isNotEmpty() &&
+                    state.mobileSearchPage < state.mobileSearchTotalPages
+                ) {
+                    item(key = "mobile-search-load-more-${state.mobileSearchPage}") {
+                        LaunchedEffect(Unit) { state.loadMoreMobileSearch() }
+                        SearchLoadMoreRow(
+                            loading = state.mobileSearchLoadingMore,
+                            failed = state.mobileSearchError != null,
+                            onRetry = { state.loadMoreMobileSearch() }
+                        )
+                    }
+                }
             }
+        }
+    }
+}
+
+/** ردیف پایین فهرست نتایج آنلاین: دریافت خودکار صفحهٔ بعد با تلاش دوبارهٔ دستی روی خطا */
+@Composable
+private fun SearchLoadMoreRow(
+    loading: Boolean,
+    failed: Boolean,
+    onRetry: () -> Unit
+) {
+    val colors = LocalAppColors.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 6.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        when {
+            loading -> Text(
+                text = "در حال دریافت نتایج بیشتر…",
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.text2
+            )
+            failed -> {
+                Text(
+                    text = "دریافت نتایج بیشتر ناموفق بود",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.text3
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+                Text(
+                    text = "تلاش دوباره",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.danger,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.clickable { onRetry() }
+                )
+            }
+            else -> Text(
+                text = "برای مشاهدهٔ نتایج بیشتر اسکرول کنید",
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.text3
+            )
         }
     }
 }

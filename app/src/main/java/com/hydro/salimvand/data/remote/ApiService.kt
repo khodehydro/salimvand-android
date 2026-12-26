@@ -13,6 +13,7 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.serializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import okhttp3.MediaType.Companion.toMediaType
@@ -316,8 +317,70 @@ class ApiService(private val store: SecureStore) {
         )
     }
 
-    /** جست‌وجو با بارکد: GET /inventory/barcode/{barcode}. */
+    /** جست‌وجو با بارکد: GET /inventory/barcode/{barcode} — مسیر قدیمی (fallback) */
     suspend fun barcodeLookup(barcode: String): JsonObject = get(ApiConfig.barcodeLookup(barcode))
+
+    // ------------------------------------------------------------------ جست‌وجوی هوشمند موبایل
+
+    /**
+     * جست‌وجوی هوشمند محصولات: GET /mobile/products/search
+     * پاسخ پوشش استاندارد دارد ولی متا (صفحه‌بندی و توکن‌ها) هم‌سطح data است؛
+     * پس برخلاف get<T>، بدنه اینجا یک‌جا خوانده و data/meta جداگانه decode می‌شوند.
+     */
+    suspend fun mobileProductSearch(
+        q: String?,
+        page: Int = 1,
+        pageSize: Int = 24,
+        inStock: Boolean? = null,
+        categoryId: String? = null,
+        brandId: String? = null,
+        status: String? = null
+    ): MobileSearchResponse {
+        val params = buildMap<String, String> {
+            // سقف قرارداد ۱۰۰ کاراکتر است؛ بیشتر، سرور 400 می‌دهد — همین‌جا می‌بُریم
+            if (!q.isNullOrBlank()) put("q", q.trim().take(ApiConfig.MOBILE_SEARCH_QUERY_LIMIT))
+            put("page", page.coerceAtLeast(1).toString())
+            put("pageSize", pageSize.coerceIn(1, ApiConfig.MOBILE_SEARCH_PAGE_SIZE_LIMIT).toString())
+            if (inStock == true) put("inStock", "true")
+            if (!categoryId.isNullOrBlank()) put("categoryId", categoryId)
+            if (!brandId.isNullOrBlank()) put("brandId", brandId)
+            if (!status.isNullOrBlank()) put("status", status)
+        }
+        val raw = responseBodyOrThrow(
+            call(buildUrl(ApiConfig.MOBILE_PRODUCTS_SEARCH, params), "GET", null)
+        )
+        val root = if (raw.isBlank()) JsonObject(emptyMap()) else json.parseToJsonElement(raw)
+        val rows = json.decodeFromJsonElement(
+            json.serializersModule.serializer<List<MobileProduct>>(),
+            dataNode(root)
+        )
+        val metaNode = (root as? JsonObject)?.get("meta")
+        val meta = metaNode?.let {
+            runCatching {
+                json.decodeFromJsonElement(json.serializersModule.serializer<MobileSearchMeta>(), it)
+            }.getOrNull()
+        } ?: MobileSearchMeta(page = page, pageSize = pageSize)
+        return MobileSearchResponse(rows = rows, meta = meta)
+    }
+
+    /**
+     * جست‌وجوی محصول با بارکد اسکن‌شده: GET /mobile/products/barcode/{barcode}
+     * بارکد ناشناخته با {ok:true, data:null} و HTTP 200 می‌آید → null برمی‌گردد
+     * (خطا حساب نمی‌شود)؛ خطای شبکه/احراز همان‌طور که هست پرتاب می‌شود.
+     */
+    suspend fun mobileProductByBarcode(barcode: String): MobileProduct? {
+        val encoded = URLEncoder.encode(barcode, "UTF-8")
+        val raw = responseBodyOrThrow(
+            call(ApiConfig.url(ApiConfig.mobileProductBarcode(encoded)), "GET", null)
+        )
+        if (raw.isBlank()) return null
+        val node = dataNode(json.parseToJsonElement(raw))
+        if (node is JsonNull) return null
+        return json.decodeFromJsonElement(
+            json.serializersModule.serializer<MobileProduct>(),
+            node
+        )
+    }
 
     /** تاریخچهٔ تغییرات یک قلم: GET /inventory/items/{id}/transactions */
     suspend fun itemTransactions(itemId: String): List<JsonElement> = rows(ApiConfig.itemTransactions(itemId))

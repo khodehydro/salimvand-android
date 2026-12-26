@@ -3,6 +3,7 @@ package com.hydro.salimvand.data.remote
 import com.hydro.salimvand.data.CategoryIcon
 import com.hydro.salimvand.data.InventorySummary
 import com.hydro.salimvand.data.Product
+import com.hydro.salimvand.data.ProductStatus
 import com.hydro.salimvand.data.PriceHistoryEntry
 import com.hydro.salimvand.data.StockTransaction
 import com.hydro.salimvand.data.local.BrandEntity
@@ -202,6 +203,100 @@ object EntityMapper {
             isLocalDraft = false
         )
     }
+
+    /**
+     * نگاشت ردیف جست‌وجوی هوشمند موبایل (GET /mobile/products/search و
+     * /mobile/products/barcode/{barcode}) به موجودیت کش.
+     *
+     * این ردیف‌ها محصول‌محورند و اطلاعات قفسه/مکان/تأمین‌کننده ندارند؛ در مخزن
+     * فقط وقتی در کش نیستند insert می‌شوند (CatalogDao.insertProductsIfAbsent)
+     * تا ردیف کاملِ همگام‌شده از /inventory/items بازنویسی نشود.
+     *
+     * مبالغ طبق قرارداد سرور رشتهٔ عددی ریال‌اند (مقادیر BigInt) و با
+     * toLongOrNull خوانده می‌شوند؛ واحد پول ریال است و تبدیل به تومان فقط در UI.
+     */
+    fun mobileProduct(raw: MobileProduct, now: Long): ProductEntity {
+        val item = raw.items.firstOrNull()
+        val primaryImage = raw.images.firstOrNull { it.isPrimary } ?: raw.images.firstOrNull()
+        // imageUrl مطلق است، اما path نسبی هم می‌آید؛ هر دو با absImageUrl به URL کامل تبدیل می‌شوند
+        val directImage = primaryImage?.imageUrl?.takeIf { it.isNotBlank() } ?: primaryImage?.path
+        val imageUrl = absImageUrl(directImage)
+        val thumb = absImageUrl(primaryImage?.thumbUrl)
+        val sellPrice = item?.salePrice?.toLongOrNull() ?: raw.price?.toLongOrNull() ?: 0L
+        val buyPrice = item?.purchasePrice?.toLongOrNull() ?: 0L
+        val brand = raw.brands.firstOrNull()?.name?.takeIf { it.isNotBlank() }
+            ?: item?.brand?.name.orEmpty()
+        return ProductEntity(
+            id = raw.id,
+            name = raw.name,
+            code = raw.code,
+            partNumber = raw.partNumber.orEmpty(),
+            barcode = item?.barcode.orEmpty(),
+            categoryId = raw.category?.id.orEmpty(),
+            brand = brand,
+            // جست‌وجوی موبایل قفسه/مکان/تأمین‌کننده نمی‌دهد؛ خالی می‌ماند تا cache واقعی حفظ شود
+            shelf = "",
+            warehouse = "",
+            basket = "",
+            basketId = "",
+            supplierId = "",
+            supplierName = "",
+            buyPrice = buyPrice,
+            sellPrice = sellPrice,
+            priceUpdatedAtJalali = com.hydro.salimvand.util.Jalali.fromIso(raw.priceUpdatedAt),
+            stock = raw.totalQuantity,
+            minStock = item?.minStock ?: 0,
+            unit = "عدد",
+            status = raw.status.ifBlank { "active" },
+            itemId = item?.id.orEmpty(),
+            locationId = "",
+            imageUrl = imageUrl,
+            thumbUrl = thumb.ifBlank { thumbFromImageUrl(imageUrl) },
+            description = "",
+            updatedAt = now,
+            deletedAt = null,
+            isLocalDraft = false
+        )
+    }
+
+    /**
+     * نگاشت موجودیت کش به مدل رابط کاربری — نقطهٔ واحد نگاشت ProductEntity→Product
+     * (هم برای observerهای Room و هم برای نتایج جست‌وجوی موبایل).
+     */
+    fun productView(entity: ProductEntity): Product = Product(
+        id = entity.id,
+        name = entity.name,
+        code = entity.code,
+        partNumber = entity.partNumber,
+        barcode = entity.barcode,
+        categoryId = entity.categoryId,
+        brand = entity.brand,
+        supplierId = entity.supplierId,
+        supplierName = entity.supplierName,
+        shelf = entity.shelf,
+        warehouse = entity.warehouse,
+        itemId = entity.itemId,
+        buyPrice = entity.buyPrice,
+        sellPrice = entity.sellPrice,
+        stock = entity.stock,
+        minStock = entity.minStock,
+        unit = entity.unit,
+        status = if (entity.status.equals("hidden", ignoreCase = true) ||
+            entity.status.equals("inactive", ignoreCase = true)
+        ) {
+            ProductStatus.HIDDEN
+        } else {
+            ProductStatus.ACTIVE
+        },
+        isLocalDraft = entity.isLocalDraft,
+        imageUrl = entity.imageUrl,
+        thumbUrl = entity.thumbUrl,
+        basket = entity.basket,
+        basketId = entity.basketId,
+        pendingImagePath = entity.pendingImagePath,
+        description = entity.description,
+        priceUpdatedAtJalali = entity.priceUpdatedAtJalali
+    )
 
     /**
      * رویدادهای `product` در Sync Pull فقط snapshot کاتالوگ‌اند؛ موجودی، قیمت،
