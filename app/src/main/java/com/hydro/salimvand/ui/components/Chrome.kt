@@ -325,7 +325,7 @@ fun BottomNav(
             val flatTopY = protrusion.toPx()
             val bottomY = size.height
             val cx = w / 2f
-            val hillHalf = 44.dp.toPx()
+            val hillHalf = 43.5.dp.toPx()
 
             val path = Path().apply {
                 moveTo(0f, flatTopY + 24.dp.toPx())
@@ -336,14 +336,14 @@ fun BottomNav(
                     x3 = 25.dp.toPx(), y3 = flatTopY
                 )
                 lineTo(cx - hillHalf, flatTopY)
-                // گنبد وسط: دو Bézier نرم تا رأس مرکزی (بدون سکوی تخت)
+                // گنبد وسط — اعداد دقیق مسیر مرجع: دهانهٔ ۸۷ (از ۱۲۰ تا ۲۰۷)، کنترل‌های ۱۵ و ۲۵٫۵، رأس در مرکز
                 cubicTo(
                     x1 = cx - hillHalf + 15.dp.toPx(), y1 = flatTopY,
-                    x2 = cx - 25.dp.toPx(), y2 = 0f,
+                    x2 = cx - 25.5.dp.toPx(), y2 = 0f,
                     x3 = cx, y3 = 0f
                 )
                 cubicTo(
-                    x1 = cx + 25.dp.toPx(), y1 = 0f,
+                    x1 = cx + 25.5.dp.toPx(), y1 = 0f,
                     x2 = cx + hillHalf - 15.dp.toPx(), y2 = flatTopY,
                     x3 = cx + hillHalf, y3 = flatTopY
                 )
@@ -448,13 +448,13 @@ fun BottomNav(
             }
         }
 
-        // دکمهٔ مرکزی اسکن — ۵۵×۵۵، رأسش ۳٫۵ بالاتر از گنبد نیست؛ ‎۴dp‎ پایین‌تر از رأس گنبد می‌نشیند
+        // دکمهٔ مرکزی اسکن — ۵۵×۵۵؛ در مرجع رأسش ۳٫۵ پایین‌تر از رأس گنبد است
         val centerItem = items.firstOrNull { it.center }
         if (centerItem != null) {
             Box(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
-                    .offset(y = 4.dp)
+                    .offset(y = 3.5.dp)
                     .size(55.dp)
                     .shadow(elevation = 8.dp, shape = CircleShape, clip = false)
                     .bouncyClick(scale = 0.9f, onClick = {

@@ -69,6 +69,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Color
@@ -434,9 +435,22 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
                                     moveTo(0f, 0f)
                                     lineTo(w, 0f)
                                     lineTo(w, sheetBottomY - corner)
-                                    quadraticBezierTo(w, sheetBottomY, w - corner, sheetBottomY)
+                                    // گوشه‌های پایین کمان دایره‌ای واقعی‌اند: border-radius
+                                    // مرجع (0 0 30 30) یک دایرهٔ دقیق r=30 است، نه
+                                    // تقریب Bézier درجه‌دو که در میانهٔ کمان ~۱٫۳dp خطا داشت
+                                    arcTo(
+                                        rect = Rect(w - corner * 2f, sheetBottomY - corner * 2f, w, sheetBottomY),
+                                        startAngleDegrees = 0f,
+                                        sweepAngleDegrees = 90f,
+                                        forceMoveTo = false
+                                    )
                                     lineTo(corner, sheetBottomY)
-                                    quadraticBezierTo(0f, sheetBottomY, 0f, sheetBottomY - corner)
+                                    arcTo(
+                                        rect = Rect(0f, sheetBottomY - corner * 2f, corner * 2f, sheetBottomY),
+                                        startAngleDegrees = 90f,
+                                        sweepAngleDegrees = 90f,
+                                        forceMoveTo = false
+                                    )
                                     close()
                                 }
                                 drawPath(

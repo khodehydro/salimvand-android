@@ -25,7 +25,7 @@ object Dimens {
     val HeaderHeight = 57.dp
     val NavHeight = 62.dp
     /** ارتفاع قوسِ وسط داک بالای نوار — در مرجع فقط ۱۴٫۵ از ۷۷ ارتفاع نوار (WalletApp) */
-    val NavHillHeight = 15.dp
+    val NavHillHeight = 14.5.dp
     /** ارتفاع کامل لایهٔ شناور منو روی محتوا (نوار + قوس وسط)؛ پایین آن تا ناوبری سیستم ادامه دارد */
     val NavOverlayHeight = 92.dp
     val BottomSafeSpace = 136.dp
