@@ -289,10 +289,10 @@ data class BottomNavItemData(
 /**
  * داک پایینی — پورت مستقیم مسیر SVG مرجع در WalletApp.tsx:
  * `M41 706C41 691 50 682 66 682H161C176 682 179 667.5 204.5 667.5S233 682 248 682H348…`
- * یعنی نوار تمام‌عرضِ چسبیده به پایین صفحه با گوشه‌های بالایی نرمِ ۴۵، قوس وسطِ
- * فقط ۱۴٫۵ بالاتر از لبهٔ تخت (بدون سکوی تخت — یک گنبد نرم) و گوشه‌های
- * پایینیِ ۴۵ که کف صفحه را پر می‌کنند. ارتفاع کامل مسیر ۱۱۲ است تا قوس پایین
- * با قوس بالا تداخل نکند. روی اندروید اینست ناوبری سیستم به
+ * یعنی نوار تمام‌عرضِ چسبیده به پایین صفحه با گوشه‌های بالایی افقیِ ۴۵ و
+ * ارتفاع قوسِ ۳۰، قوس وسطِ فقط ۱۴٫۵ بالاتر از لبهٔ تخت (بدون سکوی تخت — یک گنبد نرم)
+ * و گوشه‌های پایینیِ ۴۵ که کف صفحه را پر می‌کنند. ارتفاع کامل مسیر ۹۲ است تا
+ * منو به نوار ناوبری سیستم نزدیک بماند. روی اندروید اینست ناوبری سیستم به
  * پایین آن اضافه می‌شود تا لایم با ناوبری سیستم ادغام شود و ردیف آیتم‌ها
  * بالای آن بایستد. دایرهٔ مرکزی ۵۵ با گرادیان شعاعی ‎#8b9d27→#475209→#1c2402‎
  * و حلقهٔ موج ۲٫۴ ثانیه‌ای (با تأخیر شروع ۱٫۵s) عین مرجع است.
@@ -334,7 +334,7 @@ fun BottomNav(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            // ارتفاع کافی برای قوس‌های ۴۵ بالا و پایین؛ inset فقط امتداد پایین را اضافه می‌کند.
+            // ارتفاع قبلی برای نزدیک ماندن به نوار سیستم؛ inset فقط امتداد پایین را اضافه می‌کند.
             .height(Dimens.NavOverlayHeight + navInset)
             .webEnter(delayMillis = 300, durationMillis = 800, fromY = 110.dp, easing = Motion.WebNav)
     ) {
@@ -345,17 +345,19 @@ fun BottomNav(
             val bottomY = size.height
             val cx = w / 2f
             val hillHalf = 43.5.dp.toPx()
-            val topCorner = Dimens.RadiusNavTop.toPx()
-            // کنترلِ منحنی به نسبت مرجع؛ باعث می‌شود هر دو گوشه نرم و متقارن باشند.
-            val cornerControl = topCorner * 0.375f
+            val topCornerX = Dimens.RadiusNavTop.toPx()
+            val topCornerY = Dimens.RadiusNavTopVertical.toPx()
+            // کنترل‌های منحنی به نسبت مرجع؛ انحنای افقی ۴۵ بدون افزایش فاصلهٔ منو.
+            val cornerControlX = topCornerX * 0.375f
+            val cornerControlY = topCornerY * 0.375f
 
             val path = Path().apply {
-                moveTo(0f, flatTopY + topCorner)
-                // گوشهٔ بالای چپ: انحنای ۴۵ با کنترل‌های متناسب
+                moveTo(0f, flatTopY + topCornerY)
+                // گوشهٔ بالای چپ: انحنای افقی ۴۵ با کنترل‌های متناسب
                 cubicTo(
-                    x1 = 0f, y1 = flatTopY + cornerControl,
-                    x2 = cornerControl, y2 = flatTopY,
-                    x3 = topCorner, y3 = flatTopY
+                    x1 = 0f, y1 = flatTopY + cornerControlY,
+                    x2 = cornerControlX, y2 = flatTopY,
+                    x3 = topCornerX, y3 = flatTopY
                 )
                 lineTo(cx - hillHalf, flatTopY)
                 // گنبد وسط — اعداد دقیق مسیر مرجع: دهانهٔ ۸۷ (از ۱۲۰ تا ۲۰۷)، کنترل‌های ۱۵ و ۲۵٫۵، رأس در مرکز
@@ -369,12 +371,12 @@ fun BottomNav(
                     x2 = cx + hillHalf - 15.dp.toPx(), y2 = flatTopY,
                     x3 = cx + hillHalf, y3 = flatTopY
                 )
-                lineTo(w - topCorner, flatTopY)
+                lineTo(w - topCornerX, flatTopY)
                 // گوشهٔ بالای راست — کنترل y باید به سمت پایین باشد تا قوس کامل شود
                 cubicTo(
-                    x1 = w - cornerControl, y1 = flatTopY,
-                    x2 = w, y2 = flatTopY + cornerControl,
-                    x3 = w, y3 = flatTopY + topCorner
+                    x1 = w - cornerControlX, y1 = flatTopY,
+                    x2 = w, y2 = flatTopY + cornerControlY,
+                    x3 = w, y3 = flatTopY + topCornerY
                 )
                 lineTo(w, bottomY - 45.dp.toPx())
                 // گوشهٔ پایین راست (۴۵×۴۵ با کنترل‌های ۱۷/۲۸ مرجع)
@@ -390,7 +392,7 @@ fun BottomNav(
                     x2 = 0f, y2 = bottomY - 17.dp.toPx(),
                     x3 = 0f, y3 = bottomY - 45.dp.toPx()
                 )
-                lineTo(0f, flatTopY + topCorner)
+                lineTo(0f, flatTopY + topCornerY)
                 close()
             }
             drawPath(path, Zeynx.Accent)

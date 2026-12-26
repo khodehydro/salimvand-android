@@ -28,8 +28,10 @@ object Dimens {
     val RadiusSheet = 30.dp
     /** آیتم ناوبری — ۱۱ */
     val RadiusNavItem = 11.dp
-    /** گوشه‌های بالای داک — انحنای نرم و واضح ۴۵ */
+    /** گوشه‌های بالای داک — انحنای افقی ۴۵ */
     val RadiusNavTop = 45.dp
+    /** ارتفاع قوس بالای داک؛ ۳۰ برای نزدیک ماندن منو به نوار ناوبری سیستم */
+    val RadiusNavTopVertical = 30.dp
 
     // --- شعاع‌های دقیق مرجع برای کاربردهای خاص ---
     /** گوشهٔ پایین پوسته (.hero) — ۳۰ */
@@ -71,8 +73,8 @@ object Dimens {
     val NavHeight = 62.dp
     /** ارتفاع قوسِ وسط داک بالای نوار — در مرجع فقط ۱۴٫۵ از ۷۷ ارتفاع نوار (WalletApp) */
     val NavHillHeight = 14.5.dp
-    /** ارتفاع کامل لایهٔ شناور منو؛ برای قوس‌های ۴۵ بالا و پایین کافی و بدون تداخل */
-    val NavOverlayHeight = 112.dp
+    /** ارتفاع کامل لایهٔ شناور منو؛ بدون فاصلهٔ اضافی از نوار ناوبری سیستم */
+    val NavOverlayHeight = 92.dp
     /** فضای محتوا بالای داک + inset، با همان حاشیهٔ امن قبلی */
-    val BottomSafeSpace = 156.dp
+    val BottomSafeSpace = 136.dp
 }
