@@ -1,11 +1,5 @@
 package com.hydro.salimvand.ui
 import com.hydro.salimvand.ui.icons.DropIcons
-import androidx.compose.foundation.Canvas
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.unit.dp
-import com.hydro.salimvand.ui.theme.Zeynx
 
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.background
@@ -206,81 +200,11 @@ private fun MainShell(state: AppState) {
             createProductListState.firstVisibleItemScrollOffset > 2
     }
 
-    // ---- ادغام واقعی هدر و پوستهٔ کارت در یک سطح واحد ----
-    // یک Canvas در ریشه، از بالای صفحه (حاشیهٔ وضعیت) تا پایین پوستهٔ هیرو کشیده
-    // می‌شود؛ هدر شفاف است و ProductsScreen فقط حباب‌ها را روی همین سطح می‌کشد.
-    // ارتفاع هیرو با onSizeChanged گزارش و با اسکرول، سطح هم‌زمان با لبهٔ پایین
-    // هیرو جمع می‌شود — دیگر دو گرادیانِ جدا با درزِ وسط نداریم.
-    var headerHeightPx by remember { mutableStateOf(0) }
-    var heroHeightPx by remember { mutableStateOf(0) }
-    val heroScrollPx = when {
-        state.tab != AppTab.PRODUCTS -> heroHeightPx
-        productsListState.firstVisibleItemIndex == 0 ->
-            productsListState.firstVisibleItemScrollOffset
-        else -> heroHeightPx
-    }
-    val visibleHeroPx = (heroHeightPx - heroScrollPx).coerceAtLeast(0)
-    val bandHeightPx = headerHeightPx + visibleHeroPx
-    val hasHeroBand = state.tab == AppTab.PRODUCTS && visibleHeroPx > 0 && heroHeightPx > 0
-
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(colors.background)
     ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            if (bandHeightPx > 0) {
-                val w = size.width
-                val tabPx = 20.dp.toPx()
-                val cornerPx = 30.dp.toPx()
-                val bandHeightF = bandHeightPx.toFloat()
-                val sheetBottomPx = if (hasHeroBand) bandHeightF - tabPx else bandHeightF
-                val bandPath = Path().apply {
-                    moveTo(0f, 0f)
-                    lineTo(w, 0f)
-                    lineTo(w, sheetBottomPx - cornerPx)
-                    quadraticBezierTo(w, sheetBottomPx, w - cornerPx, sheetBottomPx)
-                    lineTo(cornerPx, sheetBottomPx)
-                    quadraticBezierTo(0f, sheetBottomPx, 0f, sheetBottomPx - cornerPx)
-                    close()
-                }
-                drawPath(
-                    bandPath,
-                    brush = Brush.verticalGradient(
-                        colors = listOf(
-                            Zeynx.LimeHeroTop,
-                            Zeynx.HeroSecond,
-                            Zeynx.HeroThird,
-                            Zeynx.LimeHeroBottom
-                        ),
-                        startY = 0f,
-                        endY = sheetBottomPx.toFloat()
-                    )
-                )
-                if (hasHeroBand) {
-                    // زبانهٔ شورون — همان مسیر Bézier هیرو، روی لبهٔ پایین همین سطح واحد
-                    val cx = w / 2f
-                    val tabTopY = sheetBottomPx - 1.dp.toPx()
-                    val tabBottomY = tabTopY + 19.dp.toPx()
-                    val tabHalfPx = 38.dp.toPx()
-                    val tabPath = Path().apply {
-                        moveTo(cx - tabHalfPx, tabTopY)
-                        cubicTo(
-                            x1 = cx - 22.dp.toPx(), y1 = tabTopY,
-                            x2 = cx - 20.dp.toPx(), y2 = tabBottomY,
-                            x3 = cx, y3 = tabBottomY
-                        )
-                        cubicTo(
-                            x1 = cx + 20.dp.toPx(), y1 = tabBottomY,
-                            x2 = cx + 22.dp.toPx(), y2 = tabTopY,
-                            x3 = cx + tabHalfPx, y3 = tabTopY
-                        )
-                        close()
-                    }
-                    drawPath(tabPath, Zeynx.TabLime)
-                }
-            }
-        }
         // در APIهای edge-to-edge، adjustResize به‌تنهایی تضمین نمی‌کند که محتوای
         // Compose از IME فاصله بگیرد. این inset مرکزی همهٔ فرم‌های تب‌ها و ناوبری
         // پایین را در فضای قابل مشاهده نگه می‌دارد.
@@ -289,17 +213,20 @@ private fun MainShell(state: AppState) {
                 .fillMaxSize()
                 .imePadding()
         ) {
-            AppHeader(
-                title = "سلیم‌وند",
-                subtitle = headerSubtitle,
-                darkTheme = state.darkTheme,
-                onToggleTheme = { state.toggleTheme() },
-                pendingCount = state.pendingCount + state.openConflictCount,
-                onPendingClick = { state.openSheet(AppSheetState.Queue) },
-                onLogout = { state.logout() },
-                elevated = headerElevated,
-                modifier = Modifier.onSizeChanged { headerHeightPx = it.height }
-            )
+            // در تب محصولات، هدر بخش بالاییِ والدِ واحدِ پوسته است (داخل ProductsScreen)؛
+            // در دو تب دیگر هدر مستقل روی بدنه نمایش داده می‌شود
+            if (state.tab != AppTab.PRODUCTS) {
+                AppHeader(
+                    title = "سلیم‌وند",
+                    subtitle = headerSubtitle,
+                    darkTheme = state.darkTheme,
+                    onToggleTheme = { state.toggleTheme() },
+                    pendingCount = state.pendingCount + state.openConflictCount,
+                    onPendingClick = { state.openSheet(AppSheetState.Queue) },
+                    onLogout = { state.logout() },
+                    elevated = headerElevated
+                )
+            }
 
             Box(
                 modifier = Modifier
@@ -314,7 +241,7 @@ private fun MainShell(state: AppState) {
                     label = "tabContent"
                 ) { tab ->
                     when (tab) {
-                        AppTab.PRODUCTS -> ProductsScreen(state, productsListState, onHeroHeight = { heroHeightPx = it })
+                        AppTab.PRODUCTS -> ProductsScreen(state, productsListState)
                         AppTab.INVOICE -> InvoiceScreen(state, invoiceListState)
                         AppTab.CREATE -> CreateProductScreen(state, createProductListState)
                     }

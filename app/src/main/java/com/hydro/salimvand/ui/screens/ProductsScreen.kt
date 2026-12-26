@@ -29,6 +29,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -72,7 +73,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -96,6 +96,7 @@ import com.hydro.salimvand.state.AppSheetState
 import com.hydro.salimvand.state.AppTab
 import com.hydro.salimvand.state.AppState
 import com.hydro.salimvand.state.AuthState
+import com.hydro.salimvand.ui.components.AppHeader
 import com.hydro.salimvand.ui.components.AppCard
 import com.hydro.salimvand.ui.components.AppDivider
 import com.hydro.salimvand.ui.components.AppFilterChip
@@ -131,7 +132,7 @@ private data class VoiceFilterProducts(
 
 /** تب ۱: محصولات و موجودی */
 @Composable
-fun ProductsScreen(state: AppState, listState: LazyListState, onHeroHeight: (Int) -> Unit = {}) {
+fun ProductsScreen(state: AppState, listState: LazyListState) {
     var query by rememberSaveable { mutableStateOf("") }
     var categoryId by rememberSaveable { mutableStateOf("all") }
     var stockFilter by rememberSaveable { mutableStateOf(StockFilter.ALL) }
@@ -388,46 +389,73 @@ fun ProductsScreen(state: AppState, listState: LazyListState, onHeroHeight: (Int
                     }
                 }
             } else {
-                // ============ کارت لایم موجودی + برآمدگی زیر آن (عین تصویر مرجع) ============
+                // ============ والد واحدِ بالا: هدر + کارت داخلی + فلاشر در یک ویو (عین تصویر مرجع) ============
                 effectiveSummary.let { summary ->
                     item(key = "hero") {
                         var heroExpanded by remember { mutableStateOf(false) }
-                        Column(
+                        // والد واحدِ بالای صفحه: یک Box با یک Canvas پس‌زمینه و سه بخش —
+                        // بالا محتوای هدر، میانه کارت داخلی، پایین فلاشر. این سه بخش روی
+                        // یک سطح واحدند و با هم اسکرول می‌شوند؛ دیگر هدر و کارت دو ویوی
+                        // جدا نیستند که فقط کنار هم چسبیده باشند.
+                        Box(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .animateContentSize(tween(durationMillis = 500, easing = Motion.WebSpring))
                         ) {
-                            // پوستهٔ اصلی روی سطح واحدِ AppRoot کشیده می‌شود (Canvas ریشه)؛
-                            // اینجا فقط حباب‌ها و کارت داخلی روی همان سطح می‌نشینند و
-                            // فلاشرِ وسطِ پایینش جزو همان پوسته است و با منحنی‌های
-                            // Bézier نرم از پایینِ پوسته وارد بخش تیره می‌شود.
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .onSizeChanged { onHeroHeight(it.height) }
-                            ) {
-                                val blobTransition = rememberInfiniteTransition(label = "heroBlobs")
-                                val blobProgress by blobTransition.animateFloat(
-                                    initialValue = 0f,
-                                    targetValue = 1f,
-                                    animationSpec = infiniteRepeatable(
-                                        animation = tween(durationMillis = 7000, easing = Motion.WebEaseInOut),
-                                        repeatMode = RepeatMode.Reverse
-                                    ),
-                                    label = "blobOne"
+                            val blobTransition = rememberInfiniteTransition(label = "heroBlobs")
+                            val blobProgress by blobTransition.animateFloat(
+                                initialValue = 0f,
+                                targetValue = 1f,
+                                animationSpec = infiniteRepeatable(
+                                    animation = tween(durationMillis = 7000, easing = Motion.WebEaseInOut),
+                                    repeatMode = RepeatMode.Reverse
+                                ),
+                                label = "blobOne"
+                            )
+                            val blobProgressTwo by blobTransition.animateFloat(
+                                initialValue = 1f,
+                                targetValue = 0f,
+                                animationSpec = infiniteRepeatable(
+                                    animation = tween(durationMillis = 7000, easing = Motion.WebEaseInOut),
+                                    repeatMode = RepeatMode.Reverse
+                                ),
+                                label = "blobTwo"
+                            )
+                            Canvas(modifier = Modifier.matchParentSize()) {
+                                val w = size.width
+                                val tabHeight = 20.dp.toPx()
+                                val sheetBottomY = size.height - tabHeight
+                                val corner = 30.dp.toPx()
+                                val cx = w / 2f
+
+                                // پوستهٔ واحدِ والد (.hero مرجع): از بالای صفحه تا لبهٔ پایین،
+                                // گوشه‌های پایینِ ۳۰ و گرادیان ۱۶۰درجهٔ مرجع
+                                val shellPath = Path().apply {
+                                    moveTo(0f, 0f)
+                                    lineTo(w, 0f)
+                                    lineTo(w, sheetBottomY - corner)
+                                    quadraticBezierTo(w, sheetBottomY, w - corner, sheetBottomY)
+                                    lineTo(corner, sheetBottomY)
+                                    quadraticBezierTo(0f, sheetBottomY, 0f, sheetBottomY - corner)
+                                    close()
+                                }
+                                drawPath(
+                                    shellPath,
+                                    brush = Brush.linearGradient(
+                                        colors = listOf(
+                                            Zeynx.LimeHeroTop,
+                                            Zeynx.HeroSecond,
+                                            Zeynx.HeroThird,
+                                            Zeynx.LimeHeroBottom
+                                        ),
+                                        start = Offset(0f, 0f),
+                                        end = Offset(w * 0.9f, sheetBottomY)
+                                    )
                                 )
-                                val blobProgressTwo by blobTransition.animateFloat(
-                                    initialValue = 1f,
-                                    targetValue = 0f,
-                                    animationSpec = infiniteRepeatable(
-                                        animation = tween(durationMillis = 7000, easing = Motion.WebEaseInOut),
-                                        repeatMode = RepeatMode.Reverse
-                                    ),
-                                    label = "blobTwo"
-                                )
-                                Canvas(modifier = Modifier.matchParentSize()) {
-                                    val w = size.width
-// حباب‌های نورانی هیرو (.hero span) با انیمیشن float ‏۷s
+
+                                // حباب‌های نورانی هیرو (.hero span) با انیمیشن float ‏۷s؛
+                                // داخل همان پوسته بریده می‌شوند تا از گوشه‌ها بیرون نزنند
+                                clipPath(shellPath) {
                                     val blobRadiusBase = 110.dp.toPx()
                                     val blobOneCenter = Offset(
                                         w - 50.dp.toPx() - 40.dp.toPx() * blobProgress,
@@ -458,13 +486,47 @@ fun ProductsScreen(state: AppState, listState: LazyListState, onHeroHeight: (Int
                                         center = blobTwoCenter
                                     )
                                 }
+
+                                // زبانهٔ فلاشر — مسیر دقیق SVG مرجع روی لبهٔ پایین پوسته:
+                                // M0 0C16 0 18 19 38 19S60 0 76 0Z
+                                val tabTopY = sheetBottomY - 1.dp.toPx()
+                                val tabBottomY = tabTopY + 19.dp.toPx()
+                                val tabHalfPx = 38.dp.toPx()
+                                val tabPath = Path().apply {
+                                    moveTo(cx - tabHalfPx, tabTopY)
+                                    cubicTo(
+                                        x1 = cx - 22.dp.toPx(), y1 = tabTopY,
+                                        x2 = cx - 20.dp.toPx(), y2 = tabBottomY,
+                                        x3 = cx, y3 = tabBottomY
+                                    )
+                                    cubicTo(
+                                        x1 = cx + 20.dp.toPx(), y1 = tabBottomY,
+                                        x2 = cx + 22.dp.toPx(), y2 = tabTopY,
+                                        x3 = cx + tabHalfPx, y3 = tabTopY
+                                    )
+                                    close()
+                                }
+                                drawPath(tabPath, Zeynx.TabLime)
+                            }
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                // ۱) بالا — محتوای هدر
+                                AppHeader(
+                                    title = "سلیم‌وند",
+                                    subtitle = "موجودی و کاتالوگ کالا",
+                                    darkTheme = state.darkTheme,
+                                    onToggleTheme = { state.toggleTheme() },
+                                    pendingCount = state.pendingCount + state.openConflictCount,
+                                    onPendingClick = { state.openSheet(AppSheetState.Queue) },
+                                    onLogout = { state.logout() }
+                                )
+                                // ۲) میانه — کارت داخلی
                                 Column(
                                     modifier = Modifier.padding(
                                         start = 17.dp,
                                         end = 17.dp,
                                         top = 10.dp,
-                                        // ۱۷ نوار لایم زیر کارت + ۲۰ زبانهٔ شورونِ پوسته
-                                        bottom = 37.dp
+                                        // ۱۷ نوار پوسته زیر کارت، تا لبهٔ پایین پوسته
+                                        bottom = 17.dp
                                     )
                                 ) {
                                     InventorySummaryCard(
@@ -479,13 +541,12 @@ fun ProductsScreen(state: AppState, listState: LazyListState, onHeroHeight: (Int
                                         onRefresh = { state.refreshProducts() }
                                     )
                                 }
-                                // شورون وسط زبانهٔ پوسته — در مرجع دکمهٔ گسترش کارت است
+                                // ۳) پایین — فلاشر: زبانهٔ پوسته و دکمهٔ باز/بسته‌کردن کارت
                                 // (چرخش ۱۸۰ درجه و رشد هم‌زمان هیرو/کارت با فنر WebSpring)
                                 Box(
                                     modifier = Modifier
-                                        .align(Alignment.BottomCenter)
-                                        .offset(y = (-1).dp)
-                                        .size(width = 76.dp, height = 20.dp)
+                                        .fillMaxWidth()
+                                        .height(20.dp)
                                         .bouncyClick(scale = 0.96f) { heroExpanded = !heroExpanded },
                                     contentAlignment = Alignment.Center
                                 ) {
