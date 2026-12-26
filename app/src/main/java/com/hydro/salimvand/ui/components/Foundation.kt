@@ -1,6 +1,8 @@
 package com.hydro.salimvand.ui.components
 
+import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -26,8 +28,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
@@ -35,7 +40,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -66,6 +73,44 @@ fun Modifier.bouncyClick(
             enabled = enabled,
             onClick = onClick
         )
+}
+
+/** ورودِ هم‌سبک مرجع وب (anim-down/up/pop/slide/nav در WalletApp.tsx):
+ * از opacity صفر و جابه‌جایی/مقیاس آغازین با ایزینگ و تأخیر مشخص وارد می‌شود. */
+@Composable
+fun Modifier.webEnter(
+    delayMillis: Int = 0,
+    durationMillis: Int = 700,
+    fromX: Dp = 0.dp,
+    fromY: Dp = 0.dp,
+    fromScale: Float = 1f,
+    easing: Easing = Motion.WebSheet
+): Modifier {
+    val density = LocalDensity.current
+    val fromXPx = with(density) { fromX.toPx() }
+    val fromYPx = with(density) { fromY.toPx() }
+    return composed {
+        var started by remember { mutableStateOf(false) }
+        LaunchedEffect(Unit) { started = true }
+        val progress by animateFloatAsState(
+            targetValue = if (started) 1f else 0f,
+            animationSpec = tween(
+                durationMillis = durationMillis,
+                delayMillis = delayMillis,
+                easing = easing
+            ),
+            label = "webEnter"
+        )
+        val remaining = 1f - progress
+        val animatedScale = fromScale + (1f - fromScale) * progress
+        this.graphicsLayer {
+            alpha = progress
+            translationX = fromXPx * remaining
+            translationY = fromYPx * remaining
+            scaleX = animatedScale
+            scaleY = animatedScale
+        }
+    }
 }
 
 /** کارت استاندارد — معادل .card در پنل وب */

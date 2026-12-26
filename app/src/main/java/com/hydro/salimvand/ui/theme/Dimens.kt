@@ -9,10 +9,10 @@ object Dimens {
     val RadiusChip = 12.dp
     val RadiusPill = 13.dp
     val RadiusThumb = 14.dp
-    val RadiusSheet = 28.dp
+    val RadiusSheet = 30.dp
     val RadiusNavItem = 11.dp
 
-    val ScreenPadding = 20.dp
+    val ScreenPadding = 17.dp
     val CardPadding = 11.dp
     val GapSmall = 4.dp
     val GapCard = 8.dp
@@ -20,13 +20,13 @@ object Dimens {
 
     val ControlMinHeight = 48.dp
     val ChipMinHeight = 34.dp
-    val IconButtonSize = 44.dp
+    val IconButtonSize = 33.dp
     val SquareButtonSize = 34.dp
-    val HeaderHeight = 58.dp
-    val NavHeight = 72.dp
-    /** ارتفاع قوسِ وسط داک بالای نوار (فضای بیرون‌زدگی دکمهٔ مرکزی) */
-    val NavHillHeight = 30.dp
+    val HeaderHeight = 57.dp
+    val NavHeight = 62.dp
+    /** ارتفاع قوسِ وسط داک بالای نوار — در مرجع فقط ۱۴٫۵ از ۷۷ ارتفاع نوار (WalletApp) */
+    val NavHillHeight = 15.dp
     /** ارتفاع کامل لایهٔ شناور منو روی محتوا (نوار + قوس وسط)؛ پایین آن تا ناوبری سیستم ادامه دارد */
-    val NavOverlayHeight = 102.dp
-    val BottomSafeSpace = 150.dp
+    val NavOverlayHeight = 92.dp
+    val BottomSafeSpace = 136.dp
 }

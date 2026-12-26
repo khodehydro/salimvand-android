@@ -7,10 +7,18 @@ import android.graphics.SurfaceTexture
 import android.view.TextureView
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -18,6 +26,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -66,6 +75,8 @@ import com.hydro.salimvand.ui.scanner.BarcodeCameraController
 import com.hydro.salimvand.ui.scanner.ScanFeedbackEffects
 import com.hydro.salimvand.ui.theme.Dimens
 import com.hydro.salimvand.ui.theme.LocalAppColors
+import com.hydro.salimvand.ui.theme.Motion
+import com.hydro.salimvand.ui.theme.Zeynx
 import com.hydro.salimvand.util.fa
 import com.hydro.salimvand.util.moneyRial
 
@@ -214,7 +225,18 @@ fun BarcodeScanContent(state: AppState) {
 
         // پیش‌نمایش دوربین
         if (permissionGranted && cameraEnabled) {
-            Box(
+            // خط اسکن متحرک — .finder i در مرجع: رفت‌وبرگشت ۱٫۶s با ease-in-out
+            val scanTransition = rememberInfiniteTransition(label = "scanLine")
+            val scanProgress by scanTransition.animateFloat(
+                initialValue = 0f,
+                targetValue = 1f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 1600, easing = Motion.WebEaseInOut),
+                    repeatMode = RepeatMode.Reverse
+                ),
+                label = "scanLineProgress"
+            )
+            BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(16f / 9f)
@@ -252,13 +274,23 @@ fun BarcodeScanContent(state: AppState) {
                         }
                     }
                 )
-                // نشانهٔ ناحیهٔ خواندن — مثل دستگاه‌های بارکدخوان فروشگاهی
+                // قاب دیدگیر (finder) و خط اسکن متحرک — معادل .finder مرجع:
+                // قاب با حاشیهٔ ۲px لایم و شعاع ۲۸، خط بین ۱۸px تا نزدیک انتها بالا و پایین می‌رود
                 Box(
                     modifier = Modifier
+                        .align(Alignment.Center)
+                        .fillMaxSize()
+                        .padding(horizontal = 26.dp, vertical = 18.dp)
+                        .border(2.dp, Zeynx.LimeCard, RoundedCornerShape(28.dp))
+                )
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .offset(y = 18.dp + (maxHeight - 38.dp) * scanProgress)
                         .fillMaxWidth()
-                        .padding(horizontal = 26.dp)
+                        .padding(horizontal = 40.dp)
                         .height(2.dp)
-                        .background(colors.brand300)
+                        .background(Zeynx.LimeCard)
                 )
                 Text(
                     text = "بارکد را داخل خط وسط نگه دارید",

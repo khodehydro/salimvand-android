@@ -1,8 +1,14 @@
 package com.hydro.salimvand.ui.components
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,6 +30,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -135,8 +143,9 @@ fun SquareIconButton(
     }
 }
 
-/** دکمهٔ آیکونِ هدر — مربع مشکی با آیکون لایم، عین دکمه‌های بالای تصویر مرجع.
- *  [badgeCount] بزرگ‌تر از صفر به‌صورت نقطهٔ قرمز روی گوشه نمایش داده می‌شود. */
+/** دکمهٔ آیکونِ هدر — پورت مستقیم .dark-btn تصویر مرجع: مربع ۳۳×۳۳ با
+ * شعاع ۱۱ و پس‌زمینهٔ #1b1f0c، آیکون لایمِ ۱۷. [badgeCount] بزرگ‌تر از صفر
+ * نقطهٔ قرمزِ ۵px مرجع (top:8px/right:9px) با پالس ۱٫۶ ثانیه‌ای است. */
 @Composable
 fun HeaderIconButton(
     icon: ImageVector,
@@ -144,29 +153,50 @@ fun HeaderIconButton(
     modifier: Modifier = Modifier,
     contentDescription: String? = null,
     badgeCount: Int = 0,
-    badgeColor: Color = Color(0xFFFF4B4B)
+    badgeColor: Color = Color(0xFFFF5449)
 ) {
     Box(
         modifier = modifier
             .size(Dimens.IconButtonSize)
-            .clip(RoundedCornerShape(13.dp))
+            .clip(RoundedCornerShape(11.dp))
             .background(Zeynx.Black)
-            .bouncyClick(scale = 0.93f, onClick = onClick)
+            .bouncyClick(scale = 0.9f, onClick = onClick)
     ) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Icon(
                 imageVector = icon,
                 contentDescription = contentDescription,
                 tint = Zeynx.LimeCard,
-                modifier = Modifier.size(20.dp)
+                modifier = Modifier.size(17.dp)
             )
         }
         if (badgeCount > 0) {
+            // حلقهٔ پالس نقطهٔ اعلان — معادل @keyframes pulse ‏(۱٫۶s) در مرجع
+            val pulseTransition = rememberInfiniteTransition(label = "badgePulse")
+            val pulse by pulseTransition.animateFloat(
+                initialValue = 0f,
+                targetValue = 1f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 1600),
+                    repeatMode = RepeatMode.Restart
+                ),
+                label = "badgePulseValue"
+            )
             Box(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .padding(top = 7.dp, end = 7.dp)
-                    .size(8.dp)
+                    .padding(top = 8.dp, end = 9.dp)
+                    .size(5.dp)
+                    .scale(1f + pulse * 2.2f)
+                    .alpha((1f - pulse) * 0.7f)
+                    .clip(RoundedCornerShape(99.dp))
+                    .border(1.dp, badgeColor, RoundedCornerShape(99.dp))
+            )
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 8.dp, end = 9.dp)
+                    .size(5.dp)
                     .clip(RoundedCornerShape(99.dp))
                     .background(badgeColor)
             )

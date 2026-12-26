@@ -2,7 +2,12 @@ package com.hydro.salimvand.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -42,12 +47,18 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -56,14 +67,19 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.hydro.salimvand.R
 import com.hydro.salimvand.ui.theme.Dimens
 import com.hydro.salimvand.ui.theme.LocalAppColors
 import com.hydro.salimvand.ui.theme.Motion
 import com.hydro.salimvand.ui.theme.Zeynx
+import kotlinx.coroutines.delay
 
-/** هدر اپلیکیشن — ناحیهٔ لایم بالای تصویر مرجع: آواتار دایره‌ای و نام در ابتدا، دو دکمهٔ مشکی در انتها */
+/** هدر اپلیکیشن — پورت هدر مرجع (WalletApp.renderHeader):
+ * آواتار ۳۵ در ‎x=16‎، نام ۱۱٫۵/۵۰۰ و هندل ۹٫۵، دو دکمهٔ تیرهٔ ۳۳×۳۳ با فاصلهٔ ۷
+ * در انتهای ردیف؛ ورود با anim-down (از ‎-18px‎، ‌‏.۷s). */
 @Composable
 fun AppHeader(
     title: String,
@@ -83,7 +99,7 @@ fun AppHeader(
             .fillMaxWidth()
             .background(
                 Brush.verticalGradient(
-                    listOf(Zeynx.LimeHeroTop, Zeynx.LimeHeroBottom)
+                    listOf(Zeynx.LimeHeroTop, Zeynx.HeroSecond)
                 )
             )
     ) {
@@ -92,18 +108,19 @@ fun AppHeader(
                 .statusBarsPadding()
                 .fillMaxWidth()
                 .heightIn(min = Dimens.HeaderHeight)
-                .padding(start = 20.dp, end = 16.dp, top = 6.dp, bottom = 10.dp),
+                .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 10.dp)
+                .webEnter(durationMillis = 700, fromY = (-18).dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             // آواتار دایره‌ای ابتدای هدر — لمس آن خروج از حساب است (دکمهٔ خروج جداگانه در تصویر نیست)
             Box(
                 modifier = Modifier
-                    .size(42.dp)
+                    .size(35.dp)
                     .clip(CircleShape)
                     .background(Zeynx.Black)
                     .then(
                         if (onLogout != null) {
-                            Modifier.bouncyClick(scale = 0.93f) { onLogout() }
+                            Modifier.bouncyClick(scale = 0.9f) { onLogout() }
                         } else Modifier
                     ),
                 contentAlignment = Alignment.Center
@@ -114,20 +131,27 @@ fun AppHeader(
                     contentScale = ContentScale.Fit,
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(9.dp)
+                        .padding(7.dp)
                 )
             }
-            Spacer(modifier = Modifier.width(11.dp))
+            Spacer(modifier = Modifier.width(7.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = title,
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontSize = 12.sp,
+                        lineHeight = 14.sp,
+                        fontWeight = FontWeight.Medium
+                    ),
                     color = Zeynx.OnLime,
                     maxLines = 1
                 )
                 Text(
                     text = subtitle,
-                    style = MaterialTheme.typography.labelSmall,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 9.5.sp,
+                        lineHeight = 12.sp
+                    ),
                     color = Zeynx.OnLimeMuted,
                     maxLines = 1
                 )
@@ -138,7 +162,7 @@ fun AppHeader(
                 onClick = onToggleTheme,
                 contentDescription = "تغییر پوسته"
             )
-            Spacer(modifier = Modifier.width(9.dp))
+            Spacer(modifier = Modifier.width(7.dp))
             // دکمهٔ همگام‌سازی — مربع مشکی با آیکون لایم و نقطهٔ قرمز (جای دکمهٔ زنگ تصویر مرجع)
             HeaderIconButton(
                 icon = Icons.Outlined.Sync,
@@ -184,12 +208,16 @@ data class BottomNavItemData(
 )
 
 /**
- * داک پایینی — لایهٔ شناور روی محتوا (عین مرجع): هیچ محدوده‌ای برایش در چیدمان
- * کنار گذاشته نمی‌شود؛ محتوا پشتش تا پایین صفحه کشیده می‌شود و لایمِ داک تا
- * لبهٔ پایین صفحه، داخل ناوبری سیستم موبایل، ادامه دارد و با آن ادغام می‌شود.
- * چهار آیتم با آیکون بالای برچسب (انتخاب‌شده مشکی و پُر، بقیه سبزِ کدر) و
- * دکمهٔ دایره‌ای زیتونیِ اسکن در مرکز که از قوس وسط نوار بیرون زده است.
- * فراخوان باید آن را با align در پایینِ والدِ تمام‌صفحه قرار دهد.
+ * داک پایینی — پورت مستقیم مسیر SVG مرجع در WalletApp.tsx:
+ * `M41 706C41 691 50 682 66 682H161C176 682 179 667.5 204.5 667.5S233 682 248 682H348…`
+ * یعنی نوار تمام‌عرضِ چسبیده به پایین صفحه با گوشه‌های بالایی ۲۵، قوس وسطِ
+ * فقط ۱۴٫۵ بالاتر از لبهٔ تخت (بدون سکوی تخت — یک گنبد نرم) و گوشه‌های
+ * پایینیِ ۴۵ که کف صفحه را پر می‌کنند. روی اندروید اینست ناوبری سیستم به
+ * پایین آن اضافه می‌شود تا لایم با ناوبری سیستم ادغام شود و ردیف آیتم‌ها
+ * بالای آن بایستد. دایرهٔ مرکزی ۵۵ با گرادیان شعاعی ‎#8b9d27→#475209→#1c2402‎
+ * و حلقهٔ موج ۲٫۴ ثانیه‌ای (با تأخیر شروع ۱٫۵s) عین مرجع است.
+ * ورود کل داک با anim-nav: از ‎translateY(110px)‎، ‏.۸s با تأخیر ‎.۳s‎.
+ * فراخواند باید آن را با align در پایینِ والدِ تمام‌صفحه قرار دهد.
  */
 @Composable
 fun BottomNav(
@@ -198,75 +226,102 @@ fun BottomNav(
 ) {
     val haptics = rememberAppHaptics()
     val barHeight = Dimens.NavHeight
-    // فضای بالای نوار برای قوس وسط و بیرون‌زدگی دکمهٔ مرکزی (مطابق مرجع)
+    // ارتفاع قوس وسط بالای نوار — در مرجع ۱۴٫۵ (NavHillHeight)
     val protrusion = Dimens.NavHillHeight
     // ارتفاع ناوبری سیستم: لایم داک تا پایین فیزیکی صفحه کشیده می‌شود و با
-    // ناوبری سیستم ادغام می‌شود؛ فقط ردیف آیتم‌ها به اندازهٔ آن بالا می‌نشیند
+    // ناوبری سیستم ادغام می‌شود؛ ردیف آیتم‌ها به اندازهٔ آن بالا می‌نشیند
     val navInset = with(LocalDensity.current) {
         WindowInsets.navigationBars.getBottom(this).toDp()
     }
+
+    // حلقهٔ موج دکمهٔ مرکزی — .fab:before با انیمیشن wave ‏۲٫۴s و تأخیر ۱٫۵s
+    var ringReady by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        delay(1500)
+        ringReady = true
+    }
+    val ringTransition = rememberInfiniteTransition(label = "fabWave")
+    val ringProgress by ringTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 2400),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "fabWaveProgress"
+    )
 
     Box(
         modifier = modifier
             .fillMaxWidth()
             .height(barHeight + protrusion + navInset)
+            .webEnter(delayMillis = 300, durationMillis = 800, fromY = 110.dp, easing = Motion.WebNav)
     ) {
-        // نوار لایم یک شکل واحدِ کاستوم است: گوشه‌های گرد در هر چهار طرف و
-        // لبهٔ بالایی با دو منحنی Bézier نرم در وسط به سمت دکمهٔ مرکزی بالا می‌رود
+        // مسیر دقیق SVG مرجع، با مختصات dp متناظر با بوم ۳۳۲تایی طرح اصلی
         Canvas(modifier = Modifier.matchParentSize()) {
             val w = size.width
-            val barTopY = protrusion.toPx()
-            val barBottomY = size.height
-            val barLeft = 15.dp.toPx()
-            val barRight = w - barLeft
-            val corner = 32.dp.toPx()
+            val flatTopY = protrusion.toPx()
+            val bottomY = size.height
             val cx = w / 2f
-            val hillHeight = 20.dp.toPx()
-            val hillTopY = barTopY - hillHeight
-            val plateauHalf = 48.dp.toPx()
-            val shoulder = 44.dp.toPx()
-            val hillStartX = cx - plateauHalf - shoulder
-            val hillEndX = cx + plateauHalf + shoulder
+            val hillHalf = 44.dp.toPx()
 
             val path = Path().apply {
-                moveTo(barLeft + corner, barTopY)
-                // لبهٔ بالا تا شروع قوس وسط
-                lineTo(hillStartX, barTopY)
-                // قوس نرمِ صعودی تا سکوی وسط
+                moveTo(0f, flatTopY + 24.dp.toPx())
+                // گوشهٔ بالای چپ: از لبهٔ چپ تا لبهٔ تخت (۲۵×۲۴)
                 cubicTo(
-                    x1 = hillStartX + shoulder * 0.9f, y1 = barTopY,
-                    x2 = cx - plateauHalf, y2 = hillTopY,
-                    x3 = cx - plateauHalf + shoulder * 0.3f, y3 = hillTopY
+                    x1 = 0f, y1 = flatTopY + 9.dp.toPx(),
+                    x2 = 9.dp.toPx(), y2 = flatTopY,
+                    x3 = 25.dp.toPx(), y3 = flatTopY
                 )
-                lineTo(cx + plateauHalf - shoulder * 0.3f, hillTopY)
-                // قوس نرمِ نزولی
+                lineTo(cx - hillHalf, flatTopY)
+                // گنبد وسط: دو Bézier نرم تا رأس مرکزی (بدون سکوی تخت)
                 cubicTo(
-                    x1 = cx + plateauHalf, y1 = hillTopY,
-                    x2 = hillEndX - shoulder * 0.9f, y2 = barTopY,
-                    x3 = hillEndX, y3 = barTopY
+                    x1 = cx - hillHalf + 15.dp.toPx(), y1 = flatTopY,
+                    x2 = cx - 25.dp.toPx(), y2 = 0f,
+                    x3 = cx, y3 = 0f
                 )
-                lineTo(barRight - corner, barTopY)
-                quadraticBezierTo(barRight, barTopY, barRight, barTopY + corner)
-                lineTo(barRight, barBottomY - corner)
-                quadraticBezierTo(barRight, barBottomY, barRight - corner, barBottomY)
-                lineTo(barLeft + corner, barBottomY)
-                quadraticBezierTo(barLeft, barBottomY, barLeft, barBottomY - corner)
-                lineTo(barLeft, barTopY + corner)
-                quadraticBezierTo(barLeft, barTopY, barLeft + corner, barTopY)
+                cubicTo(
+                    x1 = cx + 25.dp.toPx(), y1 = 0f,
+                    x2 = cx + hillHalf - 15.dp.toPx(), y2 = flatTopY,
+                    x3 = cx + hillHalf, y3 = flatTopY
+                )
+                lineTo(w - 25.dp.toPx(), flatTopY)
+                // گوشهٔ بالای راست
+                cubicTo(
+                    x1 = w - 9.dp.toPx(), y1 = flatTopY,
+                    x2 = w, y2 = flatTopY,
+                    x3 = w, y3 = flatTopY + 24.dp.toPx()
+                )
+                lineTo(w, bottomY - 45.dp.toPx())
+                // گوشهٔ پایین راست (۴۵×۴۵ با کنترل‌های ۱۷/۲۸ مرجع)
+                cubicTo(
+                    x1 = w, y1 = bottomY - 17.dp.toPx(),
+                    x2 = w - 17.dp.toPx(), y2 = bottomY,
+                    x3 = w - 45.dp.toPx(), y3 = bottomY
+                )
+                lineTo(45.dp.toPx(), bottomY)
+                // گوشهٔ پایین چپ
+                cubicTo(
+                    x1 = 17.dp.toPx(), y1 = bottomY,
+                    x2 = 0f, y2 = bottomY - 17.dp.toPx(),
+                    x3 = 0f, y3 = bottomY - 45.dp.toPx()
+                )
+                lineTo(0f, flatTopY + 24.dp.toPx())
                 close()
             }
             drawPath(path, Zeynx.LimeCard)
         }
 
-        // ردیف آیتم‌ها روی بدنهٔ نوار
+        // ردیف آیتم‌ها: ۹ پایین‌تر از لبهٔ تخت شروع می‌شود (مختصات مرجع)
         Row(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .offset(y = -navInset)
                 .fillMaxWidth()
-                .padding(horizontal = 21.dp)
-                .height(barHeight),
-            verticalAlignment = Alignment.CenterVertically
+                .height(barHeight)
+                .padding(horizontal = 17.dp)
+                .padding(top = 9.dp),
+            verticalAlignment = Alignment.Top
         ) {
             items.forEach { item ->
                 if (item.center) {
@@ -274,45 +329,55 @@ fun BottomNav(
                     Spacer(modifier = Modifier.weight(1f))
                 } else {
                     val foreground by animateColorAsState(
-                        targetValue = if (item.selected) Zeynx.Black else Zeynx.MutedOnLime,
+                        targetValue = if (item.selected) Zeynx.NavActive else Zeynx.MutedOnLime,
                         animationSpec = Motion.Color,
                         label = "navForeground"
                     )
-                    val iconScale by animateFloatAsState(
-                        targetValue = if (item.selected) 1.1f else 1f,
-                        animationSpec = Motion.bouncy(),
-                        label = "navIconScale"
-                    )
+                    // جهش آیکونِ تازه‌انتخاب‌شده — .nav.on>span ‏bounce ‏.۵s در مرجع
+                    // (‎۴۰٪‎: ‏translateY(-6px) scale(1.15)‎)
+                    val bounce = remember(item.label) { Animatable(0f) }
+                    LaunchedEffect(item.selected) {
+                        if (item.selected) {
+                            bounce.snapTo(0f)
+                            bounce.animateTo(1f, tween(durationMillis = 200, easing = Motion.WebSheet))
+                            bounce.animateTo(0f, tween(durationMillis = 300, easing = Motion.WebSheet))
+                        }
+                    }
+                    val bounceValue = bounce.value
                     Column(
                         modifier = Modifier
                             .weight(1f)
                             .clip(RoundedCornerShape(Dimens.RadiusNavItem))
-                            .bouncyClick(scale = 0.94f, onClick = {
+                            .bouncyClick(scale = 0.9f, onClick = {
                                 haptics.tick()
                                 item.onClick()
-                            })
-                            .padding(vertical = 3.dp),
+                            }),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
+                        verticalArrangement = Arrangement.Top
                     ) {
-                        Icon(
-                            imageVector = if (item.selected) item.filledIcon else item.outlinedIcon,
-                            contentDescription = item.label,
-                            tint = foreground,
-                            modifier = Modifier
-                                .size(25.dp)
-                                .scale(iconScale)
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
+                        Box(
+                            modifier = Modifier.height(21.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = if (item.selected) item.filledIcon else item.outlinedIcon,
+                                contentDescription = item.label,
+                                tint = foreground,
+                                modifier = Modifier
+                                    .size(20.dp)
+                                    .offset(y = (-6f * bounceValue).dp)
+                                    .scale(1f + bounceValue * 0.15f)
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(3.dp))
                         Text(
                             text = item.label,
-                            style = MaterialTheme.typography.labelSmall,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 10.sp,
+                                lineHeight = 13.sp,
+                                fontWeight = FontWeight.Medium
+                            ),
                             color = foreground,
-                            fontWeight = if (item.selected) {
-                                androidx.compose.ui.text.font.FontWeight.Bold
-                            } else {
-                                androidx.compose.ui.text.font.FontWeight.Normal
-                            },
                             maxLines = 1,
                             textAlign = TextAlign.Center
                         )
@@ -321,34 +386,46 @@ fun BottomNav(
             }
         }
 
-        // دکمهٔ مرکزی زیتونی اسکن — بالای قوس وسط نوار می‌نشیند و کمی از آن بیرون می‌زند
+        // دکمهٔ مرکزی اسکن — ۵۵×۵۵، رأسش ۳٫۵ بالاتر از گنبد نیست؛ ‎۴dp‎ پایین‌تر از رأس گنبد می‌نشیند
         val centerItem = items.firstOrNull { it.center }
         if (centerItem != null) {
             Box(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
-                    .offset(y = (protrusion - 20.dp) - 6.dp)
-                    .size(68.dp)
-                    .shadow(elevation = 6.dp, shape = CircleShape, clip = false)
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(Zeynx.OliveTop, Zeynx.OliveBottom)
-                        ),
-                        CircleShape
-                    )
-                    .border(3.dp, Zeynx.LimeCard, CircleShape)
-                    .clip(CircleShape)
-                    .bouncyClick(scale = 0.92f, onClick = {
+                    .offset(y = 4.dp)
+                    .size(55.dp)
+                    .shadow(elevation = 8.dp, shape = CircleShape, clip = false)
+                    .bouncyClick(scale = 0.9f, onClick = {
                         haptics.tick()
                         centerItem.onClick()
                     }),
                 contentAlignment = Alignment.Center
             ) {
+                if (ringReady) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .size(55.dp)
+                            .scale(1f + ringProgress * 0.4f)
+                            .alpha((1f - ringProgress) * 0.9f)
+                            .border(1.5.dp, Zeynx.FabRing, CircleShape)
+                    )
+                }
+                Canvas(modifier = Modifier.matchParentSize()) {
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(Zeynx.OliveTop, Zeynx.OliveMid, Zeynx.OliveBottom),
+                            center = Offset(size.width * 0.3f, size.height * 0.25f),
+                            radius = size.minDimension * 0.72f
+                        ),
+                        radius = size.minDimension / 2f
+                    )
+                }
                 Icon(
                     imageVector = centerItem.outlinedIcon,
                     contentDescription = centerItem.label,
-                    tint = Zeynx.LimeCard,
-                    modifier = Modifier.size(32.dp)
+                    tint = Zeynx.FabIcon,
+                    modifier = Modifier.size(25.dp)
                 )
             }
         }

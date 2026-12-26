@@ -63,6 +63,7 @@ import com.hydro.salimvand.data.SyncStatus
 import com.hydro.salimvand.ui.theme.Dimens
 import com.hydro.salimvand.ui.theme.LocalAppColors
 import com.hydro.salimvand.ui.theme.Motion
+import com.hydro.salimvand.ui.theme.Zeynx
 import kotlinx.coroutines.delay
 
 /** نشان وضعیت یک عملیات — معادل SyncStatusBadge در نقشهٔ راه */
@@ -179,8 +180,8 @@ fun AppSheet(
     Box(modifier = Modifier.fillMaxSize()) {
         AnimatedVisibility(
             visible = visible,
-            enter = fadeIn(Motion.Fade),
-            exit = fadeOut(Motion.Fade)
+            enter = fadeIn(tween(durationMillis = 250)),
+            exit = fadeOut(tween(durationMillis = 250))
         ) {
             Box(
                 modifier = Modifier
@@ -203,8 +204,10 @@ fun AppSheet(
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
                 .imePadding(),
-            enter = slideInVertically(Motion.Sheet) { it } + fadeIn(Motion.Fade),
-            exit = slideOutVertically(Motion.Sheet) { it } + fadeOut(Motion.Fade)
+            enter = slideInVertically(tween(durationMillis = 400, easing = Motion.WebSheet)) { it } +
+                fadeIn(tween(durationMillis = 250)),
+            exit = slideOutVertically(tween(durationMillis = 320, easing = Motion.WebSheet)) { it } +
+                fadeOut(tween(durationMillis = 250))
         ) {
             val colors = LocalAppColors.current
             Surface(
@@ -212,7 +215,7 @@ fun AppSheet(
                     topStart = Dimens.RadiusSheet,
                     topEnd = Dimens.RadiusSheet
                 ),
-                color = colors.surface,
+                color = Zeynx.SheetBg,
                 contentColor = colors.text,
                 shadowElevation = 24.dp,
                 tonalElevation = 0.dp
@@ -220,15 +223,15 @@ fun AppSheet(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 620.dp)
-                        .padding(top = 7.dp, bottom = 18.dp, start = 16.dp, end = 16.dp)
+                        .heightIn(max = 600.dp)
+                        .padding(top = 10.dp, bottom = 22.dp, start = 20.dp, end = 20.dp)
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(width = 38.dp, height = 4.dp)
+                            .size(width = 40.dp, height = 4.dp)
                             .align(Alignment.CenterHorizontally)
                             .clip(RoundedCornerShape(99.dp))
-                            .background(colors.border2)
+                            .background(Zeynx.Grab)
                     )
                     Spacer(modifier = Modifier.size(12.dp))
                     Column(
@@ -309,13 +312,13 @@ fun AppToast(
         visible = message != null,
         modifier = modifier
             .padding(horizontal = 16.dp)
-            .padding(bottom = 156.dp),
+            .padding(bottom = 128.dp),
         enter = slideInVertically(Motion.Sheet) { 40 } + fadeIn(Motion.Fade),
         exit = slideOutVertically(Motion.Sheet) { 40 } + fadeOut(Motion.Fade)
     ) {
         Surface(
-            shape = RoundedCornerShape(Dimens.RadiusPill),
-            color = colors.brand950,
+            shape = RoundedCornerShape(16.dp),
+            color = Zeynx.ToastBg,
             contentColor = Color.White,
             shadowElevation = 18.dp,
             tonalElevation = 0.dp
@@ -344,7 +347,7 @@ fun AppToast(
                 Text(
                     text = message.orEmpty(),
                     style = MaterialTheme.typography.labelMedium,
-                    color = Color.White,
+                    color = Zeynx.ToastText,
                     modifier = Modifier.weight(1f)
                 )
                 Icon(

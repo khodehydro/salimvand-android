@@ -15,33 +15,68 @@ import androidx.compose.ui.graphics.Color
  */
 object Zeynx {
     /** لایم روشن کارت موجودی و داک پایینی */
-    val LimeCard = Color(0xFFDEF26F)
+    val LimeCard = Color(0xFFDFF26F)
     /** بالاترین نقطهٔ گرادیان هدر */
-    val LimeHeroTop = Color(0xFFCDEA4D)
+    val LimeHeroTop = Color(0xFFA9C51F)
     /** انتهای گرادیان هدر؛ بالای بدنهٔ لایم کارت موجودی دقیقاً همین رنگ است تا هدر و کارت یک سطحِ بی‌درز دیده شوند */
-    val LimeHeroBottom = Color(0xFFA9CB31)
+    val LimeHeroBottom = Color(0xFFD5EE55)
     /** عمیق‌ترین لایمِ نوار زیر کارت؛ ادامهٔ همان گرادیان هدر تا پایین کارت */
-    val LimeHeroDeep = Color(0xFF9CC22B)
+    val LimeHeroDeep = Color(0xFFC3DE2C)
     /** بدنهٔ تیرهٔ صفحه */
-    val Deep = Color(0xFF0A1600)
+    val Deep = Color(0xFF0D1602)
     /** کارت‌های تیره روی بدنه (مخاطبین منتخب تصویر) */
-    val CardDark = Color(0xFF152A0B)
+    val CardDark = Color(0xFF152104)
     /** کاشی آیکون تراکنش‌ها روی بدنهٔ تیره */
-    val TileDark = Color(0xFF192809)
+    val TileDark = Color(0xFF152104)
     /** مشکی دکمه‌های اکشن روی کارت و هدر */
-    val Black = Color(0xFF111408)
+    val Black = Color(0xFF1B1F0C)
     /** گرادیان دکمهٔ مرکزی زیتونی */
-    val OliveTop = Color(0xFF9DC22E)
-    val OliveBottom = Color(0xFF4E6B08)
+    val OliveTop = Color(0xFF8B9D27)
+    val OliveBottom = Color(0xFF1C2402)
     /** لایمِ عمیق‌ترِ دایرهٔ چشم کنار عدد کارت (از برش تصویر) */
-    val LimeDeep = Color(0xFFC6E653)
+    val LimeDeep = Color(0xFFC4E23C)
     /** پیل سبز درصد روی کارت */
-    val GreenPill = Color(0xFF0B7A18)
+    val GreenPill = Color(0xFF087408)
     /** آیکون/برچسب غیرفعال روی داک لایم */
-    val MutedOnLime = Color(0xFF6B7A45)
+    val MutedOnLime = Color(0xFF6C7A2C)
     /** متن تیره روی لایم */
-    val OnLime = Color(0xFF16280A)
+    val OnLime = Color(0xFF10150A)
     val OnLimeMuted = Color(0xFF3D5410)
+    // --- مقادیر دقیقِ WalletApp.tsx ریپوی Drop (منبع واحد مرجع وب) ---
+    /** توقف دوم گرادیان هیرو: linear-gradient(160deg,#a9c51f,#bdda22 45%,#c6e030 75%,#d5ee55) */
+    val HeroSecond = Color(0xFFBDDA22)
+    val HeroThird = Color(0xFFC6E030)
+    /** حباب نورانی هیرو: radial-gradient(#efff8a80,transparent 70%) */
+    val HeroBlob = Color(0x80EFFF8A)
+    /** زبانهٔ شورون زیر هیرو: fill:#c3de2c */
+    val TabLime = Color(0xFFC3DE2C)
+    /** متن‌های روی کارت لایم در مرجع */
+    val CardLabel = Color(0xFF12170A)
+    val CardAmount = Color(0xFF0D1203)
+    val ActionLabel = Color(0xFF11160A)
+    /** متن پیل درصد: #e9ffd0 روی #087408 */
+    val PillText = Color(0xFFE9FFD0)
+    /** میانهٔ گرادیان شعاعی دکمهٔ مرکزی: #8b9d27,#475209 50%,#1c2402 */
+    val OliveMid = Color(0xFF475209)
+    val NavActive = Color(0xFF0C1002)
+    val FabIcon = Color(0xFFE6F98A)
+    val FabRing = Color(0xFF8CA30E)
+    /** باکس‌های درآمد/هزینه هنگام باز شدن کارت: #c9e542 */
+    val ExpandedBox = Color(0xFFC9E542)
+    /** حاشیهٔ View all: #66733f — حاشیهٔ خط‌چین «+»: #8a9c4c */
+    val ViewAllBorder = Color(0xFF66733F)
+    val DashedBorder = Color(0xFF8A9C4C)
+    /** زیرمتن مخاطب #a9b291 — تراکنش‌ها #a3ab8e و #8f987c — مبالغ #f8736b/#dff7a0 */
+    val ContactSub = Color(0xFFA9B291)
+    val TxSub = Color(0xFFA3AB8E)
+    val TodayText = Color(0xFF8F987C)
+    val TxOut = Color(0xFFF8736B)
+    val TxIn = Color(0xFFDFF7A0)
+    /** توست و شیت و دستگیرهٔ شیت در مرجع */
+    val ToastBg = Color(0xFF11160A)
+    val ToastText = Color(0xFFE9FB8C)
+    val SheetBg = Color(0xFF141F05)
+    val Grab = Color(0xFF4D5A2A)
 }
 
 /**
@@ -134,9 +169,9 @@ val LightAppColors = AppColors(
     brand100 = Brand.C100,
     brand50 = Brand.C50,
     background = Zeynx.Deep,
-    surface = Color(0xFF152A0B),
+    surface = Color(0xFF152104),
     surface2 = Color(0xFF19300D),
-    surface3 = Color(0xFF203D12),
+    surface3 = Color(0xFF213006),
     border = Color(0xFF2B4A17),
     border2 = Color(0xFF3E641F),
     text = Color(0xFFFFFFFF),
@@ -144,7 +179,7 @@ val LightAppColors = AppColors(
     text3 = Color(0xFF95AB7F),
     primary = Brand.C200,
     primaryHover = Color(0xFFCDE85A),
-    primaryFg = Color(0xFF16280A),
+    primaryFg = Color(0xFF11160A),
     link = Brand.C300,
     ok = Color(0xFF5BD97A),
     okSoft = Color(0xFF0F2F18),

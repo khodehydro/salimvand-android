@@ -4,6 +4,14 @@ import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -74,8 +82,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Color
@@ -116,6 +126,7 @@ import com.hydro.salimvand.ui.components.StockLevel
 import com.hydro.salimvand.ui.components.SupplierBadge
 import com.hydro.salimvand.ui.components.SyncBadge
 import com.hydro.salimvand.ui.components.bouncyClick
+import com.hydro.salimvand.ui.components.webEnter
 import com.hydro.salimvand.ui.icons.categoryIcon
 import com.hydro.salimvand.ui.theme.Dimens
 import com.hydro.salimvand.ui.theme.LocalAppColors
@@ -127,6 +138,7 @@ import com.hydro.salimvand.util.fa
 import com.hydro.salimvand.util.moneyRial
 import com.hydro.salimvand.util.normalizeDigits
 import com.hydro.salimvand.util.num
+import kotlin.math.roundToLong
 
 /** نتیجهٔ فیلتر صوتی: کالاها + اینکه آیا تطبیق دقیق نبوده و نزدیک‌ترین‌ها آمده‌اند */
 private data class VoiceFilterProducts(
@@ -396,69 +408,128 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
                 // ============ کارت لایم موجودی + برآمدگی زیر آن (عین تصویر مرجع) ============
                 effectiveSummary.let { summary ->
                     item(key = "hero") {
-                        Column(modifier = Modifier.fillMaxWidth()) {
+                        var heroExpanded by remember { mutableStateOf(false) }
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .animateContentSize(tween(durationMillis = 500, easing = Motion.WebSpring))
+                        ) {
                             // پوستهٔ لایمِ اصلی یک شکل واحدِ کاستوم است (Canvas + Path):
                             // از زیر هدر شروع می‌شود، کارت روشن داخلش می‌نشیند و
                             // فلاشرِ وسطِ پایینش جزو همین پوسته است و با منحنی‌های
                             // Bézier نرم از پایینِ پوسته وارد بخش تیره می‌شود.
                             Box(modifier = Modifier.fillMaxWidth()) {
+                                val blobTransition = rememberInfiniteTransition(label = "heroBlobs")
+                                val blobProgress by blobTransition.animateFloat(
+                                    initialValue = 0f,
+                                    targetValue = 1f,
+                                    animationSpec = infiniteRepeatable(
+                                        animation = tween(durationMillis = 7000, easing = Motion.WebEaseInOut),
+                                        repeatMode = RepeatMode.Reverse
+                                    ),
+                                    label = "blobOne"
+                                )
+                                val blobProgressTwo by blobTransition.animateFloat(
+                                    initialValue = 1f,
+                                    targetValue = 0f,
+                                    animationSpec = infiniteRepeatable(
+                                        animation = tween(durationMillis = 7000, easing = Motion.WebEaseInOut),
+                                        repeatMode = RepeatMode.Reverse
+                                    ),
+                                    label = "blobTwo"
+                                )
                                 Canvas(modifier = Modifier.matchParentSize()) {
                                     val w = size.width
-                                    val tabDepthPx = 17.dp.toPx()
-                                    val sheetBottomY = size.height - tabDepthPx
+                                    // زبانهٔ شورون در مرجع ۷۶×۲۰ و روی لبهٔ پایین هیرو می‌نشیند
+                                    val tabHeight = 20.dp.toPx()
+                                    val sheetBottomY = size.height - tabHeight
+                                    val corner = 30.dp.toPx()
                                     val cx = w / 2f
-                                    val tabHalf = 24.dp.toPx()
-                                    val shoulder = 34.dp.toPx()
-                                    val path = Path().apply {
+
+                                    // پوستهٔ اصلی هیرو: گرادیان ۱۶۰درجهٔ مرجع با گوشه‌های پایینِ ۳۰
+                                    val heroPath = Path().apply {
                                         moveTo(0f, 0f)
                                         lineTo(w, 0f)
-                                        lineTo(w, sheetBottomY)
-                                        lineTo(cx + tabHalf + shoulder, sheetBottomY)
-                                        // شانهٔ راست فلاشر: منحنی نرم از لبهٔ پایین پوسته
-                                        cubicTo(
-                                            x1 = cx + tabHalf + shoulder * 0.9f, y1 = sheetBottomY,
-                                            x2 = cx + tabHalf, y2 = sheetBottomY + tabDepthPx * 0.55f,
-                                            x3 = cx + tabHalf, y3 = sheetBottomY + tabDepthPx * 0.55f
-                                        )
-                                        // کف گرد فلاشر
-                                        cubicTo(
-                                            x1 = cx + tabHalf, y1 = sheetBottomY + tabDepthPx,
-                                            x2 = cx - tabHalf, y2 = sheetBottomY + tabDepthPx,
-                                            x3 = cx - tabHalf, y3 = sheetBottomY + tabDepthPx * 0.55f
-                                        )
-                                        // شانهٔ چپ فلاشر
-                                        cubicTo(
-                                            x1 = cx - tabHalf, y1 = sheetBottomY + tabDepthPx * 0.55f,
-                                            x2 = cx - tabHalf - shoulder * 0.9f, y2 = sheetBottomY,
-                                            x3 = cx - tabHalf - shoulder, y3 = sheetBottomY
-                                        )
-                                        lineTo(0f, sheetBottomY)
+                                        lineTo(w, sheetBottomY - corner)
+                                        quadraticBezierTo(w, sheetBottomY, w - corner, sheetBottomY)
+                                        lineTo(corner, sheetBottomY)
+                                        quadraticBezierTo(0f, sheetBottomY, 0f, sheetBottomY - corner)
                                         close()
                                     }
                                     drawPath(
-                                        path,
-                                        brush = Brush.verticalGradient(
-                                            colors = listOf(
-                                                Zeynx.LimeHeroBottom,
-                                                Zeynx.LimeHeroDeep
-                                            ),
-                                            startY = 0f,
-                                            endY = sheetBottomY
+                                        heroPath,
+                                        brush = Brush.linearGradient(
+                                            colors = listOf(Zeynx.HeroSecond, Zeynx.HeroThird, Zeynx.LimeHeroBottom),
+                                            start = Offset(0f, 0f),
+                                            end = Offset(w * 0.9f, sheetBottomY)
                                         )
                                     )
+
+                                    // حباب‌های نورانی هیرو (.hero span) با انیمیشن float ‏۷s
+                                    val blobRadiusBase = 110.dp.toPx()
+                                    val blobOneCenter = Offset(
+                                        w - 50.dp.toPx() - 40.dp.toPx() * blobProgress,
+                                        10.dp.toPx() + 50.dp.toPx() * blobProgress
+                                    )
+                                    val blobOneRadius = blobRadiusBase * (1f + 0.2f * blobProgress)
+                                    drawCircle(
+                                        brush = Brush.radialGradient(
+                                            listOf(Zeynx.HeroBlob, Color.Transparent),
+                                            center = blobOneCenter,
+                                            radius = blobOneRadius
+                                        ),
+                                        radius = blobOneRadius,
+                                        center = blobOneCenter
+                                    )
+                                    val blobTwoCenter = Offset(
+                                        -40.dp.toPx() * blobProgressTwo,
+                                        170.dp.toPx() + 50.dp.toPx() * blobProgressTwo
+                                    )
+                                    val blobTwoRadius = blobRadiusBase * (1f + 0.2f * blobProgressTwo)
+                                    drawCircle(
+                                        brush = Brush.radialGradient(
+                                            listOf(Zeynx.HeroBlob, Color.Transparent),
+                                            center = blobTwoCenter,
+                                            radius = blobTwoRadius
+                                        ),
+                                        radius = blobTwoRadius,
+                                        center = blobTwoCenter
+                                    )
+
+                                    // زبانهٔ شورون — مسیر دقیق SVG مرجع:
+                                    // M0 0C16 0 18 19 38 19S60 0 76 0Z روی لبهٔ پایین پوسته
+                                    val tabTopY = sheetBottomY - 1.dp.toPx()
+                                    val tabBottomY = tabTopY + 19.dp.toPx()
+                                    val tabHalfPx = 38.dp.toPx()
+                                    val tabPath = Path().apply {
+                                        moveTo(cx - tabHalfPx, tabTopY)
+                                        cubicTo(
+                                            x1 = cx - 22.dp.toPx(), y1 = tabTopY,
+                                            x2 = cx - 20.dp.toPx(), y2 = tabBottomY,
+                                            x3 = cx, y3 = tabBottomY
+                                        )
+                                        cubicTo(
+                                            x1 = cx + 20.dp.toPx(), y1 = tabBottomY,
+                                            x2 = cx + 22.dp.toPx(), y2 = tabTopY,
+                                            x3 = cx + tabHalfPx, y3 = tabTopY
+                                        )
+                                        close()
+                                    }
+                                    drawPath(tabPath, Zeynx.TabLime)
                                 }
                                 Column(
                                     modifier = Modifier.padding(
-                                        start = 22.dp,
-                                        end = 22.dp,
-                                        top = 8.dp,
-                                        // ۲۰ نوار لایم زیر کارت + ۱۷ فضای فلاشرِ پوسته
+                                        start = 17.dp,
+                                        end = 17.dp,
+                                        top = 10.dp,
+                                        // ۱۷ نوار لایم زیر کارت + ۲۰ زبانهٔ شورونِ پوسته
                                         bottom = 37.dp
                                     )
                                 ) {
                                     InventorySummaryCard(
                                         summary = summary,
                                         moneyHidden = moneyHidden,
+                                        expanded = heroExpanded,
                                         onToggleHidden = { moneyHidden = !moneyHidden },
                                         onBarcodeScan = { state.openSheet(AppSheetState.Barcode) },
                                         onVoiceSearch = { toggleVoiceSearch() },
@@ -467,16 +538,30 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
                                         onRefresh = { state.refreshProducts() }
                                     )
                                 }
-                                // شورون وسط فلاشرِ پوستهٔ اصلی
-                                Icon(
-                                    imageVector = Icons.Outlined.KeyboardArrowDown,
-                                    contentDescription = null,
-                                    tint = Zeynx.OnLimeMuted,
+                                // شورون وسط زبانهٔ پوسته — در مرجع دکمهٔ گسترش کارت است
+                                // (چرخش ۱۸۰ درجه و رشد هم‌زمان هیرو/کارت با فنر WebSpring)
+                                Box(
                                     modifier = Modifier
                                         .align(Alignment.BottomCenter)
-                                        .padding(bottom = 2.dp)
-                                        .size(13.dp)
-                                )
+                                        .offset(y = (-1).dp)
+                                        .size(width = 76.dp, height = 20.dp)
+                                        .bouncyClick(scale = 0.96f) { heroExpanded = !heroExpanded },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    val chevronRotation by animateFloatAsState(
+                                        targetValue = if (heroExpanded) 180f else 0f,
+                                        animationSpec = tween(durationMillis = 500, easing = Motion.WebSpring),
+                                        label = "chevronRotation"
+                                    )
+                                    Icon(
+                                        imageVector = Icons.Outlined.KeyboardArrowDown,
+                                        contentDescription = if (heroExpanded) "بستن جزئیات موجودی" else "نمایش جزئیات موجودی",
+                                        tint = Zeynx.OnLime,
+                                        modifier = Modifier
+                                            .size(18.dp)
+                                            .graphicsLayer { rotationZ = chevronRotation }
+                                    )
+                                }
                             }
                         }
                     }
@@ -614,12 +699,17 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = Dimens.ScreenPadding)
-                            .padding(top = 6.dp),
+                            .padding(top = 6.dp)
+                            .webEnter(delayMillis = 450, durationMillis = 700, fromY = 22.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
                             text = "دسته‌بندی‌ها",
-                            style = MaterialTheme.typography.titleMedium,
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontSize = 12.sp,
+                                lineHeight = 15.sp,
+                                fontWeight = FontWeight.SemiBold
+                            ),
                             color = colors.text
                         )
                         Spacer(modifier = Modifier.weight(1f))
@@ -628,26 +718,32 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
                 }
 
                 item(key = "categories") {
+                    Box(modifier = Modifier.fillMaxWidth()) {
                     LazyRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .webEnter(delayMillis = 450, durationMillis = 700, fromY = 22.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                         contentPadding = PaddingValues(horizontal = Dimens.ScreenPadding, vertical = 2.dp)
                     ) {
                         // کارت خط‌چین «همه» — معادل دکمهٔ + تصویر مرجع
                         item(key = "category-all") {
+                            // دکمهٔ «+» خط‌چین — معادل دقیق دکمهٔ Add مرجع (۴۳×۴۵، شعاع ۱۰،
+                            // پر #142004، حاشیهٔ خط‌چین #8a9c4c با الگوی ۳/۲٫۶)
                             Box(
                                 modifier = Modifier
-                                    .size(60.dp)
-                                    .clip(RoundedCornerShape(17.dp))
-                                    .dashedRoundedBorder(Color.White.copy(alpha = 0.45f))
-                                    .bouncyClick(scale = 0.94f, onClick = { categoryId = "all" }),
+                                    .size(width = 43.dp, height = 45.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(Zeynx.CardDark)
+                                    .dashedRoundedBorder(Zeynx.DashedBorder, corner = 10.dp)
+                                    .bouncyClick(scale = 0.9f, onClick = { categoryId = "all" }),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
                                     imageVector = Icons.Outlined.Add,
                                     contentDescription = "همهٔ دسته‌ها",
                                     tint = Color.White,
-                                    modifier = Modifier.size(22.dp)
+                                    modifier = Modifier.size(17.dp)
                                 )
                             }
                         }
@@ -656,9 +752,23 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
                                 category = category,
                                 count = categoryCounts[category.id] ?: 0,
                                 selected = categoryId == category.id,
+                                entranceDelayMillis = 550 + categoriesSnapshot.indexOf(category) * 120,
                                 onClick = { categoryId = category.id }
                             )
                         }
+                    }
+                    // محوِ لبهٔ انتهای نوار — .fade مرجع (گرادیان به رنگ بدنه)
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .width(35.dp)
+                            .height(45.dp)
+                            .background(
+                                Brush.horizontalGradient(
+                                    listOf(Color.Transparent, colors.background)
+                                )
+                            )
+                    )
                     }
                 }
 
@@ -796,7 +906,11 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = "کالاها",
-                                    style = MaterialTheme.typography.titleMedium,
+                                    style = MaterialTheme.typography.titleMedium.copy(
+                                        fontSize = 12.sp,
+                                        lineHeight = 15.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    ),
                                     color = colors.text
                                 )
                                 Text(
@@ -812,8 +926,11 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
                                             append(if (serverActive) "نتایج سرور" else "از کش محلی")
                                         }
                                     },
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = colors.text3
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = 9.5.sp,
+                                        lineHeight = 12.sp
+                                    ),
+                                    color = Zeynx.TodayText
                                 )
                             }
                             Spacer(modifier = Modifier.width(8.dp))
@@ -881,7 +998,15 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
                         key = { _, product -> product.id },
                         contentType = { _, _ -> "product-row" }
                     ) { index, product ->
-                        Column(modifier = Modifier.fillMaxWidth()) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .webEnter(
+                                    delayMillis = (700 + index * 90).coerceAtMost(1500),
+                                    durationMillis = 600,
+                                    fromX = 34.dp
+                                )
+                        ) {
                             ProductCard(
                                 product = product,
                                 category = categoriesById[product.categoryId],
@@ -1031,8 +1156,8 @@ private fun ProductSkeleton(alpha: Float) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
                 modifier = Modifier
-                    .size(56.dp)
-                    .clip(RoundedCornerShape(14.dp))
+                    .size(36.dp)
+                    .clip(RoundedCornerShape(10.dp))
                     .background(tone)
             )
             Spacer(modifier = Modifier.width(10.dp))
@@ -1081,7 +1206,7 @@ private fun ProductSkeleton(alpha: Float) {
             Spacer(modifier = Modifier.width(8.dp))
             Box(
                 modifier = Modifier
-                    .size(width = 36.dp, height = 48.dp)
+                    .size(width = 64.dp, height = 58.dp)
                     .clip(RoundedCornerShape(12.dp))
                     .background(tone)
             )
@@ -1107,34 +1232,39 @@ private fun Modifier.dashedRoundedBorder(
 }
 
 /**
- * کارت دسته در ردیف دسته‌بندی‌ها — معادل کارت مخاطب در تصویر مرجع:
- * آواتار دایره‌ای با آیکون دسته، نام سفید و تعداد کالا زیر آن روی کارت تیره.
+ * کارت دسته در ردیف دسته‌بندی‌ها — پورت مستقیم چیپ مخاطب مرجع (.chip):
+ * ارتفاع ۴۵، شعاع ۱۱، پس‌زمینهٔ ‎#152104‎، پدینگ ‎7/9‎، آواتار دایره‌ای ۳۰،
+ * نام ۱۲٫۵/۱۴ سفید و تعداد ۹٫۵/۱۲ با رنگ ‎#a9b291‎. ورود با anim-slide
+ * (از ‎+34px‎، تأخیر ‎.55s + ‏.12s×index‎) مثل چیپ‌های مرجع.
  */
 @Composable
 private fun CategoryContactCard(
     category: Category,
     count: Int,
     selected: Boolean,
+    entranceDelayMillis: Int = 550,
     onClick: () -> Unit
 ) {
     val colors = LocalAppColors.current
-    val shape = RoundedCornerShape(16.dp)
+    val shape = RoundedCornerShape(11.dp)
     Row(
         modifier = Modifier
             .clip(shape)
             .background(colors.surface)
             .border(
                 if (selected) 1.5.dp else 1.dp,
-                if (selected) Zeynx.LimeCard else colors.border,
+                if (selected) Zeynx.LimeCard else Color.Transparent,
                 shape
             )
-            .bouncyClick(scale = 0.94f, onClick = onClick)
-            .padding(10.dp),
+            .bouncyClick(scale = 0.9f, onClick = onClick)
+            .height(45.dp)
+            .padding(start = 7.dp, end = 9.dp)
+            .webEnter(delayMillis = entranceDelayMillis, durationMillis = 600, fromX = 34.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
             modifier = Modifier
-                .size(40.dp)
+                .size(30.dp)
                 .clip(CircleShape)
                 .background(colors.surface3),
             contentAlignment = Alignment.Center
@@ -1143,26 +1273,32 @@ private fun CategoryContactCard(
                 imageVector = categoryIcon(category.icon),
                 contentDescription = null,
                 tint = Zeynx.LimeCard,
-                modifier = Modifier.size(20.dp)
+                modifier = Modifier.size(17.dp)
             )
         }
         Spacer(modifier = Modifier.width(8.dp))
         Column {
             Text(
                 text = category.name,
-                style = MaterialTheme.typography.titleSmall,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontSize = 12.5.sp,
+                    lineHeight = 14.sp,
+                    fontWeight = FontWeight.Normal
+                ),
                 color = colors.text,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
             Text(
                 text = "${count.num()} کالا",
-                style = MaterialTheme.typography.labelSmall,
-                color = colors.text3,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = 9.5.sp,
+                    lineHeight = 12.sp
+                ),
+                color = Zeynx.ContactSub,
                 maxLines = 1
             )
         }
-        Spacer(modifier = Modifier.width(4.dp))
     }
 }
 
@@ -1208,9 +1344,11 @@ private fun ShelfFilterGrid(
 }
 
 /**
- * ردیف کالا روی بدنهٔ تیره — هم‌سبک ردیف‌های تراکنش در تصویر مرجع:
- * کاشی آیکون تیره، نام سفید، کد و مشخصات کدر زیر آن، قیمت سفید و موجودی در انتها.
- * ردیف‌ها کارت جدا ندارند؛ فقط بینشان خط جداکنندهٔ کم‌رنگ است.
+ * ردیف کالا روی بدنهٔ تیره — هم‌ابعاد ردیف تراکنش مرجع (.tx):
+ * کاشی ۳۳→۳۶ با شعاع ۱۰، فاصلهٔ ۱۳ تا متن، نام و کد در دو خط (‏۱۰٫۸/‏۹٫۸)،
+ * مبلغ و موجودی راست‌چین در انتها. دکمه‌های ‎+/−‎ موجودی و بج‌های کالا
+ * اقتباس انباری‌اند و در یک ردیف فشرده زیر خط دوم می‌نشینند تا ارتفاع
+ * ردیف نزدیک pitch تراکنش مرجع (‏۳۳+۱۹‎) بماند.
  */
 @Composable
 private fun ProductCard(
@@ -1239,17 +1377,21 @@ private fun ProductCard(
         Row(
             modifier = Modifier.padding(
                 horizontal = Dimens.ScreenPadding,
-                vertical = 10.dp
+                vertical = 6.dp
             ),
             verticalAlignment = Alignment.CenterVertically
         ) {
             ProductThumb(product = product, category = category)
-            Spacer(modifier = Modifier.width(10.dp))
+            Spacer(modifier = Modifier.width(13.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = product.name,
-                        style = MaterialTheme.typography.titleSmall,
+                        style = MaterialTheme.typography.bodyMedium.copy(
+                            fontSize = 12.sp,
+                            lineHeight = 16.sp,
+                            fontWeight = FontWeight.Medium
+                        ),
                         color = colors.text,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -1266,14 +1408,17 @@ private fun ProductCard(
                 }
                 Text(
                     text = "کد ${product.code.fa()} • ${product.brand} • ${product.partNumber}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.text3,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 10.sp,
+                        lineHeight = 14.sp
+                    ),
+                    color = Zeynx.TxSub,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 // همهٔ بج‌های کالا در یک ردیف افقی (اسکرول‌پذیر) تا ردیف مثل
                 // تراکنش‌های مرجع فشرده بماند، نه ستونی بلند از چند ردیف بج
-                Spacer(modifier = Modifier.height(5.dp))
+                Spacer(modifier = Modifier.height(4.dp))
                 LazyRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -1324,22 +1469,26 @@ private fun ProductCard(
             // ستون مبلغ و موجودی در انتهای ردیف — عین جای مبلغ و ساعت در ردیف تراکنش تصویر
             Column(
                 horizontalAlignment = Alignment.End,
-                verticalArrangement = Arrangement.spacedBy(3.dp)
+                verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 Text(
                     text = buildAnnotatedString {
                         append(product.sellPrice.moneyRial())
                         withStyle(
                             SpanStyle(
-                                fontSize = 10.sp,
+                                fontSize = 9.5.sp,
                                 fontWeight = FontWeight.Normal,
-                                color = colors.text3
+                                color = Zeynx.TxSub
                             )
                         ) {
                             append(" تومان")
                         }
                     },
-                    style = MaterialTheme.typography.titleSmall,
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        fontSize = 12.sp,
+                        lineHeight = 16.sp,
+                        fontWeight = FontWeight.Medium
+                    ),
                     color = colors.text,
                     maxLines = 1,
                     softWrap = false
@@ -1347,23 +1496,30 @@ private fun ProductCard(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = product.stock.num(),
-                        style = MaterialTheme.typography.labelLarge,
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontSize = 11.sp,
+                            lineHeight = 14.sp,
+                            fontWeight = FontWeight.Bold
+                        ),
                         color = stockColor
                     )
                     Spacer(modifier = Modifier.width(3.dp))
                     Text(
                         text = product.unit,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colors.text3
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 9.5.sp,
+                            lineHeight = 12.sp
+                        ),
+                        color = Zeynx.TxSub
                     )
                 }
-                Spacer(modifier = Modifier.height(3.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     SquareIconButton(
                         icon = Icons.Outlined.Add,
                         onClick = onReceive,
                         contentDescription = "افزایش موجودی",
-                        size = 32.dp,
+                        size = 28.dp,
+                        iconSize = 16.dp,
                         tint = Zeynx.LimeCard,
                         background = colors.surface3,
                         usePressAnimation = false
@@ -1372,7 +1528,8 @@ private fun ProductCard(
                         icon = Icons.Outlined.Remove,
                         onClick = onAdjust,
                         contentDescription = "کاهش موجودی",
-                        size = 32.dp,
+                        size = 28.dp,
+                        iconSize = 16.dp,
                         tint = Zeynx.LimeCard,
                         background = colors.surface3,
                         usePressAnimation = false
@@ -1395,10 +1552,9 @@ private fun ProductThumb(product: Product, category: Category?) {
     }
     Box(
         modifier = Modifier
-            .size(44.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(Zeynx.TileDark)
-            .border(1.dp, colors.border, RoundedCornerShape(14.dp)),
+            .size(36.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(Zeynx.TileDark),
         contentAlignment = Alignment.Center
     ) {
         if (imageModel.isBlank() || imageFailed) {
@@ -1406,7 +1562,7 @@ private fun ProductThumb(product: Product, category: Category?) {
                 imageVector = categoryIcon(category?.icon ?: com.hydro.salimvand.data.CategoryIcon.ALL),
                 contentDescription = null,
                 tint = Zeynx.LimeCard,
-                modifier = Modifier.size(22.dp)
+                modifier = Modifier.size(17.dp)
             )
         } else {
             AsyncImage(
@@ -1433,14 +1589,19 @@ private fun ProductThumb(product: Product, category: Category?) {
 }
 
 /**
- * کارت موجودی لایم — عین کارت Total Balance در تصویر مرجع:
- * برچسب بالا، عدد بزرگ با دکمهٔ چشم، پیل سبز درصد و چهار اکشن مشکی پایین آن.
- * عدد بزرگ «ارزش فروش موجودی» است؛ دکمهٔ چشم همهٔ مبالغ کارت و نوار آمار را پنهان می‌کند.
+ * کارت موجودی لایم — پورت مستقیم کارت Total Balance در WalletApp.tsx:
+ * برچسب ۱۱ در پدینگ ‎24×17‎، عدد ۳۲٫۳/۶۰۰ با اعشار کوچک‌تر و شمارش صعودی
+ * ‎countTo (۱۶۰۰ms، تأخیر ۳۵۰ms، ‎1-(1-t)^4‎)‎، دکمهٔ چشمِ مربع‌گردِ ‎20×20‎
+ * شعاع ۶ با پس‌زمینهٔ ‎#c4e23c‎ (نه دایره!)، پیل درصدِ ‎41×14.5‎، چهار اکشن
+ * با anim-pop، موج درخشش ::after هر ۶ ثانیه، و باکس‌های درآمد/هزینه هنگام
+ * گسترش با شورون. اعداد انبار (خرید/فروش) جای Income/Expense نشسته‌اند.
+ * عدد بزرگ «ارزش فروش موجودی» است؛ چشم همهٔ مبالغ را پنهان می‌کند.
  */
 @Composable
 private fun InventorySummaryCard(
     summary: InventorySummary,
     moneyHidden: Boolean,
+    expanded: Boolean,
     onToggleHidden: () -> Unit,
     onBarcodeScan: () -> Unit,
     onVoiceSearch: () -> Unit,
@@ -1448,135 +1609,295 @@ private fun InventorySummaryCard(
     onNewInvoice: () -> Unit,
     onRefresh: () -> Unit
 ) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(28.dp),
-        color = Zeynx.LimeCard,
-        contentColor = Zeynx.OnLime,
-        shadowElevation = 0.dp,
-        tonalElevation = 0.dp
+    val cardShape = RoundedCornerShape(25.dp)
+
+    // شمارش صعودی عدد — countTo در مرجع از مقدار فعلی تا هدف، ۱۶۰۰ms
+    val countAnimatable = remember { Animatable(0f) }
+    LaunchedEffect(summary.saleValue) {
+        countAnimatable.animateTo(
+            targetValue = summary.saleValue.toFloat(),
+            animationSpec = tween(durationMillis = 1600, delayMillis = 350, easing = Motion.QuartOut)
+        )
+    }
+    val displayedSale = countAnimatable.value.roundToLong().moneyRial()
+
+    // موج درخشش کارت — .card:after در مرجع: چرخهٔ ۶s، عبور نور در ۳۰٪ اول
+    val shineTransition = rememberInfiniteTransition(label = "cardShine")
+    val shineProgress by shineTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = keyframes {
+                durationMillis = 6000
+                0f at 0
+                1f at 1800
+                1f at 6000
+            },
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "cardShineProgress"
+    )
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .webEnter(delayMillis = 80, durationMillis = 800, fromY = 30.dp, fromScale = 0.92f, easing = Motion.WebSpring)
     ) {
-        Column(modifier = Modifier.padding(20.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = cardShape,
+            color = Zeynx.LimeCard,
+            contentColor = Zeynx.OnLime,
+            shadowElevation = 0.dp,
+            tonalElevation = 0.dp
+        ) {
+            Column(
+                modifier = Modifier.padding(
+                    start = 24.dp,
+                    end = 24.dp,
+                    top = 17.dp,
+                    bottom = if (expanded) 14.dp else 23.dp
+                )
             ) {
-                Text(
-                    text = "ارزش کل موجودی",
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Medium,
-                    color = Zeynx.OnLimeMuted
-                )
-                Spacer(modifier = Modifier.weight(1f))
-                Box(
-                    modifier = Modifier
-                        .size(28.dp)
-                        .clip(RoundedCornerShape(9.dp))
-                        .bouncyClick(scale = 0.92f, onClick = onRefresh),
-                    contentAlignment = Alignment.Center
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        imageVector = Icons.Outlined.MoreHoriz,
-                        contentDescription = "به‌روزرسانی موجودی",
-                        tint = Zeynx.OnLime,
-                        modifier = Modifier.size(20.dp)
+                    Text(
+                        text = "ارزش کل موجودی",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 11.sp,
+                            lineHeight = 14.sp,
+                            fontWeight = FontWeight.Normal
+                        ),
+                        color = Zeynx.CardLabel
+                    )
+                    Spacer(modifier = Modifier.weight(1f))
+                    // سه‌نقطهٔ بالای کارت — دکمهٔ به‌روزرسانی موجودی (۲۴×۲۰ در مرجع)
+                    Box(
+                        modifier = Modifier
+                            .size(width = 24.dp, height = 20.dp)
+                            .clip(RoundedCornerShape(9.dp))
+                            .bouncyClick(scale = 0.9f, onClick = onRefresh),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.MoreHoriz,
+                            contentDescription = "به‌روزرسانی موجودی",
+                            tint = Zeynx.CardLabel,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+                // تغییر عدد هنگام چشم: محو و کمی مقیاس — .flip مرجع (‏.۴s، opacity+blur)
+                val flipAnimatable = remember { Animatable(1f) }
+                var flipInitialized by remember { mutableStateOf(false) }
+                LaunchedEffect(moneyHidden) {
+                    if (!flipInitialized) {
+                        flipInitialized = true
+                        return@LaunchedEffect
+                    }
+                    flipAnimatable.snapTo(0f)
+                    flipAnimatable.animateTo(
+                        targetValue = 1f,
+                        animationSpec = tween(durationMillis = 400, easing = Motion.WebSheet)
                     )
                 }
-            }
-            Spacer(modifier = Modifier.height(6.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = buildAnnotatedString {
-                        append(if (moneyHidden) "••••••••" else summary.saleValue.moneyRial())
-                        if (!moneyHidden) {
-                            withStyle(
-                                SpanStyle(
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = Zeynx.OnLimeMuted
-                                )
-                            ) {
-                                append(" تومان")
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                            text = buildAnnotatedString {
+                                append(if (moneyHidden) "••••••" else displayedSale)
+                                if (!moneyHidden) {
+                                    withStyle(
+                                        SpanStyle(
+                                            fontSize = 15.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = Zeynx.OnLimeMuted
+                                        )
+                                    ) {
+                                        append(" تومان")
+                                    }
+                                }
+                            },
+                            style = MaterialTheme.typography.displaySmall.copy(
+                                fontSize = 32.sp,
+                                lineHeight = 40.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                letterSpacing = (-0.3).sp
+                            ),
+                            color = Zeynx.CardAmount,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .weight(1f, fill = false)
+                                .graphicsLayer {
+                                    alpha = flipAnimatable.value
+                                    val flipScale = 0.97f + 0.03f * flipAnimatable.value
+                                    scaleX = flipScale
+                                    scaleY = flipScale
+                                }
+                        )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    // دکمهٔ چشم — مربع‌گردِ ۲۰×۲۰ شعاع ۶ با پس‌زمینهٔ #c4e23c عین مرجع
+                    Box(
+                        modifier = Modifier
+                            .size(20.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(Zeynx.LimeDeep)
+                            .bouncyClick(scale = 0.9f, onClick = onToggleHidden),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = if (moneyHidden) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                            contentDescription = if (moneyHidden) "نمایش مبالغ" else "پنهان کردن مبالغ",
+                            tint = Zeynx.CardAmount,
+                            modifier = Modifier.size(12.dp)
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    HeroPill(
+                        text = "${summary.itemCount.num()} قلم کالا",
+                        icon = Icons.Outlined.ArrowUpward
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = buildString {
+                            append("${summary.totalQuantity.num()} قطعه موجود در انبار")
+                            if (summary.lowStockCount > 0) {
+                                append(" • ${summary.lowStockCount.num()} کمبود")
                             }
-                        }
-                    },
-                    style = MaterialTheme.typography.displaySmall,
-                    fontSize = 34.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Zeynx.OnLime,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                // دکمهٔ چشم کنار عدد — عین تصویر مرجع: دایرهٔ لایمِ عمیق‌تر از کارت
-                Box(
-                    modifier = Modifier
-                        .size(24.dp)
-                        .clip(CircleShape)
-                        .background(Zeynx.LimeDeep)
-                        .bouncyClick(scale = 0.92f, onClick = onToggleHidden),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = if (moneyHidden) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
-                        contentDescription = if (moneyHidden) "نمایش مبالغ" else "پنهان کردن مبالغ",
-                        tint = Zeynx.OnLime,
-                        modifier = Modifier.size(13.dp)
+                            if (summary.outOfStockCount > 0) {
+                                append(" • ${summary.outOfStockCount.num()} ناموجود")
+                            }
+                        },
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 9.5.sp,
+                            lineHeight = 13.sp
+                        ),
+                        color = Zeynx.CardLabel,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
                     )
                 }
-            }
-            Spacer(modifier = Modifier.height(10.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                HeroPill(
-                    text = "${summary.itemCount.num()} قلم کالا",
-                    icon = Icons.Outlined.ArrowUpward
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = buildString {
-                        append("${summary.totalQuantity.num()} قطعه موجود در انبار")
-                        if (summary.lowStockCount > 0) {
-                            append(" • ${summary.lowStockCount.num()} کمبود")
+                Spacer(modifier = Modifier.height(18.dp))
+                // چهار اکشن مشکی — عین ردیف Send/Request/Payment/Withdraw تصویر مرجع
+                Row(modifier = Modifier.fillMaxWidth()) {
+                    QuickActionTile(
+                        icon = Icons.Outlined.QrCodeScanner,
+                        label = "اسکن بارکد",
+                        onClick = onBarcodeScan,
+                        modifier = Modifier.weight(1f),
+                        entranceIndex = 0
+                    )
+                    QuickActionTile(
+                        icon = Icons.Outlined.Mic,
+                        label = "جست‌وجوی صوتی",
+                        onClick = onVoiceSearch,
+                        modifier = Modifier.weight(1f),
+                        entranceIndex = 1
+                    )
+                    QuickActionTile(
+                        icon = Icons.Outlined.Add,
+                        label = "محصول جدید",
+                        onClick = onNewProduct,
+                        modifier = Modifier.weight(1f),
+                        entranceIndex = 2
+                    )
+                    QuickActionTile(
+                        icon = Icons.Outlined.Receipt,
+                        label = "فاکتور جدید",
+                        onClick = onNewInvoice,
+                        modifier = Modifier.weight(1f),
+                        entranceIndex = 3
+                    )
+                }
+                // باکس‌های گسترش‌یافتهٔ کارت — معادل Income/Expense در مرجع (ارتفاع ۵۰، شعاع ۱۴)
+                AnimatedVisibility(
+                    visible = expanded,
+                    enter = expandVertically(tween(durationMillis = 500, easing = Motion.WebSpring)) +
+                        fadeIn(tween(durationMillis = 400)),
+                    exit = shrinkVertically(tween(durationMillis = 400, easing = Motion.WebSpring)) +
+                        fadeOut(tween(durationMillis = 300))
+                ) {
+                    Column {
+                        Spacer(modifier = Modifier.height(15.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            ExpandedAmountBox(
+                                label = "ارزش خرید · انبار",
+                                value = if (moneyHidden) "••••" else "${summary.purchaseValue.moneyRial()} تومان",
+                                modifier = Modifier.weight(1f)
+                            )
+                            ExpandedAmountBox(
+                                label = "ارزش فروش · انبار",
+                                value = if (moneyHidden) "••••" else "${summary.saleValue.moneyRial()} تومان",
+                                modifier = Modifier.weight(1f)
+                            )
                         }
-                        if (summary.outOfStockCount > 0) {
-                            append(" • ${summary.outOfStockCount.num()} ناموجود")
-                        }
-                    },
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Zeynx.OnLimeMuted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                    }
+                }
             }
-            Spacer(modifier = Modifier.height(18.dp))
-            // چهار اکشن مشکی — عین ردیف Send/Request/Payment/Withdraw تصویر مرجع
-            Row(modifier = Modifier.fillMaxWidth()) {
-                QuickActionTile(
-                    icon = Icons.Outlined.QrCodeScanner,
-                    label = "اسکن بارکد",
-                    onClick = onBarcodeScan,
-                    modifier = Modifier.weight(1f)
-                )
-                QuickActionTile(
-                    icon = Icons.Outlined.Mic,
-                    label = "جست‌وجوی صوتی",
-                    onClick = onVoiceSearch,
-                    modifier = Modifier.weight(1f)
-                )
-                QuickActionTile(
-                    icon = Icons.Outlined.Add,
-                    label = "محصول جدید",
-                    onClick = onNewProduct,
-                    modifier = Modifier.weight(1f)
-                )
-                QuickActionTile(
-                    icon = Icons.Outlined.Receipt,
-                    label = "فاکتور جدید",
-                    onClick = onNewInvoice,
-                    modifier = Modifier.weight(1f)
-                )
-            }
+        }
+        // لایهٔ درخشش روی کارت (بدون گرفتن لمس؛ دکمه‌ها زیر آن می‌مانند)
+        Canvas(
+            modifier = Modifier
+                .matchParentSize()
+                .clip(cardShape)
+        ) {
+            val bandStartX = -size.width * 0.65f + shineProgress * size.width * 2.3f
+            drawRect(
+                brush = Brush.linearGradient(
+                    colors = listOf(
+                        Color.Transparent,
+                        Color.White.copy(alpha = 0.5f),
+                        Color.Transparent
+                    ),
+                    start = Offset(bandStartX, 0f),
+                    end = Offset(bandStartX + size.width * 0.55f, size.height)
+                ),
+                size = size
+            )
+        }
+    }
+}
+
+/** باکس مالیِ درون کارت هنگام گسترش — معادل باکس‌های Income/Expense مرجع (‎#c9e542‎، شعاع ۱۴). */
+@Composable
+private fun ExpandedAmountBox(label: String, value: String, modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(Zeynx.ExpandedBox)
+            .padding(horizontal = 14.dp, vertical = 8.dp)
+    ) {
+        Column {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = 9.5.sp,
+                    lineHeight = 12.sp
+                ),
+                color = Zeynx.CardLabel,
+                maxLines = 1
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = value,
+                style = MaterialTheme.typography.titleSmall.copy(
+                    fontSize = 14.sp,
+                    lineHeight = 18.sp,
+                    fontWeight = FontWeight.SemiBold
+                ),
+                color = Zeynx.CardLabel,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
@@ -1612,9 +1933,7 @@ private fun SummaryStatsStrip(summary: InventorySummary, moneyHidden: Boolean) {
                 modifier = Modifier.weight(1f)
             )
         }
-        Spacer(modifier = Modifier.height(12.dp))
-        AppDivider()
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(8.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp)

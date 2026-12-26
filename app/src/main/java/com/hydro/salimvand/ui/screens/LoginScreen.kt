@@ -84,7 +84,8 @@ fun LoginScreen(state: AppState) {
                         Brush.verticalGradient(
                             listOf(
                                 com.hydro.salimvand.ui.theme.Zeynx.LimeHeroTop,
-                                com.hydro.salimvand.ui.theme.Zeynx.LimeHeroBottom
+                                com.hydro.salimvand.ui.theme.Zeynx.HeroSecond,
+                                com.hydro.salimvand.ui.theme.Zeynx.HeroThird
                             )
                         )
                     )
@@ -115,7 +116,7 @@ fun LoginScreen(state: AppState) {
             // کارت فرم روی لبهٔ پوستهٔ لایم می‌نشیند و وارد بدنهٔ تیره می‌شود
             Box(
                 modifier = Modifier
-                    .padding(horizontal = 20.dp)
+                    .padding(horizontal = 17.dp)
                     .offset(y = (-24).dp)
             ) {
             AppCard(modifier = Modifier.fillMaxWidth()) {
