@@ -143,12 +143,13 @@ private fun MainShell(state: AppState) {
     val invoiceListState = rememberLazyListState()
     val createProductListState = rememberLazyListState()
 
-    // آیکون outlined برای حالت عادی و filled برای تب انتخاب‌شده — قرارداد iOS
+    // آیکون outlined برای حالت عادی و filled برای تب انتخاب‌شده — قرارداد iOS.
+    // «محصول جدید» به‌عنوان دکمهٔ مرکزی بیرون‌زده از داک بین دو تب اصلی می‌نشیند.
     val navItems = remember {
         listOf(
             NavItem(AppTab.PRODUCTS, "محصولات", Icons.Outlined.Inbox, Icons.Filled.Inbox),
-            NavItem(AppTab.INVOICE, "فاکتور", Icons.Outlined.Receipt, Icons.Filled.Receipt),
-            NavItem(AppTab.CREATE, "محصول جدید", Icons.Outlined.AddCircleOutline, Icons.Filled.AddCircle)
+            NavItem(AppTab.CREATE, "محصول جدید", Icons.Outlined.AddCircleOutline, Icons.Filled.AddCircle, center = true),
+            NavItem(AppTab.INVOICE, "فاکتور", Icons.Outlined.Receipt, Icons.Filled.Receipt)
         )
     }
 

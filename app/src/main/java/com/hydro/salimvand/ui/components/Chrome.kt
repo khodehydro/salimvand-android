@@ -11,6 +11,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -30,6 +31,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Brightness4
 import androidx.compose.material.icons.outlined.Logout
@@ -44,6 +46,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -158,14 +161,17 @@ data class NavItem<T>(
     val tab: T,
     val label: String,
     val outlinedIcon: ImageVector,
-    val filledIcon: ImageVector
+    val filledIcon: ImageVector,
+    /** آیتم مرکزی به‌شکل دکمهٔ دایره‌ای بیرون‌زده از داک رندر می‌شود (اقدام اصلی اپ) */
+    val center: Boolean = false
 )
 
 /**
- * نوار ناوبری پایین — داک شناور iOS-گونه:
- * به‌جای نوار تمام‌عرض چسبیده به لبه، یک کپسول گرد شناور با سایه که کمی از
- * لبهٔ پایین فاصله دارد. به‌جای آن‌که background هر تب جداگانه fade شود (و برای
- * چند فریم دو تب هم‌زمان هایلایت شوند)، تنها یک indicator مشترک بین تب‌ها حرکت می‌کند.
+ * نوار ناوبری پایین — داک شناور iOS-گونه با دکمهٔ مرکزی:
+ * کپسول گرد شناور با سایه؛ آیتمِ center به‌شکل دایرهٔ برندِ بیرون‌زده از بالای
+ * داک رندر می‌شود (مثل دکمهٔ اسکن تصویر مرجع). به‌جای آن‌که background هر تب
+ * جداگانه fade شود، تنها یک indicator مشترک بین تب‌ها حرکت می‌کند؛ برای تبِ
+ * مرکزی indicator پنهان می‌شود چون خودِ دکمهٔ دایره‌ای نشان انتخاب است.
  */
 @Composable
 fun <T : Enum<T>> BottomNav(
@@ -178,6 +184,10 @@ fun <T : Enum<T>> BottomNav(
     // تعویض تب = تغییر مقدار گسسته → تیک ظریف هپتیک (معادل UISelectionFeedbackGenerator)
     val haptics = rememberAppHaptics()
     val selectedIndex = items.indexOfFirst { it.tab == selected }.coerceAtLeast(0)
+    val dockShape = RoundedCornerShape(Dimens.RadiusNavItem + 7.dp)
+    // داک با Surface ساخته نمی‌شود چون Surface به شکل خود clip می‌کند و دکمهٔ
+    // مرکزیِ بیرون‌زده بریده می‌شد؛ Box با سایهٔ بدون clip اجازهٔ سرریز می‌دهد.
+    val selectedIsCenter = items.getOrNull(selectedIndex)?.center == true
 
     Column(
         modifier = modifier
@@ -185,14 +195,12 @@ fun <T : Enum<T>> BottomNav(
             .navigationBarsPadding()
             .padding(horizontal = 10.dp, vertical = 8.dp)
     ) {
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(Dimens.RadiusNavItem + 7.dp),
-            color = colors.surface,
-            contentColor = colors.text,
-            shadowElevation = 14.dp,
-            tonalElevation = 0.dp,
-            border = BorderStroke(1.dp, colors.border2)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .shadow(elevation = 14.dp, shape = dockShape, clip = false)
+                .background(colors.surface, dockShape)
+                .border(BorderStroke(1.dp, colors.border2), dockShape)
         ) {
             BoxWithConstraints(
                 modifier = Modifier
@@ -210,7 +218,7 @@ fun <T : Enum<T>> BottomNav(
                     label = "navIndicatorOffset"
                 )
 
-                if (items.isNotEmpty()) {
+                if (items.isNotEmpty() && !selectedIsCenter) {
                     Box(
                         modifier = Modifier
                             .align(Alignment.CenterStart)
@@ -238,34 +246,87 @@ fun <T : Enum<T>> BottomNav(
                             animationSpec = Motion.bouncy(),
                             label = "navIconScale"
                         )
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(Dimens.RadiusNavItem))
-                                .bouncyClick(scale = 0.95f, onClick = {
-                                    haptics.tick()
-                                    onSelect(navItem.tab)
-                                })
-                                .padding(vertical = 3.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center
-                        ) {
-                            Icon(
-                                imageVector = if (isSelected) navItem.filledIcon else navItem.outlinedIcon,
-                                contentDescription = navItem.label,
-                                tint = foreground,
+                        if (navItem.center) {
+                            // دکمهٔ دایره‌ای مرکزی — بیرون‌زده از بالای داک
+                            Box(
                                 modifier = Modifier
-                                    .size(20.dp)
-                                    .scale(iconScale)
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = navItem.label,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = foreground,
-                                maxLines = 1,
-                                textAlign = TextAlign.Center
-                            )
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                            ) {
+                                val centerScale by animateFloatAsState(
+                                    targetValue = if (isSelected) 1.05f else 1f,
+                                    animationSpec = Motion.bouncy(),
+                                    label = "navCenterScale"
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.TopCenter)
+                                        .offset(y = (-16).dp)
+                                        .size(54.dp)
+                                        .scale(centerScale)
+                                        .shadow(elevation = 12.dp, shape = CircleShape, clip = false)
+                                        .background(
+                                            Brush.verticalGradient(
+                                                listOf(colors.brand700, colors.brand850)
+                                            ),
+                                            CircleShape
+                                        )
+                                        .border(3.dp, colors.surface, CircleShape)
+                                        .clip(CircleShape)
+                                        .bouncyClick(scale = 0.92f, onClick = {
+                                            haptics.tick()
+                                            onSelect(navItem.tab)
+                                        }),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = if (isSelected) navItem.filledIcon else navItem.outlinedIcon,
+                                        contentDescription = navItem.label,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(25.dp)
+                                    )
+                                }
+                                Text(
+                                    text = navItem.label,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = foreground,
+                                    maxLines = 1,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier
+                                        .align(Alignment.BottomCenter)
+                                        .padding(bottom = 2.dp)
+                                )
+                            }
+                        } else {
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(Dimens.RadiusNavItem))
+                                    .bouncyClick(scale = 0.95f, onClick = {
+                                        haptics.tick()
+                                        onSelect(navItem.tab)
+                                    })
+                                    .padding(vertical = 3.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center
+                            ) {
+                                Icon(
+                                    imageVector = if (isSelected) navItem.filledIcon else navItem.outlinedIcon,
+                                    contentDescription = navItem.label,
+                                    tint = foreground,
+                                    modifier = Modifier
+                                        .size(20.dp)
+                                        .scale(iconScale)
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = navItem.label,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = foreground,
+                                    maxLines = 1,
+                                    textAlign = TextAlign.Center
+                                )
+                            }
                         }
                     }
                 }

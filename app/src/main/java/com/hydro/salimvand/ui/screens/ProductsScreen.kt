@@ -42,6 +42,7 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Inbox
 import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.QrCodeScanner
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Remove
 import androidx.compose.material.icons.outlined.Search
@@ -73,6 +74,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import coil.compose.AsyncImage
 import com.hydro.salimvand.data.Category
@@ -85,6 +87,7 @@ import com.hydro.salimvand.data.search.FaSearch
 import com.hydro.salimvand.data.voice.VoiceProductMatcher
 import com.hydro.salimvand.data.voice.VoiceSearchQuery
 import com.hydro.salimvand.state.AppSheetState
+import com.hydro.salimvand.state.AppTab
 import com.hydro.salimvand.state.AppState
 import com.hydro.salimvand.state.AuthState
 import com.hydro.salimvand.ui.components.AppCard
@@ -93,6 +96,8 @@ import com.hydro.salimvand.ui.components.AppFilterChip
 import com.hydro.salimvand.ui.components.AppSearchField
 import com.hydro.salimvand.ui.components.EmptyState
 import com.hydro.salimvand.ui.components.InfoPill
+import com.hydro.salimvand.ui.components.HeroPill
+import com.hydro.salimvand.ui.components.QuickActionTile
 import com.hydro.salimvand.ui.components.SquareIconButton
 import com.hydro.salimvand.ui.components.StockLevel
 import com.hydro.salimvand.ui.components.StockProgress
@@ -488,10 +493,15 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
             if (!state.dataLoaded) {
                 items(6) { ProductSkeleton(alpha = skeletonAlpha) }
             } else {
-                // آمار کل انبار از سرور
+                // آمار کل انبار از سرور — کارت Hero سرمه‌ای با اکشن‌های سریع
                 state.inventorySummary?.let { summary ->
                     item {
-                        InventorySummaryCard(summary = summary)
+                        InventorySummaryCard(
+                            summary = summary,
+                            onBarcodeScan = { state.openSheet(AppSheetState.Barcode) },
+                            onVoiceSearch = { toggleVoiceSearch() },
+                            onNewProduct = { state.tab = AppTab.CREATE }
+                        )
                     }
                 }
 
@@ -1200,40 +1210,34 @@ private fun ProductThumb(product: Product, category: Category?) {
 
 /** کارت آمار کل انبار — از GET /inventory/summary */
 @Composable
-private fun InventorySummaryCard(summary: InventorySummary) {
+private fun InventorySummaryCard(
+    summary: InventorySummary,
+    onBarcodeScan: () -> Unit,
+    onVoiceSearch: () -> Unit,
+    onNewProduct: () -> Unit
+) {
     val colors = LocalAppColors.current
-    val shape = RoundedCornerShape(Dimens.RadiusCard)
-    // brand50 در پوستهٔ تاریک سفید است؛ استفادهٔ بدون شرط از آن، کارت را شسته و
-    // متن/موج‌ها را کم‌کنتراست می‌کرد. برای دارک‌مود، گرادیان فقط از آبی‌های عمیق
-    // برند ساخته می‌شود تا هم با پس‌زمینه یکپارچه باشد و هم داده‌ها خوانا بمانند.
-    val cardGradient = if (colors.isDark) {
-        listOf(colors.brand950, colors.brand850, colors.brand900)
-    } else {
-        listOf(colors.surface, colors.brand50, colors.surface2)
-    }
-    val primaryValueColor = if (colors.isDark) colors.brand200 else colors.brand700
-    val secondaryValueColor = if (colors.isDark) colors.brand300 else colors.brand600
+    // کارت Hero سرمه‌ای برند — سبک تصاویر مرجع؛ در هر دو پوسته ثابت است تا
+    // هویت رنگی اپ (سرمه‌ای سلیم‌وند) روی صفحهٔ اصلی دیده شود.
+    val heroGradient = listOf(colors.brand800, colors.brand900, colors.brand950)
+    val shape = RoundedCornerShape(26.dp)
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = shape,
-        color = if (colors.isDark) colors.brand950 else colors.surface,
-        contentColor = colors.text,
-        border = BorderStroke(
-            1.dp,
-            if (colors.isDark) colors.border2 else colors.brand200.copy(alpha = 0.8f)
-        ),
-        shadowElevation = 2.dp,
+        color = colors.brand900,
+        contentColor = Color.White,
+        shadowElevation = 8.dp,
         tonalElevation = 0.dp
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(Brush.linearGradient(cardGradient))
+                .background(Brush.linearGradient(heroGradient))
         ) {
             // این انیمیشن فقط زمانی compose می‌شود که کارت آمار در viewport باشد؛
             // بنابراین به لیست محصول‌ها یا اسکرول آن invalidation نمی‌دهد.
             SummaryWaveBackground(modifier = Modifier.matchParentSize())
-            Column(modifier = Modifier.padding(14.dp)) {
+            Column(modifier = Modifier.padding(16.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
@@ -1241,16 +1245,79 @@ private fun InventorySummaryCard(summary: InventorySummary) {
                     Text(
                         text = "نمای کلی انبار",
                         style = MaterialTheme.typography.titleSmall,
-                        color = colors.text
+                        color = Color.White
                     )
                     Spacer(modifier = Modifier.weight(1f))
                     Text(
                         text = "موجودی و ارزش کالاها",
                         style = MaterialTheme.typography.labelSmall,
-                        color = if (colors.isDark) colors.brand200.copy(alpha = 0.82f) else colors.text3
+                        color = Color.White.copy(alpha = 0.62f)
                     )
                 }
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(12.dp))
+                // عدد بزرگ Hero — «موجودی کل» با واحد، مثل عدد حساب تصویر مرجع
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text(
+                        text = summary.totalQuantity.num(),
+                        style = MaterialTheme.typography.titleLarge,
+                        fontSize = 34.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White
+                    )
+                    Spacer(modifier = Modifier.width(7.dp))
+                    Text(
+                        text = "قطعه موجودی",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Color.White.copy(alpha = 0.65f),
+                        modifier = Modifier.padding(bottom = 5.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.height(9.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    HeroPill(text = "${summary.itemCount.num()} قلم کالا", tint = colors.brand200)
+                    if (summary.lowStockCount > 0) {
+                        HeroPill(text = "${summary.lowStockCount.num()} کمبود", tint = colors.warn)
+                    }
+                    if (summary.outOfStockCount > 0) {
+                        HeroPill(text = "${summary.outOfStockCount.num()} ناموجود", tint = colors.danger)
+                    }
+                }
+                Spacer(modifier = Modifier.height(14.dp))
+                // اکشن‌های سریع داخل کارت — مثل ردیف Send/Request/Payment تصویر مرجع
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    QuickActionTile(
+                        icon = Icons.Outlined.QrCodeScanner,
+                        label = "اسکن بارکد",
+                        onClick = onBarcodeScan,
+                        modifier = Modifier.weight(1f)
+                    )
+                    QuickActionTile(
+                        icon = Icons.Outlined.Mic,
+                        label = "جست‌وجوی صوتی",
+                        onClick = onVoiceSearch,
+                        modifier = Modifier.weight(1f)
+                    )
+                    QuickActionTile(
+                        icon = Icons.Outlined.Add,
+                        label = "محصول جدید",
+                        onClick = onNewProduct,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Spacer(modifier = Modifier.height(14.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(1.dp)
+                        .background(Color.White.copy(alpha = 0.14f))
+                )
+                Spacer(modifier = Modifier.height(11.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -1258,25 +1325,29 @@ private fun InventorySummaryCard(summary: InventorySummary) {
                     SummaryStat(
                         label = "اقلام",
                         value = summary.itemCount.num(),
-                        valueColor = primaryValueColor,
+                        valueColor = Color.White,
+                        onHero = true,
                         modifier = Modifier.weight(1f)
                     )
                     SummaryStat(
                         label = "موجودی کل",
                         value = summary.totalQuantity.num(),
-                        valueColor = secondaryValueColor,
+                        valueColor = Color.White.copy(alpha = 0.85f),
+                        onHero = true,
                         modifier = Modifier.weight(1f)
                     )
                     SummaryStat(
                         label = "کمبود",
                         value = summary.lowStockCount.num(),
-                        valueColor = if (summary.lowStockCount > 0) colors.warn else secondaryValueColor,
+                        valueColor = if (summary.lowStockCount > 0) colors.warn else Color.White.copy(alpha = 0.85f),
+                        onHero = true,
                         modifier = Modifier.weight(1f)
                     )
                     SummaryStat(
                         label = "ناموجود",
                         value = summary.outOfStockCount.num(),
-                        valueColor = if (summary.outOfStockCount > 0) colors.danger else secondaryValueColor,
+                        valueColor = if (summary.outOfStockCount > 0) colors.danger else Color.White.copy(alpha = 0.85f),
+                        onHero = true,
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -1288,13 +1359,15 @@ private fun InventorySummaryCard(summary: InventorySummary) {
                     SummaryAmount(
                         label = "ارزش خرید",
                         value = "${summary.purchaseValue.moneyRial()} تومان",
-                        valueColor = primaryValueColor,
+                        valueColor = Color.White,
+                        onHero = true,
                         modifier = Modifier.weight(1f)
                     )
                     SummaryAmount(
                         label = "ارزش فروش",
                         value = "${summary.saleValue.moneyRial()} تومان",
-                        valueColor = secondaryValueColor,
+                        valueColor = colors.brand200,
+                        onHero = true,
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -1385,7 +1458,9 @@ private fun SummaryAmount(
     label: String,
     value: String,
     valueColor: Color,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** true = روی کارت Hero سرمه‌ای رندر می‌شود (سطح/حاشیه/متن سفید نیم‌شفاف) */
+    onHero: Boolean = false
 ) {
     val colors = LocalAppColors.current
     val amountShape = RoundedCornerShape(12.dp)
@@ -1393,12 +1468,19 @@ private fun SummaryAmount(
         modifier = modifier
             .clip(amountShape)
             .background(
-                if (colors.isDark) colors.brand950.copy(alpha = 0.72f)
-                else colors.surface.copy(alpha = 0.74f)
+                when {
+                    onHero -> Color.White.copy(alpha = 0.10f)
+                    colors.isDark -> colors.brand950.copy(alpha = 0.72f)
+                    else -> colors.surface.copy(alpha = 0.74f)
+                }
             )
             .border(
                 1.dp,
-                if (colors.isDark) colors.brand500.copy(alpha = 0.34f) else colors.brand100,
+                when {
+                    onHero -> Color.White.copy(alpha = 0.20f)
+                    colors.isDark -> colors.brand500.copy(alpha = 0.34f)
+                    else -> colors.brand100
+                },
                 amountShape
             )
             .padding(horizontal = 10.dp, vertical = 8.dp)
@@ -1406,7 +1488,11 @@ private fun SummaryAmount(
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
-            color = if (colors.isDark) colors.text2 else colors.text3
+            color = when {
+                onHero -> Color.White.copy(alpha = 0.62f)
+                colors.isDark -> colors.text2
+                else -> colors.text3
+            }
         )
         Spacer(modifier = Modifier.height(2.dp))
         Text(
@@ -1441,21 +1527,22 @@ private fun SummaryWaveBackground(modifier: Modifier = Modifier) {
             amplitude = height * 0.075f,
             wavelength = width * 0.88f,
             phase = phase,
-            color = colors.brand300.copy(alpha = if (colors.isDark) 0.16f else 0.40f)
+            // کارت Hero در هر دو پوسته سرمه‌ای است؛ آلفاها مستقل از تم ثابت‌اند
+            color = colors.brand300.copy(alpha = 0.24f)
         )
         drawSummaryWave(
             baseline = height * 0.69f,
             amplitude = height * 0.065f,
             wavelength = width * 0.70f,
             phase = phase + 0.35f,
-            color = colors.brand500.copy(alpha = if (colors.isDark) 0.18f else 0.25f)
+            color = colors.brand500.copy(alpha = 0.20f)
         )
         drawSummaryWave(
             baseline = height * 0.82f,
             amplitude = height * 0.05f,
             wavelength = width * 0.54f,
             phase = phase + 0.7f,
-            color = colors.brand700.copy(alpha = if (colors.isDark) 0.22f else 0.17f)
+            color = colors.brand700.copy(alpha = 0.24f)
         )
     }
 }
@@ -1499,7 +1586,9 @@ private fun SummaryStat(
     label: String,
     value: String,
     modifier: Modifier = Modifier,
-    valueColor: Color = LocalAppColors.current.text
+    valueColor: Color = LocalAppColors.current.text,
+    /** true = روی کارت Hero سرمه‌ای؛ متن برچسب سفید نیم‌شفاف */
+    onHero: Boolean = false
 ) {
     val colors = LocalAppColors.current
     Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
@@ -1507,7 +1596,11 @@ private fun SummaryStat(
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
-            color = if (colors.isDark) colors.text2 else colors.text3
+            color = when {
+                onHero -> Color.White.copy(alpha = 0.62f)
+                colors.isDark -> colors.text2
+                else -> colors.text3
+            }
         )
     }
 }

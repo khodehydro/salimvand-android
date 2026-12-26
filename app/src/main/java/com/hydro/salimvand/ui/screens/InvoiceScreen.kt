@@ -77,6 +77,7 @@ import com.hydro.salimvand.ui.components.AppDivider
 import com.hydro.salimvand.ui.components.AppSearchField
 import com.hydro.salimvand.ui.components.AppSegmented
 import com.hydro.salimvand.ui.components.AppSwipeToDelete
+import com.hydro.salimvand.ui.components.ViewAllPill
 import com.hydro.salimvand.ui.components.AppTextField
 import com.hydro.salimvand.ui.components.EmptyState
 import com.hydro.salimvand.ui.components.IconTile
@@ -149,7 +150,8 @@ fun InvoiceScreen(state: AppState, listState: LazyListState) {
                     listState = listState,
                     modifier = Modifier
                         .weight(1f)
-                        .fillMaxWidth()
+                        .fillMaxWidth(),
+                    onViewAllInvoices = { page = InvoicePage.LIST }
                 )
                 InvoiceStickyBar(state = state)
             }
@@ -163,7 +165,9 @@ fun InvoiceScreen(state: AppState, listState: LazyListState) {
 private fun InvoiceCreateContent(
     state: AppState,
     listState: LazyListState,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** «همهٔ فاکتورها» روی سکشن پیش‌نویس‌ها → سوییچ به تب فهرست */
+    onViewAllInvoices: () -> Unit = {}
 ) {
     val colors = LocalAppColors.current
     val invoiceLocked = state.invoiceLocked
@@ -366,7 +370,7 @@ private fun InvoiceCreateContent(
 
         // ۱۲. پیش‌نویس‌های محلی
         if (state.authState == AuthState.LOGGED_IN) {
-            item { DraftsSection(state = state) }
+            item { DraftsSection(state = state, onViewAll = onViewAllInvoices) }
         }
 
         // ۱۳. فهرست بدهکاران — ۵ بدهکار بزرگ برای دسترسی سریع و هشدار
@@ -951,12 +955,13 @@ private fun CartLineRow(
 }
 
 @Composable
-private fun DraftsSection(state: AppState) {
+private fun DraftsSection(state: AppState, onViewAll: () -> Unit) {
     val drafts = state.invoiceDrafts
     Column(modifier = Modifier.fillMaxWidth()) {
         SectionHeader(
             title = "پیش‌نویس‌ها",
-            subtitle = if (drafts.isEmpty()) "پیش‌نویسی ثبت نشده" else "${drafts.size.num()} مورد"
+            subtitle = if (drafts.isEmpty()) "پیش‌نویسی ثبت نشده" else "${drafts.size.num()} مورد",
+            action = { ViewAllPill(text = "همهٔ فاکتورها", onClick = onViewAll) }
         )
         Spacer(modifier = Modifier.height(8.dp))
         if (drafts.isEmpty()) {
