@@ -21,6 +21,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.hydro.salimvand.ui.theme.LocalAppColors
 
 /**
  * اجزای «Hero» سبک تصاویر مرجع (داشبورد iOS):
