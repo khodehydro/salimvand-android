@@ -186,7 +186,8 @@ private fun SendingSyncRotation(): Float {
 /**
  * شیت پایین Material 3 با رفتار استاندارد مرجع: پردهٔ مشکی، کشیدن به پایین برای
  * بسته‌شدن، بازگشت و لمس بیرون. سطح شیت تا لبهٔ صفحه و درون نوار ناوبری ادامه دارد؛
- * inset پایین فقط داخل سطح اعمال می‌شود تا متن زیر نوار سیستم نماند.
+ * inset پایین فقط داخل سطح اعمال می‌شود تا متن زیر نوار سیستم نماند. در حالت fitContent
+ * ارتفاع شیت به محتوای آن وابسته است و فقط در صورت سرریز از صفحه اسکرول فعال می‌شود.
  */
 @Composable
 @OptIn(ExperimentalMaterial3Api::class)
@@ -194,6 +195,7 @@ fun AppSheet(
     visible: Boolean,
     onDismissRequest: () -> Unit,
     dismissEnabled: Boolean = true,
+    fitContent: Boolean = false,
     content: @Composable ColumnScope.() -> Unit
 ) {
     if (!visible) return
@@ -212,6 +214,7 @@ fun AppSheet(
         skipPartiallyExpanded = true,
         confirmValueChange = confirmValueChange
     )
+    val sheetScrollState = rememberScrollState()
     val sheetShape = RoundedCornerShape(
         topStart = Dimens.RadiusSheet,
         topEnd = Dimens.RadiusSheet
@@ -227,6 +230,17 @@ fun AppSheet(
         // anchors screen-height dependent instead of bottom-aligned.
         modifier = Modifier
             .fillMaxWidth()
+            .then(
+                if (fitContent) {
+                    // Keep the status-bar strip visible; the sheet can still grow
+                    // to the content height without covering the system bar.
+                    Modifier.windowInsetsPadding(
+                        WindowInsets.safeDrawing.only(WindowInsetsSides.Top)
+                    )
+                } else {
+                    Modifier
+                }
+            )
             .shadow(elevation = 24.dp, shape = sheetShape, clip = false),
         sheetState = sheetState,
         sheetMaxWidth = Dp.Unspecified,
@@ -236,9 +250,9 @@ fun AppSheet(
         tonalElevation = 0.dp,
         scrimColor = Color(0xA6000000),
         dragHandle = { SheetDragHandle(color = colors.border2) },
-        // The handle is outside the content slot. Apply the bottom safe-drawing
-        // inset inside the content cap instead, so the complete sheet stays at
-        // 600dp (26dp handle + at most 574dp content, including bottom insets).
+        // The handle is outside the content slot. In regular mode the bottom
+        // safe-drawing inset is applied inside the 600dp content cap. In
+        // fitContent mode the same inset is applied without imposing that cap.
         contentWindowInsets = { WindowInsets(0) },
         properties = ModalBottomSheetProperties(
             shouldDismissOnBackPress = dismissEnabled
@@ -248,16 +262,32 @@ fun AppSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(max = 600.dp - 26.dp)
+                .then(
+                    if (fitContent) {
+                        // No fixed height cap: the sheet wraps its content. The
+                        // scroll modifier only gets a range when content exceeds
+                        // the available screen constraints.
+                        Modifier
+                    } else {
+                        Modifier.heightIn(max = 600.dp - 26.dp)
+                    }
+                )
                 .windowInsetsPadding(
                     WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)
                 )
                 .padding(bottom = 22.dp, start = 20.dp, end = 20.dp)
         ) {
+            // maxValue starts as Int.MAX_VALUE; wait for the first measurement
+            // so fitContent does not intercept drags when there is no overflow.
+            val scrollEnabled = !fitContent ||
+                (sheetScrollState.maxValue > 0 && sheetScrollState.maxValue != Int.MAX_VALUE)
             Column(
                 modifier = Modifier
                     .weight(1f, fill = false)
-                    .verticalScroll(rememberScrollState()),
+                    .verticalScroll(
+                        state = sheetScrollState,
+                        enabled = scrollEnabled
+                    ),
                 content = content
             )
         }
