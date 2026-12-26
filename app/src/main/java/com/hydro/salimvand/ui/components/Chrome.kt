@@ -94,13 +94,31 @@ fun AppHeader(
     onLogout: (() -> Unit)? = null,
     /** در پوستهٔ لایم ارتفاع هدر ثابت است؛ پارامتر برای سازگاری فراخوانده نگه داشته شده */
     elevated: Boolean = false,
+    /** پوستهٔ سرمه‌ای مرجع؛ برای تب‌هایی که هدر داخل Canvas محصولات نیست فعال است. */
+    shellBackground: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     // هدر در هر دو تم ثابت و سرمه‌ای است؛ سوییچ فقط بدنه (سفید/خاکستری روشن) را جابه‌جا می‌کند.
     // این کامپوزبل فقط محتوای هدر است و پس‌زمینه ندارد؛ در تب محصولات بخش بالاییِ
     // والدِ واحدِ پوسته است (هدر+کارت+فلاشر روی یک Canvas) و در دو تب دیگر مستقل روی بدنه می‌نشیند.
     Box(
-        modifier = modifier.fillMaxWidth()
+        modifier = modifier
+            .fillMaxWidth()
+            .then(
+                if (shellBackground) {
+                    Modifier.background(
+                        Brush.linearGradient(
+                            colors = listOf(
+                                Zeynx.LimeHeroTop,
+                                Zeynx.HeroSecond,
+                                Zeynx.HeroThird,
+                                Zeynx.LimeHeroBottom
+                            ),
+                            angle = 70f
+                        )
+                    )
+                } else Modifier
+            )
     ) {
         Row(
             modifier = Modifier
@@ -494,7 +512,10 @@ fun BottomNav(
     }
 }
 
-/** دکمهٔ شناور — معادل .fab */
+/**
+ * دکمهٔ شناور — معادل .fab مرجع: دایرهٔ ۵۵ با گرادیان شعاعی،
+ * حلقهٔ موج ۲٫۴s و press scale(.9).
+ */
 @Composable
 fun AppFab(
     visible: Boolean,
@@ -503,35 +524,69 @@ fun AppFab(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val colors = LocalAppColors.current
     AnimatedVisibility(
         visible = visible,
         modifier = modifier,
         enter = scaleIn(Motion.bouncy()) + fadeIn(Motion.Fade),
         exit = scaleOut(Motion.gooey()) + fadeOut(Motion.Fade)
     ) {
-        Surface(
+        Box(
             modifier = Modifier
-                .size(56.dp)
-                .bouncyClick(scale = 0.92f, onClick = onClick),
-            shape = RoundedCornerShape(18.dp),
-            color = colors.primary,
-            contentColor = colors.primaryFg,
-            shadowElevation = 12.dp,
-            tonalElevation = 0.dp
+                .size(55.dp)
+                .shadow(elevation = 8.dp, shape = CircleShape, clip = false)
+                .bouncyClick(scale = 0.9f, onClick = onClick),
+            contentAlignment = Alignment.Center
         ) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = contentDescription,
-                    modifier = Modifier.size(25.dp)
+            // حلقهٔ موج — .fab:before با انیمیشن wave ‏۲٫۴s
+            var ringReady by remember { mutableStateOf(false) }
+            LaunchedEffect(Unit) {
+                delay(Motion.WaveDelayMillis.toLong())
+                ringReady = true
+            }
+            if (ringReady) {
+                val ringTransition = rememberInfiniteTransition(label = "fabWave")
+                val ringProgress by ringTransition.animateFloat(
+                    initialValue = 0f,
+                    targetValue = 1f,
+                    animationSpec = infiniteRepeatable(
+                        animation = tween(durationMillis = Motion.WaveMillis),
+                        repeatMode = RepeatMode.Restart
+                    ),
+                    label = "fabWaveProgress"
+                )
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .size(55.dp)
+                        .scale(1f + ringProgress * 0.4f)
+                        .alpha((1f - ringProgress) * 0.9f)
+                        .border(1.5.dp, Zeynx.FabRing, CircleShape)
                 )
             }
+            Canvas(modifier = Modifier.matchParentSize()) {
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(Zeynx.OliveTop, Zeynx.OliveMid, Zeynx.OliveBottom),
+                        center = Offset(size.width * 0.3f, size.height * 0.25f),
+                        radius = size.minDimension * 0.72f
+                    ),
+                    radius = size.minDimension / 2f
+                )
+            }
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                tint = Zeynx.FabIcon,
+                modifier = Modifier.size(25.dp)
+            )
         }
     }
 }
 
-/** کارت خلاصهٔ برندی — معادل .summary-card */
+/**
+ * کارت خلاصهٔ برندی — پورت کارت Total Balance مرجع (.card):
+ * شعاع ۲۵، موج درخشش ۶s، ورود anim-card (از ‎+30px‎ و مقیاس ‎.92‎، ‏.8s با تأخیر ‎.08s‎).
+ */
 @Composable
 fun BrandSummaryCard(
     label: String,
@@ -541,87 +596,119 @@ fun BrandSummaryCard(
     modifier: Modifier = Modifier,
     stats: List<Pair<String, String>> = emptyList()
 ) {
-    val colors = LocalAppColors.current
+    val cardShape = RoundedCornerShape(Dimens.RadiusCard)
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
-            .background(
-                Brush.linearGradient(
-                    listOf(colors.brand900, colors.brand800)
-                )
+            .webEnter(
+                delayMillis = Motion.CardDelayMillis,
+                durationMillis = Motion.CardMillis,
+                fromY = Motion.CardOffset.dp,
+                fromScale = Motion.CardScale,
+                easing = Motion.WebSpring
             )
     ) {
-        // حلقه‌های تزئینی گوشه (مانند ::after در CSS)
-        Box(
-            modifier = Modifier
-                .align(Alignment.BottomStart)
-                .offset(x = (-48).dp, y = (-72).dp)
-                .size(190.dp)
-                .clip(RoundedCornerShape(99.dp))
-                .background(Color.White.copy(alpha = 0.035f))
-        )
-        Column(modifier = Modifier.padding(start = 17.dp, end = 17.dp, top = 18.dp, bottom = 15.dp)) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall,
-                color = Color.White.copy(alpha = 0.68f)
-            )
-            Row(verticalAlignment = Alignment.Bottom) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = cardShape,
+            color = Zeynx.CardOnShell,
+            contentColor = Zeynx.CardAmount,
+            shadowElevation = 0.dp,
+            tonalElevation = 0.dp
+        ) {
+            Column(modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 17.dp, bottom = 17.dp)) {
                 Text(
-                    text = value,
-                    style = MaterialTheme.typography.displaySmall,
-                    color = Color.White
+                    text = label,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 11.sp,
+                        lineHeight = 14.sp,
+                        fontWeight = FontWeight.Normal
+                    ),
+                    color = Zeynx.CardLabel
                 )
-                Spacer(modifier = Modifier.width(6.dp))
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text(
+                        text = value,
+                        style = MaterialTheme.typography.displaySmall.copy(
+                            fontSize = 32.sp,
+                            lineHeight = 40.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = (-0.3).sp
+                        ),
+                        color = Zeynx.CardAmount,
+                        maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = unit,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 10.sp,
+                            lineHeight = 14.sp
+                        ),
+                        color = Zeynx.HeaderMuted,
+                        modifier = Modifier.padding(bottom = 5.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = unit,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color.White.copy(alpha = 0.63f)
+                    text = meta,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 9.5.sp,
+                        lineHeight = 13.sp
+                    ),
+                    color = Zeynx.CardLabel
                 )
-            }
-            Text(
-                text = meta,
-                style = MaterialTheme.typography.labelSmall,
-                color = Color.White.copy(alpha = 0.67f)
-            )
-            if (stats.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(13.dp))
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(1.dp)
-                        .background(Color.White.copy(alpha = 0.12f))
-                )
-                Spacer(modifier = Modifier.height(12.dp))
-                Row(modifier = Modifier.fillMaxWidth()) {
-                    stats.forEachIndexed { index, (statValue, statLabel) ->
-                        if (index > 0) {
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Box(
-                                modifier = Modifier
-                                    .width(1.dp)
-                                    .height(30.dp)
-                                    .background(Color.White.copy(alpha = 0.13f))
-                            )
-                            Spacer(modifier = Modifier.width(12.dp))
-                        }
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = statValue,
-                                style = MaterialTheme.typography.titleSmall,
-                                color = Color.White
-                            )
-                            Text(
-                                text = statLabel,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color.White.copy(alpha = 0.57f)
-                            )
+                if (stats.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(13.dp))
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(1.dp)
+                            .background(Color.White.copy(alpha = 0.12f))
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Row(modifier = Modifier.fillMaxWidth()) {
+                        stats.forEachIndexed { index, (statValue, statLabel) ->
+                            if (index > 0) {
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .width(1.dp)
+                                        .height(30.dp)
+                                        .background(Color.White.copy(alpha = 0.13f))
+                                )
+                                Spacer(modifier = Modifier.width(12.dp))
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = statValue,
+                                    style = MaterialTheme.typography.titleSmall.copy(
+                                        fontSize = 14.sp,
+                                        lineHeight = 18.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    ),
+                                    color = Zeynx.CardAmount,
+                                    maxLines = 1,
+                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = statLabel,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = 9.5.sp,
+                                        lineHeight = 12.sp
+                                    ),
+                                    color = Zeynx.HeaderMuted,
+                                    maxLines = 1
+                                )
+                            }
                         }
                     }
                 }
             }
         }
+        ShineOverlay(shape = cardShape, modifier = Modifier.matchParentSize())
     }
 }
 

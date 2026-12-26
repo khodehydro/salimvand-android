@@ -224,7 +224,8 @@ private fun MainShell(state: AppState) {
                     pendingCount = state.pendingCount + state.openConflictCount,
                     onPendingClick = { state.openSheet(AppSheetState.Queue) },
                     onLogout = { state.logout() },
-                    elevated = headerElevated
+                    elevated = headerElevated,
+                    shellBackground = true
                 )
             }
 
@@ -297,10 +298,10 @@ private fun MainShell(state: AppState) {
             }
         }
 
-        // پیام‌های لحظه‌ای
+        // پیام‌های لحظه‌ای — بالای صفحه، عین .toast مرجع (top:81px)
         Box(
             modifier = Modifier
-                .align(Alignment.BottomCenter)
+                .align(Alignment.TopCenter)
                 .fillMaxWidth()
         ) {
             AppToast(

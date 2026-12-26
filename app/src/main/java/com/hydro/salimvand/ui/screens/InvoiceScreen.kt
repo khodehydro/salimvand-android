@@ -25,6 +25,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -59,12 +60,17 @@ import com.hydro.salimvand.state.AuthState
 import com.hydro.salimvand.ui.components.AppButton
 import com.hydro.salimvand.ui.components.AppButtonVariant
 import com.hydro.salimvand.ui.components.AppCard
+import com.hydro.salimvand.ui.components.BrandSummaryCard
+import com.hydro.salimvand.ui.components.QuickActionTile
+import com.hydro.salimvand.ui.components.ReferenceHero
 import com.hydro.salimvand.ui.components.AppDivider
 import com.hydro.salimvand.ui.components.AppSearchField
 import com.hydro.salimvand.ui.components.AppSegmented
 import com.hydro.salimvand.ui.components.AppSwipeToDelete
 import com.hydro.salimvand.ui.components.ViewAllPill
 import com.hydro.salimvand.ui.components.AppTextField
+import com.hydro.salimvand.ui.components.AmountDisplay
+import com.hydro.salimvand.ui.components.NumericKeypad
 import com.hydro.salimvand.ui.components.EmptyState
 import com.hydro.salimvand.ui.components.IconTile
 import com.hydro.salimvand.ui.components.InfoPill
@@ -76,6 +82,7 @@ import com.hydro.salimvand.ui.components.SquareIconButton
 import com.hydro.salimvand.ui.components.SyncBadge
 import com.hydro.salimvand.ui.components.bouncyClick
 import com.hydro.salimvand.ui.components.copyTextToClipboard
+import com.hydro.salimvand.ui.components.webEnter
 import com.hydro.salimvand.ui.theme.Dimens
 import com.hydro.salimvand.ui.theme.LocalAppColors
 import com.hydro.salimvand.ui.theme.Motion
@@ -105,27 +112,90 @@ fun InvoiceScreen(state: AppState, listState: LazyListState) {
             .fillMaxSize()
             .background(colors.background)
     ) {
-        Column(
-            modifier = Modifier.padding(
-                start = Dimens.ScreenPadding,
-                end = Dimens.ScreenPadding,
-                top = 16.dp
-            )
-        ) {
-            ScreenHeading(
-                eyebrow = "فروش",
-                title = "فاکتورها",
-                subtitle = "صدور فاکتور جدید یا مشاهده فاکتورهای صادرشده"
-            )
-            Spacer(modifier = Modifier.height(10.dp))
-            AppSegmented(
-                items = InvoicePage.values().map { it to it.label },
-                selected = page,
-                onSelect = { page = it },
-                modifier = Modifier.fillMaxWidth()
-            )
-            Spacer(modifier = Modifier.height(8.dp))
+        ReferenceHero(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier.padding(
+                    start = Dimens.ScreenPadding,
+                    end = Dimens.ScreenPadding,
+                    top = 14.dp,
+                    bottom = 17.dp
+                )
+            ) {
+                BrandSummaryCard(
+                    label = if (page == InvoicePage.CREATE) "مبلغ فاکتور جاری" else "فاکتورهای صادرشده",
+                    value = if (page == InvoicePage.CREATE) {
+                        state.cartTotal.moneyRial()
+                    } else {
+                        state.serverInvoices.size.num()
+                    },
+                    unit = if (page == InvoicePage.CREATE) "تومان" else "فاکتور",
+                    meta = if (page == InvoicePage.CREATE) {
+                        if (state.cart.isEmpty()) {
+                            "برای شروع، مشتری و کالا را انتخاب کنید"
+                        } else {
+                            "${state.cartCount.num()} قلم • ${state.invoiceDiscountPercent.num()}٪ تخفیف"
+                        }
+                    } else {
+                        "فاکتورها از کش محلی و سرور با هم نمایش داده می‌شوند"
+                    },
+                    stats = if (page == InvoicePage.CREATE) {
+                        listOf(
+                            state.cartCount.num() to "قلم کالا",
+                            state.cartDiscountRial.moneyRial() to "تخفیف",
+                            state.currentInvoiceRemaining.moneyRial() to "مانده"
+                        )
+                    } else {
+                        listOf(
+                            state.serverInvoices.count { it.isPaid }.num() to "تسویه‌شده",
+                            state.serverInvoices.count { !it.isPaid }.num() to "پرداخت‌نشده",
+                            state.invoiceDrafts.size.num() to "پیش‌نویس"
+                        )
+                    }
+                )
+                Spacer(modifier = Modifier.height(14.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    QuickActionTile(
+                        icon = DropIcons.Plus,
+                        label = "فاکتور جدید",
+                        onClick = { state.startNewInvoice(); page = InvoicePage.CREATE },
+                        modifier = Modifier.weight(1f),
+                        entranceIndex = 0
+                    )
+                    QuickActionTile(
+                        icon = DropIcons.User,
+                        label = "مشتری",
+                        onClick = { state.openSheet(AppSheetState.CustomerPicker) },
+                        modifier = Modifier.weight(1f),
+                        entranceIndex = 1
+                    )
+                    QuickActionTile(
+                        icon = DropIcons.Scan,
+                        label = "اسکن بارکد",
+                        onClick = { state.startBarcodeScan(AppState.BarcodeScanMode.CART) },
+                        modifier = Modifier.weight(1f),
+                        entranceIndex = 2
+                    )
+                    QuickActionTile(
+                        icon = DropIcons.History,
+                        label = if (page == InvoicePage.CREATE) "همهٔ فاکتورها" else "صدور فاکتور",
+                        onClick = { page = if (page == InvoicePage.CREATE) InvoicePage.LIST else InvoicePage.CREATE },
+                        modifier = Modifier.weight(1f),
+                        entranceIndex = 3
+                    )
+                }
+                Spacer(modifier = Modifier.height(14.dp))
+                AppSegmented(
+                    items = InvoicePage.values().map { it to it.label },
+                    selected = page,
+                    onSelect = { page = it },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
         }
+        Spacer(modifier = Modifier.height(8.dp))
 
         when (page) {
             // نوار چسبان پایین (جمع کل + دکمهٔ اصلی) بیرون از لیست است تا هنگام
@@ -472,7 +542,7 @@ private fun InvoiceStickyBar(state: AppState) {
                     onClick = { state.submitInvoice() },
                     icon = DropIcons.History,
                     enabled = state.cart.isNotEmpty() && !submitting && optionsReady,
-                    minHeight = 48.dp
+                    minHeight = Dimens.ControlMinHeight
                 )
             }
         }
@@ -520,8 +590,8 @@ private fun CustomerSelectionCard(state: AppState) {
             Box(
                 modifier = Modifier
                     .size(34.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(colors.brand800),
+                    .clip(CircleShape)
+                    .background(colors.primary),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
@@ -746,6 +816,11 @@ private fun PaymentCard(state: AppState) {
         }
 
         Spacer(modifier = Modifier.height(12.dp))
+        AmountDisplay(
+            amount = if (settled) "۰" else amountText,
+            showCursor = !settled
+        )
+        Spacer(modifier = Modifier.height(12.dp))
         PaymentSummaryRow(label = "مبلغ نهایی فاکتور", value = "${total.moneyRial()} تومان")
         Spacer(modifier = Modifier.height(6.dp))
         PaymentSummaryRow(label = "پرداخت‌شده", value = "${paidAmount.moneyRial()} تومان")
@@ -795,6 +870,21 @@ private fun PaymentCard(state: AppState) {
                     totalRial = amountRial
                 )
             }
+            Spacer(modifier = Modifier.height(12.dp))
+            NumericKeypad(
+                onKey = { key ->
+                    if (sending) return@NumericKeypad
+                    val next = when (key) {
+                        "⌫" -> amountText.dropLast(1)
+                        "C" -> ""
+                        else -> amountText + key
+                    }
+                    amountText = next.normalizeDigits()
+                        .filter(Char::isDigit)
+                        .take(9)
+                        .moneyInputFa()
+                }
+            )
             Spacer(modifier = Modifier.height(12.dp))
             AppButton(
                 text = if (sending) "در حال ارسال…" else "ثبت این پرداخت",
@@ -875,7 +965,10 @@ private fun CartLineRow(
     val colors = LocalAppColors.current
     // ژست کشیدن برای حذف — قرارداد iOS؛ دکمهٔ حذف داخل کارت هم سر جای خودش می‌ماند
     AppSwipeToDelete(onAction = onRemove, modifier = Modifier.fillMaxWidth(), enabled = !locked) {
-        AppCard(modifier = Modifier.fillMaxWidth()) {
+        AppCard(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(Dimens.RadiusControl)
+        ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (thumbnailProduct != null) {
                 ProductImageThumbnail(
@@ -988,7 +1081,10 @@ private fun DraftRow(
     val canEdit = draft.status != SyncStatus.PENDING && draft.status != SyncStatus.SENDING
     // کشیدن کامل ردیف = حذف پیش‌نویس (فقط وقتی قابل ویرایش است؛ همان شرط دکمهٔ حذف)
     AppSwipeToDelete(onAction = onDelete, modifier = Modifier.fillMaxWidth(), enabled = canEdit) {
-        AppCard(modifier = Modifier.fillMaxWidth()) {
+        AppCard(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(Dimens.RadiusControl)
+        ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
@@ -1041,13 +1137,18 @@ private fun IssuedInvoiceRow(state: AppState, invoice: ServerInvoice, onClick: (
     AppCard(
         modifier = Modifier
             .fillMaxWidth()
-            .bouncyClick(onClick = onClick)
+            .webEnter(
+                durationMillis = Motion.SlideMillis,
+                fromX = Motion.SlideOffset.dp
+            )
+            .bouncyClick(onClick = onClick),
+        shape = RoundedCornerShape(Dimens.RadiusControl)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconTile(
                 icon = DropIcons.History,
-                size = 40.dp,
-                iconSize = 18.dp
+                size = 33.dp,
+                iconSize = 17.dp
             )
             Spacer(modifier = Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {
@@ -1201,7 +1302,7 @@ private fun QuickScanBar(state: AppState, locked: Boolean) {
             // تاگل فعال/غیرفعال
             androidx.compose.material3.Surface(
                 onClick = { state.quickScanMode = !state.quickScanMode },
-                shape = RoundedCornerShape(20.dp),
+                shape = RoundedCornerShape(Dimens.RadiusPill),
                 color = if (state.quickScanMode) colors.brand300 else colors.surface2,
                 contentColor = if (state.quickScanMode) colors.brand950 else colors.text3,
                 border = androidx.compose.foundation.BorderStroke(
@@ -1348,8 +1449,8 @@ private fun TopDebtorsCard(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(8.dp))
-                    .clickable { onPick(customer) }
+                    .clip(RoundedCornerShape(Dimens.RadiusBadge))
+                    .bouncyClick(scale = 0.9f) { onPick(customer) }
                     .padding(horizontal = 4.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)

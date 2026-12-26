@@ -44,7 +44,10 @@ import com.hydro.salimvand.ui.components.InfoPill
 import com.hydro.salimvand.ui.components.QuantityStepper
 import com.hydro.salimvand.ui.components.SheetHeader
 import com.hydro.salimvand.ui.components.SquareIconButton
+import com.hydro.salimvand.ui.components.webEnter
+import com.hydro.salimvand.ui.theme.Dimens
 import com.hydro.salimvand.ui.theme.LocalAppColors
+import com.hydro.salimvand.ui.theme.Motion
 import com.hydro.salimvand.util.fa
 import com.hydro.salimvand.util.normalizeDigits
 import com.hydro.salimvand.util.num
@@ -232,7 +235,13 @@ fun StockSheetContent(
         Spacer(modifier = Modifier.height(14.dp))
 
         AppCard(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .webEnter(
+                    durationMillis = Motion.SlideMillis,
+                    fromX = Motion.SlideOffset.dp
+                ),
+            shape = androidx.compose.foundation.shape.RoundedCornerShape(Dimens.RadiusControl),
             containerColor = colors.surface2,
             contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp)
         ) {
@@ -485,7 +494,15 @@ private fun ShelfDestinationPicker(
     Spacer(modifier = Modifier.height(8.dp))
 
     if (!state.shelvesFromServer || locations.isEmpty()) {
-        AppCard(modifier = Modifier.fillMaxWidth()) {
+        AppCard(
+            modifier = Modifier
+                .fillMaxWidth()
+                .webEnter(
+                    durationMillis = Motion.SlideMillis,
+                    fromX = Motion.SlideOffset.dp
+                ),
+            shape = androidx.compose.foundation.shape.RoundedCornerShape(Dimens.RadiusControl)
+        ) {
             Text(
                 text = state.shelvesError
                     ?: "فهرست مکان‌های سرور دریافت نشده است. قفسه‌ها باید در سرور ساخته شوند تا انتقال ممکن شود.",

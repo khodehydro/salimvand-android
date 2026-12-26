@@ -102,6 +102,9 @@ import com.hydro.salimvand.ui.components.AppCard
 import com.hydro.salimvand.ui.components.AppDivider
 import com.hydro.salimvand.ui.components.AppFilterChip
 import com.hydro.salimvand.ui.components.AppSearchField
+import com.hydro.salimvand.ui.components.ContactChip
+import com.hydro.salimvand.ui.components.DashedAddButton
+import com.hydro.salimvand.ui.components.ShineOverlay
 import com.hydro.salimvand.ui.components.EmptyState
 import com.hydro.salimvand.ui.components.InfoPill
 import com.hydro.salimvand.ui.components.HeroPill
@@ -401,14 +404,14 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .animateContentSize(tween(durationMillis = 500, easing = Motion.WebSpring))
+                                .animateContentSize(tween(durationMillis = Motion.ExpandMillis, easing = Motion.WebSpring))
                         ) {
                             val blobTransition = rememberInfiniteTransition(label = "heroBlobs")
                             val blobProgress by blobTransition.animateFloat(
                                 initialValue = 0f,
                                 targetValue = 1f,
                                 animationSpec = infiniteRepeatable(
-                                    animation = tween(durationMillis = 7000, easing = Motion.WebEaseInOut),
+                                    animation = tween(durationMillis = Motion.FloatMillis, easing = Motion.WebEaseInOut),
                                     repeatMode = RepeatMode.Reverse
                                 ),
                                 label = "blobOne"
@@ -417,7 +420,7 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
                                 initialValue = 1f,
                                 targetValue = 0f,
                                 animationSpec = infiniteRepeatable(
-                                    animation = tween(durationMillis = 7000, easing = Motion.WebEaseInOut),
+                                    animation = tween(durationMillis = Motion.FloatMillis, easing = Motion.WebEaseInOut),
                                     repeatMode = RepeatMode.Reverse
                                 ),
                                 label = "blobTwo"
@@ -566,7 +569,7 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
                                 ) {
                                     val chevronRotation by animateFloatAsState(
                                         targetValue = if (heroExpanded) 180f else 0f,
-                                        animationSpec = tween(durationMillis = 500, easing = Motion.WebSpring),
+                                        animationSpec = tween(durationMillis = Motion.ExpandMillis, easing = Motion.WebSpring),
                                         label = "chevronRotation"
                                     )
                                     Icon(
@@ -739,24 +742,10 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
                     ) {
                         // کارت خط‌چین «همه» — معادل دکمهٔ + تصویر مرجع
                         item(key = "category-all") {
-                            // دکمهٔ «+» خط‌چین — معادل دقیق دکمهٔ Add مرجع (۴۳×۴۵، شعاع ۱۰،
-                            // پر #142004، حاشیهٔ خط‌چین #8a9c4c با الگوی ۳/۲٫۶)
-                            Box(
-                                modifier = Modifier
-                                    .size(width = 43.dp, height = 45.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(colors.surface)
-                                    .dashedRoundedBorder(colors.border2, corner = 10.dp)
-                                    .bouncyClick(scale = 0.9f, onClick = { categoryId = "all" }),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = DropIcons.Plus,
-                                    contentDescription = "همهٔ دسته‌ها",
-                                    tint = colors.primary,
-                                    modifier = Modifier.size(17.dp)
-                                )
-                            }
+                            DashedAddButton(
+                                contentDescription = "همهٔ دسته‌ها",
+                                onClick = { categoryId = "all" }
+                            )
                         }
                         items(categoriesSnapshot, key = { it.id }) { category ->
                             CategoryContactCard(
@@ -1218,7 +1207,7 @@ private fun ProductSkeleton(alpha: Float) {
             Box(
                 modifier = Modifier
                     .size(width = 64.dp, height = 58.dp)
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(RoundedCornerShape(Dimens.RadiusControl))
                     .background(tone)
             )
         }
@@ -1256,61 +1245,15 @@ private fun CategoryContactCard(
     entranceDelayMillis: Int = 550,
     onClick: () -> Unit
 ) {
-    val colors = LocalAppColors.current
-    val shape = RoundedCornerShape(11.dp)
-    Row(
-        modifier = Modifier
-            .clip(shape)
-            .background(colors.surface)
-            .border(
-                if (selected) 1.5.dp else 1.dp,
-                if (selected) colors.primary else Color.Transparent,
-                shape
-            )
-            .bouncyClick(scale = 0.9f, onClick = onClick)
-            .height(45.dp)
-            .padding(start = 7.dp, end = 9.dp)
-            .webEnter(delayMillis = entranceDelayMillis, durationMillis = 600, fromX = 34.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(
-            modifier = Modifier
-                .size(30.dp)
-                .clip(CircleShape)
-                .background(colors.surface3),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = categoryIcon(category.icon),
-                contentDescription = null,
-                tint = colors.primary,
-                modifier = Modifier.size(17.dp)
-            )
-        }
-        Spacer(modifier = Modifier.width(8.dp))
-        Column {
-            Text(
-                text = category.name,
-                style = MaterialTheme.typography.labelMedium.copy(
-                    fontSize = 13.5.sp,
-                    lineHeight = 17.sp,
-                    fontWeight = FontWeight.Medium
-                ),
-                color = colors.text,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = "${count.num()} کالا",
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 10.5.sp,
-                    lineHeight = 14.sp
-                ),
-                color = colors.text3,
-                maxLines = 1
-            )
-        }
-    }
+    ContactChip(
+        name = category.name,
+        sub = "${count.num()} کالا",
+        icon = categoryIcon(category.icon),
+        selected = selected,
+        onClick = onClick,
+        entranceIndex = ((entranceDelayMillis - 550) / 120).coerceAtLeast(0),
+        width = 85.5.dp
+    )
 }
 
 @Composable
@@ -1383,7 +1326,7 @@ private fun ProductCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onOpen)
+            .bouncyClick(scale = 0.9f, onClick = onOpen)
     ) {
         Row(
             modifier = Modifier.padding(
@@ -1564,7 +1507,7 @@ private fun ProductThumb(product: Product, category: Category?) {
     Box(
         modifier = Modifier
             .size(42.dp)
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(Dimens.RadiusTxIcon))
             .background(Zeynx.TileDark),
         contentAlignment = Alignment.Center
     ) {
@@ -1621,7 +1564,7 @@ private fun InventorySummaryCard(
     onRefresh: () -> Unit
 ) {
     val colors = LocalAppColors.current
-    val cardShape = RoundedCornerShape(25.dp)
+    val cardShape = RoundedCornerShape(Dimens.RadiusCard)
 
     // شمارش صعودی عدد — countTo در مرجع از مقدار فعلی تا هدف، ۱۶۰۰ms
     val countAnimatable = remember { Animatable(0f) }
@@ -1633,27 +1576,16 @@ private fun InventorySummaryCard(
     }
     val displayedSale = countAnimatable.value.roundToLong().moneyRial()
 
-    // موج درخشش کارت — .card:after در مرجع: چرخهٔ ۶s، عبور نور در ۳۰٪ اول
-    val shineTransition = rememberInfiniteTransition(label = "cardShine")
-    val shineProgress by shineTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = keyframes {
-                durationMillis = 6000
-                0f at 0
-                1f at 1800
-                1f at 6000
-            },
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "cardShineProgress"
-    )
-
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .webEnter(delayMillis = 80, durationMillis = 800, fromY = 30.dp, fromScale = 0.92f, easing = Motion.WebSpring)
+            .webEnter(
+                delayMillis = Motion.CardDelayMillis,
+                durationMillis = Motion.CardMillis,
+                fromY = Motion.CardOffset.dp,
+                fromScale = Motion.CardScale,
+                easing = Motion.WebSpring
+            )
     ) {
         Surface(
             modifier = Modifier.fillMaxWidth(),
@@ -1755,7 +1687,7 @@ private fun InventorySummaryCard(
                     Box(
                         modifier = Modifier
                             .size(20.dp)
-                            .clip(RoundedCornerShape(6.dp))
+                            .clip(RoundedCornerShape(Dimens.RadiusEye))
                             .background(Zeynx.LimeDeep)
                             .bouncyClick(scale = 0.9f, onClick = onToggleHidden),
                         contentAlignment = Alignment.Center
@@ -1830,7 +1762,7 @@ private fun InventorySummaryCard(
                 // باکس‌های گسترش‌یافتهٔ کارت — معادل Income/Expense در مرجع (ارتفاع ۵۰، شعاع ۱۴)
                 AnimatedVisibility(
                     visible = expanded,
-                    enter = expandVertically(tween(durationMillis = 500, easing = Motion.WebSpring)) +
+                    enter = expandVertically(tween(durationMillis = Motion.ExpandMillis, easing = Motion.WebSpring)) +
                         fadeIn(tween(durationMillis = 400)),
                     exit = shrinkVertically(tween(durationMillis = 400, easing = Motion.WebSpring)) +
                         fadeOut(tween(durationMillis = 300))
@@ -1886,25 +1818,7 @@ private fun InventorySummaryCard(
             }
         }
         // لایهٔ درخشش روی کارت (بدون گرفتن لمس؛ دکمه‌ها زیر آن می‌مانند)
-        Canvas(
-            modifier = Modifier
-                .matchParentSize()
-                .clip(cardShape)
-        ) {
-            val bandStartX = -size.width * 0.65f + shineProgress * size.width * 2.3f
-            drawRect(
-                brush = Brush.linearGradient(
-                    colors = listOf(
-                        Color.Transparent,
-                        Color.White.copy(alpha = 0.5f),
-                        Color.Transparent
-                    ),
-                    start = Offset(bandStartX, 0f),
-                    end = Offset(bandStartX + size.width * 0.55f, size.height)
-                ),
-                size = size
-            )
-        }
+        ShineOverlay(shape = cardShape, modifier = Modifier.matchParentSize())
     }
 }
 
@@ -1913,7 +1827,7 @@ private fun InventorySummaryCard(
 private fun ExpandedAmountBox(label: String, value: String, modifier: Modifier = Modifier) {
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(Dimens.RadiusExpandedBox))
             .background(Zeynx.ExpandedBox)
             .padding(horizontal = 14.dp, vertical = 8.dp)
     ) {

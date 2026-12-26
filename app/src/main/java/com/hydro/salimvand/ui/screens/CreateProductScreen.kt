@@ -53,6 +53,7 @@ import com.hydro.salimvand.data.ProductStatus
 import com.hydro.salimvand.data.Shelf
 import com.hydro.salimvand.data.ShelfTargets
 import com.hydro.salimvand.state.AppSheetState
+import com.hydro.salimvand.state.AppTab
 import com.hydro.salimvand.state.ToastKind
 import com.hydro.salimvand.state.AppState
 import com.hydro.salimvand.ui.components.AppButton
@@ -61,6 +62,9 @@ import com.hydro.salimvand.ui.components.AppCard
 import com.hydro.salimvand.ui.components.AppFilterChip
 import com.hydro.salimvand.ui.components.AppSegmented
 import com.hydro.salimvand.ui.components.AppTextField
+import com.hydro.salimvand.ui.components.BrandSummaryCard
+import com.hydro.salimvand.ui.components.QuickActionTile
+import com.hydro.salimvand.ui.components.ReferenceHero
 import com.hydro.salimvand.ui.components.ScreenHeading
 import com.hydro.salimvand.ui.components.SyncBadge
 import com.hydro.salimvand.ui.components.bouncyClick
@@ -163,27 +167,30 @@ fun CreateProductScreen(state: AppState, listState: LazyListState) {
         submitted = false
     }
 
-    LazyColumn(
-        state = listState,
+    Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(colors.background),
-        contentPadding = PaddingValues(
-            start = Dimens.ScreenPadding,
-            end = Dimens.ScreenPadding,
-            top = 16.dp,
-            bottom = Dimens.BottomSafeSpace
-        ),
+            .background(colors.background)
+    ) {
+        CreateProductHero(
+            state = state,
+            lineCount = lines.size,
+            draftCount = recentLocal.size,
+            productName = name
+        )
+        LazyColumn(
+            state = listState,
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+            contentPadding = PaddingValues(
+                start = Dimens.ScreenPadding,
+                end = Dimens.ScreenPadding,
+                top = 12.dp,
+                bottom = Dimens.BottomSafeSpace
+            ),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        item {
-            ScreenHeading(
-                eyebrow = "کاتالوگ + انبار",
-                title = "محصول جدید",
-                subtitle = "ثبت همزمان در کاتالوگ و لیست موجودی انبار — برای چند برند چند قلم اضافه کنید"
-            )
-        }
-
         // ========== اطلاعات پایه ==========
         item {
             AppCard(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(14.dp)) {
@@ -295,7 +302,7 @@ fun CreateProductScreen(state: AppState, listState: LazyListState) {
                     AsyncImage(
                         model = imagePath,
                         contentDescription = "پیش‌نمایش تصویر",
-                        modifier = Modifier.fillMaxWidth().height(160.dp).clip(RoundedCornerShape(12.dp)),
+                        modifier = Modifier.fillMaxWidth().height(160.dp).clip(RoundedCornerShape(Dimens.RadiusKey)),
                         contentScale = ContentScale.Crop,
                         placeholder = androidx.compose.ui.res.painterResource(com.hydro.salimvand.R.drawable.product_placeholder),
                         error = androidx.compose.ui.res.painterResource(com.hydro.salimvand.R.drawable.product_placeholder)
@@ -640,7 +647,7 @@ fun CreateProductScreen(state: AppState, listState: LazyListState) {
                 },
                 icon = DropIcons.Save,
                 modifier = Modifier.fillMaxWidth(),
-                minHeight = 50.dp
+                minHeight = Dimens.ControlMinHeight
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
@@ -672,10 +679,79 @@ fun CreateProductScreen(state: AppState, listState: LazyListState) {
                 )
             }
         }
+        }
     }
 }
 
 // ---------- ابزارهای UI ----------
+
+/** کارت خلاصهٔ صفحهٔ ثبت محصول — همان ساختار کارت موجودی مرجع. */
+@Composable
+private fun CreateProductHero(
+    state: AppState,
+    lineCount: Int,
+    draftCount: Int,
+    productName: String
+) {
+    ReferenceHero(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.padding(
+                start = Dimens.ScreenPadding,
+                end = Dimens.ScreenPadding,
+                top = 14.dp,
+                bottom = 17.dp
+            )
+        ) {
+            BrandSummaryCard(
+                label = "ثبت محصول در انبار و کاتالوگ",
+                value = lineCount.num(),
+                unit = "قلم",
+                meta = if (productName.isBlank()) {
+                    "برای چند برند، چند قلم موجودی اضافه کنید"
+                } else productName,
+                stats = listOf(
+                    lineCount.num() to "قلم در فرم",
+                    draftCount.num() to "در صف ارسال",
+                    "اتومیک" to "ثبت همزمان"
+                )
+            )
+            Spacer(modifier = Modifier.height(14.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                QuickActionTile(
+                    icon = DropIcons.Box,
+                    label = "کاتالوگ",
+                    onClick = { state.tab = AppTab.PRODUCTS },
+                    modifier = Modifier.weight(1f),
+                    entranceIndex = 0
+                )
+                QuickActionTile(
+                    icon = DropIcons.Card,
+                    label = "فاکتور",
+                    onClick = { state.tab = AppTab.INVOICE },
+                    modifier = Modifier.weight(1f),
+                    entranceIndex = 1
+                )
+                QuickActionTile(
+                    icon = DropIcons.Scan,
+                    label = "اسکن بارکد",
+                    onClick = { state.startBarcodeScan(AppState.BarcodeScanMode.LOOKUP) },
+                    modifier = Modifier.weight(1f),
+                    entranceIndex = 2
+                )
+                QuickActionTile(
+                    icon = DropIcons.Sync,
+                    label = "صف همگام‌سازی",
+                    onClick = { state.openSheet(AppSheetState.Queue) },
+                    modifier = Modifier.weight(1f),
+                    entranceIndex = 3
+                )
+            }
+        }
+    }
+}
 
 @Composable
 private fun Label(label: String) {
@@ -695,11 +771,16 @@ private fun PickerField(
     Box(modifier = Modifier.fillMaxWidth()) {
         Surface(
             modifier = Modifier.fillMaxWidth().clickable { expanded = true; onClick() },
-            shape = RoundedCornerShape(12.dp),
+            shape = RoundedCornerShape(Dimens.RadiusControl),
             color = colors.surface2,
             contentColor = if (placeholder) colors.text3 else colors.text
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
+            ) {
                 Text(
                     text = value,
                     style = MaterialTheme.typography.bodyMedium,
@@ -729,10 +810,13 @@ private fun generateEan13(): String {
 @Composable
 private fun LocalProductRow(product: Product, categoryName: String, onClick: () -> Unit) {
     val colors = LocalAppColors.current
-    AppCard(modifier = Modifier.fillMaxWidth().bouncyClick(onClick = onClick)) {
+    AppCard(
+        modifier = Modifier.fillMaxWidth().bouncyClick(onClick = onClick),
+        shape = RoundedCornerShape(Dimens.RadiusControl)
+    ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
-                modifier = Modifier.size(38.dp).background(colors.tileBg, RoundedCornerShape(12.dp)),
+                modifier = Modifier.size(33.dp).background(colors.tileBg, RoundedCornerShape(Dimens.RadiusTxIcon)),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(imageVector = categoryIcon(CategoryIcon.ALL), contentDescription = null, tint = colors.tileFg, modifier = Modifier.size(18.dp))

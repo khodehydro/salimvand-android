@@ -53,8 +53,11 @@ import com.hydro.salimvand.ui.components.SheetHeader
 import com.hydro.salimvand.ui.components.StockLevel
 import com.hydro.salimvand.ui.components.StockProgress
 import com.hydro.salimvand.ui.components.SyncBadge
+import com.hydro.salimvand.ui.components.webEnter
 import com.hydro.salimvand.ui.icons.categoryIcon
+import com.hydro.salimvand.ui.theme.Dimens
 import com.hydro.salimvand.ui.theme.LocalAppColors
+import com.hydro.salimvand.ui.theme.Motion
 import com.hydro.salimvand.util.dateTimeFa
 import com.hydro.salimvand.util.fa
 import com.hydro.salimvand.util.money
@@ -146,7 +149,7 @@ fun ProductDetailContent(state: AppState, productId: String) {
                     contentDescription = product.name,
                     modifier = Modifier
                         .size(96.dp)
-                        .clip(RoundedCornerShape(14.dp))
+                        .clip(RoundedCornerShape(Dimens.RadiusControl))
                         .background(colors.surface2)
                         .clickable { showImagePreview = true },
                     contentScale = ContentScale.Crop,
@@ -169,7 +172,7 @@ fun ProductDetailContent(state: AppState, productId: String) {
                     modifier = Modifier
                         .fillMaxWidth()
                         .aspectRatio(1f)
-                        .clip(RoundedCornerShape(20.dp))
+                        .clip(RoundedCornerShape(Dimens.RadiusCard))
                         .background(colors.surface2)
                         .clickable { showImagePreview = false },
                     contentScale = ContentScale.Fit,
@@ -317,7 +320,15 @@ fun ProductDetailContent(state: AppState, productId: String) {
 @Composable
 private fun DetailRow(label: String, value: String, last: Boolean = false) {
     val colors = LocalAppColors.current
-    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .webEnter(
+                durationMillis = Motion.SlideMillis,
+                fromX = Motion.SlideOffset.dp
+            ),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
         Text(
             text = label,
             style = MaterialTheme.typography.bodyMedium,
@@ -512,7 +523,7 @@ fun PriceHistoryContent(state: AppState, productId: String) {
                             modifier = Modifier
                                 .fillMaxWidth(0.65f)
                                 .height(14.dp)
-                                .clip(RoundedCornerShape(6.dp))
+                                .clip(RoundedCornerShape(Dimens.RadiusBadge))
                                 .background(colors.surface3)
                         )
                         Spacer(modifier = Modifier.height(8.dp))
@@ -520,7 +531,7 @@ fun PriceHistoryContent(state: AppState, productId: String) {
                             modifier = Modifier
                                 .fillMaxWidth(0.42f)
                                 .height(10.dp)
-                                .clip(RoundedCornerShape(6.dp))
+                                .clip(RoundedCornerShape(Dimens.RadiusBadge))
                                 .background(colors.surface3)
                         )
                     }
@@ -538,7 +549,7 @@ fun PriceHistoryContent(state: AppState, productId: String) {
                     state.productPriceHistory.forEach { entry ->
                         AppCard(
                             modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(14.dp),
+                            shape = RoundedCornerShape(Dimens.RadiusControl),
                             containerColor = colors.surface2,
                             borderColor = Color.Transparent,
                             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 11.dp)
@@ -631,7 +642,7 @@ fun TransactionsContent(state: AppState, productId: String) {
                             modifier = Modifier
                                 .fillMaxWidth(0.6f)
                                 .height(13.dp)
-                                .clip(RoundedCornerShape(6.dp))
+                                .clip(RoundedCornerShape(Dimens.RadiusBadge))
                                 .background(colors.surface3)
                         )
                         Spacer(modifier = Modifier.height(8.dp))
@@ -639,7 +650,7 @@ fun TransactionsContent(state: AppState, productId: String) {
                             modifier = Modifier
                                 .fillMaxWidth(0.4f)
                                 .height(10.dp)
-                                .clip(RoundedCornerShape(6.dp))
+                                .clip(RoundedCornerShape(Dimens.RadiusBadge))
                                 .background(colors.surface3)
                         )
                     }
@@ -656,8 +667,13 @@ fun TransactionsContent(state: AppState, productId: String) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     state.productTransactions.forEach { tx ->
                         AppCard(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .webEnter(
+                                    durationMillis = Motion.SlideMillis,
+                                    fromX = Motion.SlideOffset.dp
+                                ),
+                            shape = RoundedCornerShape(Dimens.RadiusControl),
                             containerColor = colors.surface2,
                             borderColor = Color.Transparent,
                             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 11.dp)
@@ -771,15 +787,23 @@ fun BarcodeContent(state: AppState) {
         }
 
         state.barcodeResult?.let { product ->
-            AppCard(modifier = Modifier.fillMaxWidth()) {
+            AppCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .webEnter(
+                        durationMillis = Motion.SlideMillis,
+                        fromX = Motion.SlideOffset.dp
+                    ),
+                shape = RoundedCornerShape(Dimens.RadiusControl)
+            ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconTile(
                         icon = categoryIcon(
                             state.categoryById(product.categoryId)?.icon
                                 ?: com.hydro.salimvand.data.CategoryIcon.ALL
                         ),
-                        size = 44.dp,
-                        iconSize = 20.dp
+                        size = 33.dp,
+                        iconSize = 17.dp
                     )
                     Spacer(modifier = Modifier.width(10.dp))
                     Column(modifier = Modifier.weight(1f)) {

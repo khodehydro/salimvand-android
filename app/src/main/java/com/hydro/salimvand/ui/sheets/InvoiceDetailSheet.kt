@@ -27,6 +27,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.shape.RoundedCornerShape
 import com.hydro.salimvand.data.PaymentMethod
 import com.hydro.salimvand.state.AppState
 import com.hydro.salimvand.state.ToastKind
@@ -37,8 +38,11 @@ import com.hydro.salimvand.ui.components.AppTextField
 import com.hydro.salimvand.ui.components.EmptyState
 import com.hydro.salimvand.ui.components.InfoPill
 import com.hydro.salimvand.ui.components.copyTextToClipboard
+import com.hydro.salimvand.ui.components.webEnter
 import com.hydro.salimvand.ui.components.SheetHeader
+import com.hydro.salimvand.ui.theme.Dimens
 import com.hydro.salimvand.ui.theme.LocalAppColors
+import com.hydro.salimvand.ui.theme.Motion
 import com.hydro.salimvand.util.dateTimeFa
 import com.hydro.salimvand.util.fa
 import com.hydro.salimvand.util.money
@@ -184,7 +188,10 @@ fun InvoiceDetailContent(state: AppState, invoiceId: String) {
 
         Spacer(modifier = Modifier.height(10.dp))
 
-        AppCard(modifier = Modifier.fillMaxWidth()) {
+        AppCard(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(Dimens.RadiusControl)
+        ) {
             if (invoice.items.isEmpty()) {
                 Text(
                     text = "اقلام این فاکتور در دسترس نیست.",
@@ -194,7 +201,13 @@ fun InvoiceDetailContent(state: AppState, invoiceId: String) {
             } else {
                 invoice.items.forEachIndexed { index, item ->
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .webEnter(
+                                delayMillis = index * 70,
+                                durationMillis = Motion.SlideMillis,
+                                fromX = Motion.SlideOffset.dp
+                            ),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
@@ -233,7 +246,10 @@ fun InvoiceDetailContent(state: AppState, invoiceId: String) {
 
         Spacer(modifier = Modifier.height(8.dp))
 
-        AppCard(modifier = Modifier.fillMaxWidth()) {
+        AppCard(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(Dimens.RadiusControl)
+        ) {
             // جمع اقلام (subtotal) – با safe fallback برای cacheهای قدیمی که subtotal ندارند
             InvoiceTotalRow(
                 label = "جمع اقلام",
@@ -289,7 +305,11 @@ fun InvoiceDetailContent(state: AppState, invoiceId: String) {
 
         if (invoice.returns.isNotEmpty()) {
             Spacer(modifier = Modifier.height(8.dp))
-            AppCard(modifier = Modifier.fillMaxWidth(), containerColor = colors.surface2) {
+            AppCard(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(Dimens.RadiusControl),
+                containerColor = colors.surface2
+            ) {
                 Text(
                     text = "سوابق مرجوعی",
                     style = MaterialTheme.typography.titleSmall,
@@ -399,7 +419,11 @@ fun InvoiceDetailContent(state: AppState, invoiceId: String) {
 
         if (invoice.remaining > 0L) {
             Spacer(modifier = Modifier.height(10.dp))
-            AppCard(modifier = Modifier.fillMaxWidth(), containerColor = colors.surface2) {
+            AppCard(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(Dimens.RadiusControl),
+                containerColor = colors.surface2
+            ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = "پرداخت مانده",

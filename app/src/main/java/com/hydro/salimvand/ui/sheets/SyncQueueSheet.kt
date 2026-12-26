@@ -32,7 +32,10 @@ import com.hydro.salimvand.ui.components.InfoPill
 import com.hydro.salimvand.ui.components.SectionHeader
 import com.hydro.salimvand.ui.components.SheetHeader
 import com.hydro.salimvand.ui.components.SyncBadge
+import com.hydro.salimvand.ui.components.webEnter
+import com.hydro.salimvand.ui.theme.Dimens
 import com.hydro.salimvand.ui.theme.LocalAppColors
+import com.hydro.salimvand.ui.theme.Motion
 import com.hydro.salimvand.util.num
 import com.hydro.salimvand.util.timeFa
 
@@ -174,9 +177,16 @@ private fun QueueStat(
     modifier: Modifier = Modifier
 ) {
     val colors = LocalAppColors.current
-    AppCard(modifier = modifier, contentPadding = androidx.compose.foundation.layout.PaddingValues(10.dp)) {
+    AppCard(
+        modifier = modifier.webEnter(
+            durationMillis = Motion.PopMillis,
+            fromScale = Motion.PopScale,
+            easing = Motion.WebPop
+        ),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(10.dp)
+    ) {
         Column(horizontalAlignment = Alignment.Start) {
-            IconTile(icon = icon, size = 30.dp, iconSize = 15.dp, tint = tint, background = background)
+            IconTile(icon = icon, size = 33.dp, iconSize = 17.dp, tint = tint, background = background)
             Spacer(modifier = Modifier.height(6.dp))
             Text(text = value, style = MaterialTheme.typography.titleMedium, color = colors.text)
             Text(text = label, style = MaterialTheme.typography.labelSmall, color = colors.text3, maxLines = 1)
@@ -188,8 +198,13 @@ private fun QueueStat(
 private fun OperationRow(state: AppState, operation: OperationLog) {
     val colors = LocalAppColors.current
     AppCard(
-        modifier = Modifier.fillMaxWidth(),
-        shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .webEnter(
+                durationMillis = Motion.SlideMillis,
+                fromX = Motion.SlideOffset.dp
+            ),
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(Dimens.RadiusControl),
         containerColor = colors.surface2,
         borderColor = Color.Transparent,
         contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 11.dp)
@@ -261,7 +276,12 @@ private fun ConflictCard(state: AppState, conflict: SyncConflict) {
     val resolving = conflict.status == "resolving"
 
     AppCard(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .webEnter(
+                durationMillis = Motion.SlideMillis,
+                fromX = Motion.SlideOffset.dp
+            ),
         containerColor = colors.warnSoft,
         borderColor = colors.warn.copy(alpha = 0.35f)
     ) {

@@ -121,7 +121,7 @@ fun SyncBadge(status: SyncStatus, modifier: Modifier = Modifier) {
     val rotation = if (status == SyncStatus.SENDING) SendingSyncRotation() else 0f
 
     Surface(
-        shape = RoundedCornerShape(99.dp),
+        shape = RoundedCornerShape(Dimens.RadiusBadge),
         color = background,
         contentColor = foreground,
         modifier = modifier
@@ -137,10 +137,18 @@ fun SyncBadge(status: SyncStatus, modifier: Modifier = Modifier) {
                 imageVector = icon,
                 contentDescription = null,
                 modifier = Modifier
-                    .size(12.dp)
+                    .size(11.dp)
                     .then(if (status == SyncStatus.SENDING) Modifier.rotate(rotation) else Modifier)
             )
-            Text(text = label, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontSize = 10.sp,
+                    lineHeight = 14.sp,
+                    fontWeight = FontWeight.Medium
+                ),
+                maxLines = 1
+            )
         }
     }
 }
@@ -175,8 +183,8 @@ fun AppSheet(
     Box(modifier = Modifier.fillMaxSize()) {
         AnimatedVisibility(
             visible = visible,
-            enter = fadeIn(tween(durationMillis = 250)),
-            exit = fadeOut(tween(durationMillis = 250))
+            enter = fadeIn(tween(durationMillis = Motion.FadeInMillis)),
+            exit = fadeOut(tween(durationMillis = Motion.FadeInMillis))
         ) {
             Box(
                 modifier = Modifier
@@ -199,10 +207,12 @@ fun AppSheet(
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
                 .imePadding(),
-            enter = slideInVertically(tween(durationMillis = 400, easing = Motion.WebSheet)) { it } +
-                fadeIn(tween(durationMillis = 250)),
-            exit = slideOutVertically(tween(durationMillis = 320, easing = Motion.WebSheet)) { it } +
-                fadeOut(tween(durationMillis = 250))
+            enter = slideInVertically(
+                tween(durationMillis = Motion.SheetMillis, easing = Motion.WebSheet)
+            ) { it } + fadeIn(tween(durationMillis = Motion.FadeInMillis)),
+            exit = slideOutVertically(
+                tween(durationMillis = Motion.SheetMillis, easing = Motion.WebSheet)
+            ) { it } + fadeOut(tween(durationMillis = Motion.FadeInMillis))
         ) {
             val colors = LocalAppColors.current
             Surface(
@@ -280,7 +290,14 @@ fun SheetHeader(
                 )
             }
         }
-        IconButton(onClick = onClose) {
+        // دکمهٔ بستن شیت — عین ✕ مرجع: بدون پس‌زمینه، با press scale(.9)
+        Box(
+            modifier = Modifier
+                .size(33.dp)
+                .clip(RoundedCornerShape(Dimens.RadiusChip))
+                .bouncyClick(scale = 0.9f, onClick = onClose),
+            contentAlignment = Alignment.Center
+        ) {
             Icon(
                 imageVector = DropIcons.Close,
                 contentDescription = "بستن",
@@ -291,9 +308,9 @@ fun SheetHeader(
     }
 }
 
-/** پیام لحظه‌ای — معادل .toast */
-/**
- * توست لحظه‌ای — کپسول تیرهٔ iOS-گونه با آیکون معنایی بر اساس [kind].
+/** پیام لحظه‌ای — پورت مستقیم .toast مرجع: بالای صفحه (‏top:81px‎)،
+ * عرض ۲۴۰، پدینگ ‎11/8‎، شعاع ۱۶، پس‌زمینهٔ تیره با متن روشنِ وسط‌چین،
+ * انیمیشن ‎2.2s‎ (ورود ۱۲٪، ماندن، خروج). رنگ با سرمه‌ای برند جایگزین شده است.
  * Success/Error بازخورد لمسی متناسب هم می‌گیرند (قرارداد HIG: بازخورد نتیجه)،
  * Info خنثی و بی‌لرزش می‌ماند تا بازخورد بی‌معنا کاربر را بی‌حس نکند.
  */
@@ -304,7 +321,6 @@ fun AppToast(
     modifier: Modifier = Modifier,
     kind: com.hydro.salimvand.state.ToastKind = com.hydro.salimvand.state.ToastKind.Info
 ) {
-    val colors = LocalAppColors.current
     val haptics = rememberAppHaptics()
     LaunchedEffect(message, kind) {
         if (message == null) return@LaunchedEffect
@@ -318,51 +334,35 @@ fun AppToast(
         visible = message != null,
         modifier = modifier
             .padding(horizontal = 16.dp)
-            .padding(bottom = 128.dp),
-        enter = slideInVertically(Motion.Sheet) { 40 } + fadeIn(Motion.Fade),
-        exit = slideOutVertically(Motion.Sheet) { 40 } + fadeOut(Motion.Fade)
+            .padding(top = 81.dp),
+        enter = slideInVertically(tween(durationMillis = Motion.ToastMillis, easing = Motion.WebSheet)) { -40 } +
+            fadeIn(tween(durationMillis = Motion.FadeInMillis)),
+        exit = slideOutVertically(tween(durationMillis = 300, easing = Motion.WebSheet)) { -40 } +
+            fadeOut(tween(durationMillis = Motion.FadeInMillis))
     ) {
         Surface(
-            shape = RoundedCornerShape(16.dp),
+            shape = RoundedCornerShape(Dimens.RadiusToast),
             color = Zeynx.ToastBg,
-            contentColor = Color.White,
+            contentColor = Zeynx.ToastText,
             shadowElevation = 18.dp,
             tonalElevation = 0.dp
         ) {
-            Row(
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 13.dp, vertical = 11.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)
+                    .padding(horizontal = 8.dp, vertical = 11.dp),
+                contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    imageVector = when (kind) {
-                        com.hydro.salimvand.state.ToastKind.Success -> DropIcons.CheckCircle
-                        com.hydro.salimvand.state.ToastKind.Error -> DropIcons.Error
-                        com.hydro.salimvand.state.ToastKind.Info -> DropIcons.Info
-                    },
-                    contentDescription = null,
-                    tint = when (kind) {
-                        com.hydro.salimvand.state.ToastKind.Success -> Color(0xFF5BD97A)
-                        com.hydro.salimvand.state.ToastKind.Error -> Color(0xFFFFA9A9)
-                        com.hydro.salimvand.state.ToastKind.Info -> Color(0xFFEAF2F8)
-                    },
-                    modifier = Modifier.size(17.dp)
-                )
                 Text(
                     text = message.orEmpty(),
-                    style = MaterialTheme.typography.labelMedium,
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontSize = 11.5.sp,
+                        lineHeight = 16.sp,
+                        fontWeight = FontWeight.Medium
+                    ),
                     color = Zeynx.ToastText,
-                    modifier = Modifier.weight(1f)
-                )
-                Icon(
-                    imageVector = DropIcons.Close,
-                    contentDescription = "بستن",
-                    tint = Color.White.copy(alpha = 0.75f),
-                    modifier = Modifier
-                        .size(16.dp)
-                        .bouncyClick(scale = 0.9f, onClick = onDismiss)
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    maxLines = 3
                 )
             }
         }
@@ -370,26 +370,23 @@ fun AppToast(
 
     LaunchedEffect(message) {
         if (message != null) {
-            delay(3300)
+            delay(Motion.ToastMillis.toLong())
             onDismiss()
         }
     }
 }
 
-/** ورود/خروج نرم برای محتوای صفحه‌ها */
+/** ورود نرم برای محتوای صفحه‌ها — عین anim-up مرجع: از ‎+22px‎، ‏.7s با WebSheet. */
 @Composable
 fun PageEnter(content: @Composable () -> Unit) {
-    var visible by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { visible = true }
-    val offset by animateFloatAsState(
-        targetValue = if (visible) 0f else 14f,
-        animationSpec = Motion.Float,
-        label = "pageEnter"
-    )
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .padding(top = offset.dp)
+            .webEnter(
+                durationMillis = Motion.UpMillis,
+                fromY = Motion.UpOffset.dp,
+                easing = Motion.WebSheet
+            )
     ) {
         content()
     }

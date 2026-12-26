@@ -100,7 +100,11 @@ fun AppButton(
             }
             Text(
                 text = text,
-                style = MaterialTheme.typography.labelLarge,
+                style = MaterialTheme.typography.labelLarge.copy(
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp,
+                    fontWeight = FontWeight.SemiBold
+                ),
                 textAlign = TextAlign.Center,
                 maxLines = 1
             )
@@ -160,16 +164,18 @@ fun HeaderIconButton(
     Box(
         modifier = modifier
             .size(Dimens.IconButtonSize)
-            .clip(RoundedCornerShape(11.dp))
+            .clip(RoundedCornerShape(Dimens.RadiusChip))
             .background(Zeynx.Black)
             .bouncyClick(scale = 0.9f, onClick = onClick)
     ) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            // زنگِ دارای اعلان می‌لرزد — عین .wiggle مرجع (۴s با تأخیر ۱٫۵s)
+            val iconModifier = if (badgeCount > 0) Modifier.size(17.dp).wiggle() else Modifier.size(17.dp)
             Icon(
                 imageVector = icon,
                 contentDescription = contentDescription,
                 tint = Zeynx.LimeCard,
-                modifier = Modifier.size(17.dp)
+                modifier = iconModifier
             )
         }
         if (badgeCount > 0) {
@@ -220,7 +226,7 @@ fun <T> AppSegmented(
     val haptics = rememberAppHaptics()
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(11.dp),
+        shape = RoundedCornerShape(Dimens.RadiusControl),
         color = colors.surface3,
         contentColor = colors.text
     ) {
@@ -244,10 +250,10 @@ fun <T> AppSegmented(
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .clip(RoundedCornerShape(8.dp))
+                        .clip(RoundedCornerShape(Dimens.RadiusChip))
                         .background(background)
                         .heightIn(min = minHeight)
-                        .bouncyClick(scale = 0.95f, onClick = {
+                        .bouncyClick(scale = 0.9f, onClick = {
                             haptics.tick()
                             onSelect(value)
                         }),
@@ -297,7 +303,7 @@ fun AppFilterChip(
             haptics.tick()
             onClick()
         }),
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(Dimens.RadiusPill),
         color = background,
         contentColor = foreground,
         border = BorderStroke(1.dp, border)

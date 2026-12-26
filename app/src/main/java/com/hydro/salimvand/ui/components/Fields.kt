@@ -123,7 +123,7 @@ fun AppTextField(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 44.dp)
+                    .heightIn(min = 42.dp)
                     .padding(horizontal = 14.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(9.dp)
@@ -219,8 +219,8 @@ fun AppSearchField(
         enabled = enabled,
         keyboardType = keyboardType,
         onDone = onDone,
-        shape = RoundedCornerShape(percent = 50),
-        containerColor = colors.surface3,
+        shape = RoundedCornerShape(Dimens.RadiusControl),
+        containerColor = colors.surface,
         showBorder = false
     )
 }

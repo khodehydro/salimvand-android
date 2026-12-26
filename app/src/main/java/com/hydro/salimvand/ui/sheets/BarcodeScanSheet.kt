@@ -223,21 +223,21 @@ fun BarcodeScanContent(state: AppState) {
                 initialValue = 0f,
                 targetValue = 1f,
                 animationSpec = infiniteRepeatable(
-                    animation = tween(durationMillis = 1600, easing = Motion.WebEaseInOut),
+                    animation = tween(durationMillis = Motion.ScanMillis, easing = Motion.WebEaseInOut),
                     repeatMode = RepeatMode.Reverse
                 ),
                 label = "scanLineProgress"
             )
             BoxWithConstraints(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(16f / 9f)
-                    .clip(RoundedCornerShape(Dimens.RadiusCard))
+                    .size(210.dp)
+                    .align(Alignment.CenterHorizontally)
+                    .clip(RoundedCornerShape(Dimens.RadiusFinder))
                     .background(Color.Black),
                 contentAlignment = Alignment.Center
             ) {
                 AndroidView(
-                    modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f),
+                    modifier = Modifier.fillMaxSize(),
                     factory = { ctx ->
                         TextureView(ctx).apply {
                             surfaceTextureListener = object : TextureView.SurfaceTextureListener {
@@ -272,17 +272,16 @@ fun BarcodeScanContent(state: AppState) {
                     modifier = Modifier
                         .align(Alignment.Center)
                         .fillMaxSize()
-                        .padding(horizontal = 26.dp, vertical = 18.dp)
-                        .border(2.dp, colors.primary, RoundedCornerShape(28.dp))
+                        .border(2.dp, Zeynx.LimeCard, RoundedCornerShape(Dimens.RadiusFinder))
                 )
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
-                        .offset(y = 18.dp + (maxHeight - 38.dp) * scanProgress)
+                        .offset(y = 18.dp + 170.dp * scanProgress)
                         .fillMaxWidth()
-                        .padding(horizontal = 40.dp)
+                        .padding(horizontal = 14.dp)
                         .height(2.dp)
-                        .background(colors.primary)
+                        .background(Zeynx.LimeCard)
                 )
                 Text(
                     text = "بارکد را داخل خط وسط نگه دارید",
@@ -291,7 +290,7 @@ fun BarcodeScanContent(state: AppState) {
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .padding(bottom = 8.dp)
-                        .clip(RoundedCornerShape(8.dp))
+                        .clip(RoundedCornerShape(Dimens.RadiusBadge))
                         .background(Color(0x99000000))
                         .padding(horizontal = 8.dp, vertical = 3.dp)
                 )
@@ -503,13 +502,15 @@ fun BarcodeScanContent(state: AppState) {
 
         Spacer(modifier = Modifier.height(10.dp))
         AppButton(
-            text = "پایان اسکن و بازگشت به فاکتور",
+            text = "انصراف",
             onClick = {
                 state.clearBarcodeFeedback()
                 state.closeSheet()
             },
-            icon = DropIcons.Check,
-            modifier = Modifier.fillMaxWidth()
+            icon = DropIcons.Close,
+            modifier = Modifier
+                .width(160.dp)
+                .align(Alignment.CenterHorizontally)
         )
     }
 }

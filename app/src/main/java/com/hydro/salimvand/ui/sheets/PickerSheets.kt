@@ -52,6 +52,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import com.hydro.salimvand.ui.icons.categoryIcon
 import com.hydro.salimvand.ui.theme.Dimens
 import com.hydro.salimvand.ui.theme.LocalAppColors
+import com.hydro.salimvand.ui.theme.Motion
 import com.hydro.salimvand.util.fa
 import com.hydro.salimvand.util.money
 import com.hydro.salimvand.util.moneyRial
@@ -158,8 +159,8 @@ private fun PickerProductRow(
     AppCard(
         modifier = Modifier
             .fillMaxWidth()
-            .webEnter(delayMillis = entranceDelayMillis, durationMillis = 600, fromX = 34.dp),
-        shape = RoundedCornerShape(14.dp),
+            .webEnter(delayMillis = entranceDelayMillis, durationMillis = Motion.SlideMillis, fromX = Motion.SlideOffset.dp),
+        shape = RoundedCornerShape(Dimens.RadiusControl),
         containerColor = colors.surface2,
         borderColor = Color.Transparent,
         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
@@ -368,8 +369,12 @@ private fun CustomerRow(customer: Customer, debtRial: Long = 0L, onSelect: () ->
     AppCard(
         modifier = Modifier
             .fillMaxWidth()
+            .webEnter(
+                durationMillis = Motion.SlideMillis,
+                fromX = Motion.SlideOffset.dp
+            )
             .padding(bottom = 8.dp),
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(Dimens.RadiusControl),
         containerColor = colors.surface2,
         borderColor = Color.Transparent,
         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
@@ -378,7 +383,7 @@ private fun CustomerRow(customer: Customer, debtRial: Long = 0L, onSelect: () ->
             Box(
                 modifier = Modifier
                     .size(34.dp)
-                    .clip(androidx.compose.foundation.shape.RoundedCornerShape(10.dp))
+                    .clip(androidx.compose.foundation.shape.CircleShape)
                     .background(colors.brand800),
                 contentAlignment = Alignment.Center
             ) {
