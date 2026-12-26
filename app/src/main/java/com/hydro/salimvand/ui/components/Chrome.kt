@@ -6,7 +6,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.animation.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -185,11 +185,12 @@ fun AppHeader(
 @Composable
 private fun ThemeSwitch(darkTheme: Boolean, onToggle: () -> Unit) {
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    val thumbShift by animateDpAsState(
-        targetValue = if (darkTheme) (if (rtl) (-26).dp else 26.dp) else 0.dp,
+    val thumbProgress by animateFloatAsState(
+        targetValue = if (darkTheme) 1f else 0f,
         animationSpec = tween(durationMillis = 300, easing = Motion.WebEaseInOut),
         label = "themeThumb"
     )
+    val thumbShift = (if (rtl) (-26).dp else 26.dp) * thumbProgress
     Box(
         modifier = Modifier
             .size(width = 54.dp, height = 28.dp)
