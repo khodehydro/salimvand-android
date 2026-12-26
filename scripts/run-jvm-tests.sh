@@ -106,6 +106,12 @@ if [ -x "$ROOT/scripts/check-kt-returns.py" ]; then
   python3 "$ROOT/scripts/check-kt-returns.py" "$ROOT/app/src" || exit 1
 fi
 
+# بررسی «تصادم امضای JVM» بین پراپرتی‌ها و توابع set*/get*/is* — این خطا فقط با
+# کامپایل کامل Gradle دیده می‌شد (AppState: geminiTranscriptConsentGranted).
+echo "— بررسی تصادم امضای JVM پراپرتی‌ها و توابع…"
+python3 "$ROOT/scripts/check-kt-jvm-clashes.py" \
+  $(find "$ROOT/app/src" -name '*.kt') || exit 1
+
 # بررسی «ارجاع خارج از دامنه»: دستهٔ خطایی که با کامپایل مستقل فایل‌های Compose
 # دیده نمی‌شود (مثل استفاده از متغیری که داخل بلوک remember تعریف شده). فقط فایل‌های
 # حاوی تغییرات بررسی می‌شوند تا اجرای تست‌ها کند نشود.

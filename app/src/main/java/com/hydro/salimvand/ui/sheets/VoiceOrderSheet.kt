@@ -281,7 +281,7 @@ fun VoiceOrderContent(state: AppState) {
             },
             confirmButton = {
                 TextButton(onClick = {
-                    state.setGeminiTranscriptConsentGranted(true)
+                    state.setGeminiTranscriptConsent(true)
                     showGeminiConsentDialog = false
                     startMicrophoneAfterNotices()
                 }) { Text("اجازهٔ ارسال متن") }
@@ -315,7 +315,7 @@ fun VoiceOrderContent(state: AppState) {
             GeminiKeyCard(
                 geminiKeySet = state.geminiKeySet,
                 transcriptConsentGranted = state.geminiTranscriptConsentGranted,
-                onRevokeConsent = { state.setGeminiTranscriptConsentGranted(false) },
+                onRevokeConsent = { state.setGeminiTranscriptConsent(false) },
                 onSave = { state.saveGeminiKey(it) }
             )
 

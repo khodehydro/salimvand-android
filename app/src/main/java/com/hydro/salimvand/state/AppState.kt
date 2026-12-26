@@ -1230,7 +1230,12 @@ class AppState(private val scope: CoroutineScope) {
     )
         private set
 
-    fun setGeminiTranscriptConsentGranted(allowed: Boolean) {
+    /**
+     * ثبت/لغو رضایت ارسال متن گفتار به Gemini.
+     * نام تابع عمداً «setGeminiTranscriptConsent» است نه «…Granted»؛ هم‌نامی با
+     * setter JVM پراپرتی هم‌نام، خطای Platform declaration clash می‌دهد.
+     */
+    fun setGeminiTranscriptConsent(allowed: Boolean) {
         storeOrNull?.geminiTranscriptConsentGranted = allowed
         geminiTranscriptConsentGranted = allowed
         if (!allowed) showToast("ارسال متن گفتار به Gemini غیرفعال شد.")
