@@ -356,6 +356,20 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
     val categoryCounts = remember(state.products) {
         state.products.groupingBy { it.categoryId }.eachCount()
     }
+    // کارت لایم و نوار آمار نباید به رسیدن خلاصهٔ سرور گره بخورند: اگر درخواست
+    // آمار نیامد/خطا شد، همان اعداد از کش محلی محصولات مشتق می‌شوند تا بالای
+    // صفحه همیشه عین تصویر ساخته شود؛ خلاصهٔ سرور که رسید جایگزین می‌شود.
+    val derivedSummary = remember(state.products) {
+        InventorySummary(
+            itemCount = state.products.size,
+            totalQuantity = state.products.sumOf { it.stock.coerceAtLeast(0) },
+            purchaseValue = state.products.sumOf { it.buyPrice * it.stock.coerceAtLeast(0).toLong() },
+            saleValue = state.products.sumOf { it.sellPrice * it.stock.coerceAtLeast(0).toLong() },
+            lowStockCount = state.products.count { it.stock > 0 && it.stock <= it.minStock },
+            outOfStockCount = state.products.count { it.stock <= 0 }
+        )
+    }
+    val effectiveSummary = state.inventorySummary ?: derivedSummary
 
     Column(
         modifier = Modifier
@@ -379,7 +393,7 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
                 }
             } else {
                 // ============ کارت لایم موجودی + برآمدگی زیر آن (عین تصویر مرجع) ============
-                state.inventorySummary?.let { summary ->
+                effectiveSummary.let { summary ->
                     item(key = "hero") {
                         Column(modifier = Modifier.fillMaxWidth()) {
                             // هدر و کارت یک سطح لایمِ واحدند: گرادیان از رنگ انتهای هدر
@@ -1313,7 +1327,8 @@ private fun ProductCard(
                     },
                     style = MaterialTheme.typography.titleSmall,
                     color = colors.text,
-                    maxLines = 1
+                    maxLines = 1,
+                    softWrap = false
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
@@ -1336,7 +1351,7 @@ private fun ProductCard(
                         contentDescription = "افزایش موجودی",
                         size = 32.dp,
                         tint = Zeynx.LimeCard,
-                        background = Zeynx.Black,
+                        background = colors.surface3,
                         usePressAnimation = false
                     )
                     SquareIconButton(
@@ -1345,7 +1360,7 @@ private fun ProductCard(
                         contentDescription = "کاهش موجودی",
                         size = 32.dp,
                         tint = Zeynx.LimeCard,
-                        background = Zeynx.Black,
+                        background = colors.surface3,
                         usePressAnimation = false
                     )
                 }
@@ -1356,18 +1371,23 @@ private fun ProductCard(
 
 @Composable
 private fun ProductThumb(product: Product, category: Category?) {
+    val colors = LocalAppColors.current
     val thumb = product.thumbUrl.ifBlank { product.pendingImagePath }
     var imageModel by remember(product.id, product.thumbUrl, product.imageUrl) {
         mutableStateOf(thumb)
+    }
+    var imageFailed by remember(product.id, product.thumbUrl, product.imageUrl) {
+        mutableStateOf(false)
     }
     Box(
         modifier = Modifier
             .size(48.dp)
             .clip(RoundedCornerShape(14.dp))
-            .background(Zeynx.TileDark),
+            .background(Zeynx.TileDark)
+            .border(1.dp, colors.border, RoundedCornerShape(14.dp)),
         contentAlignment = Alignment.Center
     ) {
-        if (imageModel.isBlank()) {
+        if (imageModel.isBlank() || imageFailed) {
             Icon(
                 imageVector = categoryIcon(category?.icon ?: com.hydro.salimvand.data.CategoryIcon.ALL),
                 contentDescription = null,
@@ -1389,6 +1409,8 @@ private fun ProductThumb(product: Product, category: Category?) {
                 onError = {
                     if (imageModel != product.imageUrl && product.imageUrl.isNotBlank()) {
                         imageModel = product.imageUrl
+                    } else {
+                        imageFailed = true
                     }
                 }
             )
@@ -1614,7 +1636,11 @@ private fun DailyReportCard(state: AppState) {
                     color = colors.text
                 )
                 Text(
-                    text = "محاسبه از کش محلی — برای پایان شیفت",
+                    text = if (report.invoiceCount == 0) {
+                        "امروز هنوز فاکتوری ثبت نشده است."
+                    } else {
+                        "محاسبه از کش محلی — برای پایان شیفت"
+                    },
                     style = MaterialTheme.typography.labelSmall,
                     color = colors.text3
                 )
@@ -1622,12 +1648,6 @@ private fun DailyReportCard(state: AppState) {
             InfoPill(text = "${report.invoiceCount} فاکتور")
         }
         if (report.invoiceCount == 0) {
-            Spacer(modifier = Modifier.height(10.dp))
-            Text(
-                text = "امروز هنوز فاکتوری ثبت نشده است.",
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.text3
-            )
             return@AppCard
         }
         Spacer(modifier = Modifier.height(10.dp))
