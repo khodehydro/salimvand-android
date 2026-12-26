@@ -367,10 +367,10 @@ fun ProductsScreen(state: AppState, listState: LazyListState, onHeroHeight: (Int
     }
     val effectiveSummary = state.inventorySummary ?: derivedSummary
 
+    // بدون پس‌زمینهٔ مات: سطح واحدِ هدر+پوسته در AppRoot کشیده می‌شود و
+    // پس‌زمینهٔ بدنه هم در ریشهٔ AppRoot است؛ رنگِ اینجا پوسته را می‌پوشاند
     Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(colors.background)
+        modifier = Modifier.fillMaxSize()
     ) {
         LazyColumn(
             state = listState,
@@ -397,9 +397,9 @@ fun ProductsScreen(state: AppState, listState: LazyListState, onHeroHeight: (Int
                                 .fillMaxWidth()
                                 .animateContentSize(tween(durationMillis = 500, easing = Motion.WebSpring))
                         ) {
-                            // پوستهٔ لایمِ اصلی یک شکل واحدِ کاستوم است (Canvas + Path):
-                            // از زیر هدر شروع می‌شود، کارت روشن داخلش می‌نشیند و
-                            // فلاشرِ وسطِ پایینش جزو همین پوسته است و با منحنی‌های
+                            // پوستهٔ اصلی روی سطح واحدِ AppRoot کشیده می‌شود (Canvas ریشه)؛
+                            // اینجا فقط حباب‌ها و کارت داخلی روی همان سطح می‌نشینند و
+                            // فلاشرِ وسطِ پایینش جزو همان پوسته است و با منحنی‌های
                             // Bézier نرم از پایینِ پوسته وارد بخش تیره می‌شود.
                             Box(
                                 modifier = Modifier
