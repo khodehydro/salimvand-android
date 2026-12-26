@@ -233,7 +233,8 @@ private fun MainShell(state: AppState) {
                 val w = size.width
                 val tabPx = 20.dp.toPx()
                 val cornerPx = 30.dp.toPx()
-                val sheetBottomPx = if (hasHeroBand) bandHeightPx - tabPx else bandHeightPx
+                val bandHeightF = bandHeightPx.toFloat()
+                val sheetBottomPx = if (hasHeroBand) bandHeightF - tabPx else bandHeightF
                 val bandPath = Path().apply {
                     moveTo(0f, 0f)
                     lineTo(w, 0f)
