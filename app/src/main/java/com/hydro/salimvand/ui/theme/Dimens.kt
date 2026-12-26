@@ -24,5 +24,9 @@ object Dimens {
     val SquareButtonSize = 34.dp
     val HeaderHeight = 64.dp
     val NavHeight = 68.dp
-    val BottomSafeSpace = 132.dp
+    /** ارتفاع قوسِ وسط داک بالای نوار (فضای بیرون‌زدگی دکمهٔ مرکزی) */
+    val NavHillHeight = 28.dp
+    /** ارتفاع کامل لایهٔ شناور منو روی محتوا (نوار + قوس وسط)؛ پایین آن تا ناوبری سیستم ادامه دارد */
+    val NavOverlayHeight = 96.dp
+    val BottomSafeSpace = 150.dp
 }

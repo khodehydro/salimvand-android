@@ -252,9 +252,14 @@ private fun MainShell(state: AppState) {
                     }
                 }
             }
-
-            BottomNav(items = navItems)
         }
+
+        // منوی شناور: روی محتوا می‌نشیند (در چیدمان جا نمی‌گیرد) و تا پایین
+        // صفحه و داخل ناوبری سیستم ادامه دارد؛ محتوای تب‌ها پشتش تا پایین کشیده می‌شود
+        BottomNav(
+            items = navItems,
+            modifier = Modifier.align(Alignment.BottomCenter)
+        )
 
         // شیت‌ها
         val currentSheet = state.activeSheet

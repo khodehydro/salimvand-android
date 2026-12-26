@@ -309,7 +309,7 @@ fun AppToast(
         visible = message != null,
         modifier = modifier
             .padding(horizontal = 16.dp)
-            .padding(bottom = 132.dp),
+            .padding(bottom = 156.dp),
         enter = slideInVertically(Motion.Sheet) { 40 } + fadeIn(Motion.Fade),
         exit = slideOutVertically(Motion.Sheet) { 40 } + fadeOut(Motion.Fade)
     ) {

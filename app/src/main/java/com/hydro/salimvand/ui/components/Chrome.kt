@@ -24,7 +24,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -52,6 +53,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -182,9 +184,12 @@ data class BottomNavItemData(
 )
 
 /**
- * داک پایینی — عین تصویر مرجع: نوار لایمِ چسبیده به پایین صفحه با انحنای
- * نیم‌دایره‌ای در مرکز، چهار آیتم با آیکون بالای برچسب (انتخاب‌شده مشکی و
- * پُر، بقیه سبزِ کدر) و دکمهٔ دایره‌ای زیتونیِ اسکن در مرکز که از نوار بیرون زده.
+ * داک پایینی — لایهٔ شناور روی محتوا (عین مرجع): هیچ محدوده‌ای برایش در چیدمان
+ * کنار گذاشته نمی‌شود؛ محتوا پشتش تا پایین صفحه کشیده می‌شود و لایمِ داک تا
+ * لبهٔ پایین صفحه، داخل ناوبری سیستم موبایل، ادامه دارد و با آن ادغام می‌شود.
+ * چهار آیتم با آیکون بالای برچسب (انتخاب‌شده مشکی و پُر، بقیه سبزِ کدر) و
+ * دکمهٔ دایره‌ای زیتونیِ اسکن در مرکز که از قوس وسط نوار بیرون زده است.
+ * فراخوان باید آن را با align در پایینِ والدِ تمام‌صفحه قرار دهد.
  */
 @Composable
 fun BottomNav(
@@ -194,22 +199,24 @@ fun BottomNav(
     val haptics = rememberAppHaptics()
     val barHeight = Dimens.NavHeight
     // فضای بالای نوار برای قوس وسط و بیرون‌زدگی دکمهٔ مرکزی (مطابق مرجع)
-    val protrusion = 28.dp
-    // داک مثل تصویر مرجع شناور است: از لبه‌های صفحه و پایین صفحه فاصله دارد
-    val floatGap = 10.dp
+    val protrusion = Dimens.NavHillHeight
+    // ارتفاع ناوبری سیستم: لایم داک تا پایین فیزیکی صفحه کشیده می‌شود و با
+    // ناوبری سیستم ادغام می‌شود؛ فقط ردیف آیتم‌ها به اندازهٔ آن بالا می‌نشیند
+    val navInset = with(LocalDensity.current) {
+        WindowInsets.navigationBars.getBottom(this).toDp()
+    }
 
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .navigationBarsPadding()
-            .height(barHeight + protrusion + floatGap)
+            .height(barHeight + protrusion + navInset)
     ) {
         // نوار لایم یک شکل واحدِ کاستوم است: گوشه‌های گرد در هر چهار طرف و
         // لبهٔ بالایی با دو منحنی Bézier نرم در وسط به سمت دکمهٔ مرکزی بالا می‌رود
         Canvas(modifier = Modifier.matchParentSize()) {
             val w = size.width
             val barTopY = protrusion.toPx()
-            val barBottomY = barTopY + barHeight.toPx()
+            val barBottomY = size.height
             val barLeft = 12.dp.toPx()
             val barRight = w - barLeft
             val corner = 30.dp.toPx()
@@ -255,7 +262,7 @@ fun BottomNav(
         Row(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .offset(y = -floatGap)
+                .offset(y = -navInset)
                 .fillMaxWidth()
                 .padding(horizontal = 18.dp)
                 .height(barHeight),

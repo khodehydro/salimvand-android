@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -144,7 +145,14 @@ fun InvoiceScreen(state: AppState, listState: LazyListState) {
         when (page) {
             // نوار چسبان پایین (جمع کل + دکمهٔ اصلی) بیرون از لیست است تا هنگام
             // اسکرول همیشه در دید بماند؛ درست بالای نویگیشن بار می‌نشیند.
-            InvoicePage.CREATE -> Column(modifier = Modifier.fillMaxSize()) {
+            // پدینگ پایین دقیقاً به اندازهٔ لایهٔ شناور منو است تا نوار چسبان
+            // (جمع + ثبت) بالای قوس و دکمهٔ مرکزی منو بنشیند، نه زیر آن
+            InvoicePage.CREATE -> Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(bottom = Dimens.NavOverlayHeight)
+                    .navigationBarsPadding()
+            ) {
                 InvoiceCreateContent(
                     state = state,
                     listState = listState,
