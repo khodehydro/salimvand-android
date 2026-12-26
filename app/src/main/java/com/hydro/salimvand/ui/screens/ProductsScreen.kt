@@ -14,6 +14,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
@@ -76,6 +77,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -396,23 +398,63 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
                 effectiveSummary.let { summary ->
                     item(key = "hero") {
                         Column(modifier = Modifier.fillMaxWidth()) {
-                            // هدر و کارت یک سطح لایمِ واحدند: گرادیان از رنگ انتهای هدر
-                            // شروع می‌شود و تا عمق لایم در پایین کارت ادامه دارد (بدون درز)
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .background(
-                                        Brush.verticalGradient(
-                                            listOf(Zeynx.LimeHeroBottom, Zeynx.LimeHeroDeep)
+                            // پوستهٔ لایمِ اصلی یک شکل واحدِ کاستوم است (Canvas + Path):
+                            // از زیر هدر شروع می‌شود، کارت روشن داخلش می‌نشیند و
+                            // فلاشرِ وسطِ پایینش جزو همین پوسته است و با منحنی‌های
+                            // Bézier نرم از پایینِ پوسته وارد بخش تیره می‌شود.
+                            Box(modifier = Modifier.fillMaxWidth()) {
+                                Canvas(modifier = Modifier.matchParentSize()) {
+                                    val w = size.width
+                                    val tabDepthPx = 15.dp.toPx()
+                                    val sheetBottomY = size.height - tabDepthPx
+                                    val cx = w / 2f
+                                    val tabHalf = 23.dp.toPx()
+                                    val shoulder = 26.dp.toPx()
+                                    val path = Path().apply {
+                                        moveTo(0f, 0f)
+                                        lineTo(w, 0f)
+                                        lineTo(w, sheetBottomY)
+                                        lineTo(cx + tabHalf + shoulder, sheetBottomY)
+                                        // شانهٔ راست فلاشر: منحنی نرم از لبهٔ پایین پوسته
+                                        cubicTo(
+                                            x1 = cx + tabHalf + shoulder * 0.9f, y1 = sheetBottomY,
+                                            x2 = cx + tabHalf, y2 = sheetBottomY + tabDepthPx * 0.55f,
+                                            x3 = cx + tabHalf, y3 = sheetBottomY + tabDepthPx * 0.55f
+                                        )
+                                        // کف گرد فلاشر
+                                        cubicTo(
+                                            x1 = cx + tabHalf, y1 = sheetBottomY + tabDepthPx,
+                                            x2 = cx - tabHalf, y2 = sheetBottomY + tabDepthPx,
+                                            x3 = cx - tabHalf, y3 = sheetBottomY + tabDepthPx * 0.55f
+                                        )
+                                        // شانهٔ چپ فلاشر
+                                        cubicTo(
+                                            x1 = cx - tabHalf, y1 = sheetBottomY + tabDepthPx * 0.55f,
+                                            x2 = cx - tabHalf - shoulder * 0.9f, y2 = sheetBottomY,
+                                            x3 = cx - tabHalf - shoulder, y3 = sheetBottomY
+                                        )
+                                        lineTo(0f, sheetBottomY)
+                                        close()
+                                    }
+                                    drawPath(
+                                        path,
+                                        brush = Brush.verticalGradient(
+                                            colors = listOf(
+                                                Zeynx.LimeHeroBottom,
+                                                Zeynx.LimeHeroDeep
+                                            ),
+                                            startY = 0f,
+                                            endY = sheetBottomY
                                         )
                                     )
-                            ) {
+                                }
                                 Column(
                                     modifier = Modifier.padding(
                                         start = 18.dp,
                                         end = 18.dp,
                                         top = 8.dp,
-                                        bottom = 14.dp
+                                        // ۱۴ نوار لایم زیر کارت + ۱۵ فضای فلاشرِ پوسته
+                                        bottom = 29.dp
                                     )
                                 ) {
                                     InventorySummaryCard(
@@ -426,39 +468,16 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
                                         onRefresh = { state.refreshProducts() }
                                     )
                                 }
-                            }
-                            // فلاشرِ وسط پایین کارت: برآمدگی هم‌رنگ کارت است و از پایینِ
-                            // وسط خودِ کارت بیرون می‌زند — از لبهٔ کارت شروع می‌شود، از نوار
-                            // لایم زیر کارت رد می‌شود و نوکش داخل بدنهٔ تیره فرو می‌رود.
-                            // بالای آن دقیقاً روی لبهٔ پایین کارت می‌نشیند (offset منفی به اندازهٔ نوار زیر کارت).
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(14.dp)
-                            ) {
-                                Box(
+                                // شورون وسط فلاشرِ پوستهٔ اصلی
+                                Icon(
+                                    imageVector = Icons.Outlined.KeyboardArrowDown,
+                                    contentDescription = null,
+                                    tint = Zeynx.OnLimeMuted,
                                     modifier = Modifier
-                                        .align(Alignment.TopCenter)
-                                        .offset(y = (-14).dp)
-                                        .size(width = 44.dp, height = 28.dp)
-                                        .clip(
-                                            RoundedCornerShape(
-                                                bottomStart = 22.dp,
-                                                bottomEnd = 22.dp
-                                            )
-                                        )
-                                        .background(Zeynx.LimeCard),
-                                    contentAlignment = Alignment.BottomCenter
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.KeyboardArrowDown,
-                                        contentDescription = null,
-                                        tint = Zeynx.OnLime,
-                                        modifier = Modifier
-                                            .padding(bottom = 4.dp)
-                                            .size(14.dp)
-                                    )
-                                }
+                                        .align(Alignment.BottomCenter)
+                                        .padding(bottom = 2.dp)
+                                        .size(13.dp)
+                                )
                             }
                         }
                     }

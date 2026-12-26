@@ -8,6 +8,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -48,6 +49,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
@@ -191,8 +193,9 @@ fun BottomNav(
 ) {
     val haptics = rememberAppHaptics()
     val barHeight = Dimens.NavHeight
+    // فضای بالای نوار برای قوس وسط و بیرون‌زدگی دکمهٔ مرکزی (مطابق مرجع)
     val protrusion = 28.dp
-    // داک مثل تصویر مرجع شناور است: از لبه‌های صفحه و پایین صفحه فاصله دارد و هر چهار گوشه‌اش گرد است
+    // داک مثل تصویر مرجع شناور است: از لبه‌های صفحه و پایین صفحه فاصله دارد
     val floatGap = 10.dp
 
     Box(
@@ -201,100 +204,123 @@ fun BottomNav(
             .navigationBarsPadding()
             .height(barHeight + protrusion + floatGap)
     ) {
-        // برآمدگی لایم دور دکمهٔ مرکزی — همان قوس بالای نوار در تصویر مرجع؛
-        // بالای نوار دقیقاً به اندازهٔ protrusion بالاتر از کف محفظه است
-        Box(
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .offset(y = protrusion - 22.dp)
-                .size(width = 118.dp, height = 44.dp)
-                .clip(RoundedCornerShape(topStart = 59.dp, topEnd = 59.dp))
-                .background(Zeynx.LimeCard)
-        )
+        // نوار لایم یک شکل واحدِ کاستوم است: گوشه‌های گرد در هر چهار طرف و
+        // لبهٔ بالایی با دو منحنی Bézier نرم در وسط به سمت دکمهٔ مرکزی بالا می‌رود
+        Canvas(modifier = Modifier.matchParentSize()) {
+            val w = size.width
+            val barTopY = protrusion.toPx()
+            val barBottomY = barTopY + barHeight.toPx()
+            val barLeft = 12.dp.toPx()
+            val barRight = w - barLeft
+            val corner = 30.dp.toPx()
+            val cx = w / 2f
+            val hillHeight = 18.dp.toPx()
+            val hillTopY = barTopY - hillHeight
+            val plateauHalf = 56.dp.toPx()
+            val shoulder = 34.dp.toPx()
+            val hillStartX = cx - plateauHalf - shoulder
+            val hillEndX = cx + plateauHalf + shoulder
 
-        // نوار شناور لایم با گوشه‌های گرد در هر چهار طرف
-        Box(
+            val path = Path().apply {
+                moveTo(barLeft + corner, barTopY)
+                // لبهٔ بالا تا شروع قوس وسط
+                lineTo(hillStartX, barTopY)
+                // قوس نرمِ صعودی تا سکوی وسط
+                cubicTo(
+                    x1 = hillStartX + shoulder * 0.9f, y1 = barTopY,
+                    x2 = cx - plateauHalf, y2 = hillTopY,
+                    x3 = cx - plateauHalf + shoulder * 0.3f, y3 = hillTopY
+                )
+                lineTo(cx + plateauHalf - shoulder * 0.3f, hillTopY)
+                // قوس نرمِ نزولی
+                cubicTo(
+                    x1 = cx + plateauHalf, y1 = hillTopY,
+                    x2 = hillEndX - shoulder * 0.9f, y2 = barTopY,
+                    x3 = hillEndX, y3 = barTopY
+                )
+                lineTo(barRight - corner, barTopY)
+                quadraticBezierTo(barRight, barTopY, barRight, barTopY + corner)
+                lineTo(barRight, barBottomY - corner)
+                quadraticBezierTo(barRight, barBottomY, barRight - corner, barBottomY)
+                lineTo(barLeft + corner, barBottomY)
+                quadraticBezierTo(barLeft, barBottomY, barLeft, barBottomY - corner)
+                lineTo(barLeft, barTopY + corner)
+                quadraticBezierTo(barLeft, barTopY, barLeft + corner, barTopY)
+                close()
+            }
+            drawPath(path, Zeynx.LimeCard)
+        }
+
+        // ردیف آیتم‌ها روی بدنهٔ نوار
+        Row(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .offset(y = -floatGap)
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp)
-                .height(barHeight)
+                .padding(horizontal = 18.dp)
+                .height(barHeight),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .clip(RoundedCornerShape(30.dp))
-                    .background(Zeynx.LimeCard)
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    items.forEach { item ->
-                        if (item.center) {
-                            // جای خالی مرکز؛ خودِ دکمه بیرون از نوار رندر می‌شود
-                            Spacer(modifier = Modifier.weight(1f))
-                        } else {
-                            val foreground by animateColorAsState(
-                                targetValue = if (item.selected) Zeynx.Black else Zeynx.MutedOnLime,
-                                animationSpec = Motion.Color,
-                                label = "navForeground"
-                            )
-                            val iconScale by animateFloatAsState(
-                                targetValue = if (item.selected) 1.1f else 1f,
-                                animationSpec = Motion.bouncy(),
-                                label = "navIconScale"
-                            )
-                            Column(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(Dimens.RadiusNavItem))
-                                    .bouncyClick(scale = 0.94f, onClick = {
-                                        haptics.tick()
-                                        item.onClick()
-                                    })
-                                    .padding(vertical = 3.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Center
-                            ) {
-                                Icon(
-                                    imageVector = if (item.selected) item.filledIcon else item.outlinedIcon,
-                                    contentDescription = item.label,
-                                    tint = foreground,
-                                    modifier = Modifier
-                                        .size(23.dp)
-                                        .scale(iconScale)
-                                )
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text(
-                                    text = item.label,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = foreground,
-                                    fontWeight = if (item.selected) {
-                                        androidx.compose.ui.text.font.FontWeight.Bold
-                                    } else {
-                                        androidx.compose.ui.text.font.FontWeight.Normal
-                                    },
-                                    maxLines = 1,
-                                    textAlign = TextAlign.Center
-                                )
-                            }
-                        }
+            items.forEach { item ->
+                if (item.center) {
+                    // جای خالی مرکز؛ خودِ دکمه بیرون از نوار رندر می‌شود
+                    Spacer(modifier = Modifier.weight(1f))
+                } else {
+                    val foreground by animateColorAsState(
+                        targetValue = if (item.selected) Zeynx.Black else Zeynx.MutedOnLime,
+                        animationSpec = Motion.Color,
+                        label = "navForeground"
+                    )
+                    val iconScale by animateFloatAsState(
+                        targetValue = if (item.selected) 1.1f else 1f,
+                        animationSpec = Motion.bouncy(),
+                        label = "navIconScale"
+                    )
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(Dimens.RadiusNavItem))
+                            .bouncyClick(scale = 0.94f, onClick = {
+                                haptics.tick()
+                                item.onClick()
+                            })
+                            .padding(vertical = 3.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Icon(
+                            imageVector = if (item.selected) item.filledIcon else item.outlinedIcon,
+                            contentDescription = item.label,
+                            tint = foreground,
+                            modifier = Modifier
+                                .size(23.dp)
+                                .scale(iconScale)
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = item.label,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = foreground,
+                            fontWeight = if (item.selected) {
+                                androidx.compose.ui.text.font.FontWeight.Bold
+                            } else {
+                                androidx.compose.ui.text.font.FontWeight.Normal
+                            },
+                            maxLines = 1,
+                            textAlign = TextAlign.Center
+                        )
                     }
                 }
             }
         }
 
-        // دکمهٔ مرکزی زیتونی اسکن — مرکز دایره روی لبهٔ بالایی نوار می‌نشیند و از آن بیرون می‌زند
+        // دکمهٔ مرکزی زیتونی اسکن — بالای قوس وسط نوار می‌نشیند و کمی از آن بیرون می‌زند
         val centerItem = items.firstOrNull { it.center }
         if (centerItem != null) {
             Box(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
-                    .offset(y = protrusion - 31.dp)
+                    .offset(y = (protrusion - 18.dp) - 6.dp)
                     .size(62.dp)
                     .shadow(elevation = 6.dp, shape = CircleShape, clip = false)
                     .background(
