@@ -11,10 +11,15 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AddCircleOutline
 import androidx.compose.material.icons.filled.AddCircle
-import androidx.compose.material.icons.filled.Inbox
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Receipt
-import androidx.compose.material.icons.outlined.Inbox
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.QrCode2
 import androidx.compose.material.icons.outlined.Receipt
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -29,7 +34,7 @@ import com.hydro.salimvand.state.AppSheetState
 import com.hydro.salimvand.state.AuthState
 import com.hydro.salimvand.state.AppState
 import com.hydro.salimvand.state.AppTab
-import com.hydro.salimvand.ui.components.NavItem
+import com.hydro.salimvand.ui.components.BottomNavItemData
 import com.hydro.salimvand.ui.components.AppHeader
 import com.hydro.salimvand.ui.components.AppSheet
 import com.hydro.salimvand.ui.components.AppToast
@@ -143,15 +148,50 @@ private fun MainShell(state: AppState) {
     val invoiceListState = rememberLazyListState()
     val createProductListState = rememberLazyListState()
 
-    // آیکون outlined برای حالت عادی و filled برای تب انتخاب‌شده — قرارداد iOS.
-    // «محصول جدید» به‌عنوان دکمهٔ مرکزی بیرون‌زده از داک بین دو تب اصلی می‌نشیند.
-    val navItems = remember {
-        listOf(
-            NavItem(AppTab.PRODUCTS, "محصولات", Icons.Outlined.Inbox, Icons.Filled.Inbox),
-            NavItem(AppTab.CREATE, "محصول جدید", Icons.Outlined.AddCircleOutline, Icons.Filled.AddCircle, center = true),
-            NavItem(AppTab.INVOICE, "فاکتور", Icons.Outlined.Receipt, Icons.Filled.Receipt)
-        )
-    }
+    // داک پنج‌خانهٔ تصویر مرجع (آینهٔ راست‌چین): محصولات، فاکتور، اسکن مرکزی، محصول جدید، جست‌وجو.
+    // «جست‌وجو» به تب محصولات برمی‌گردد و فهرست را به بالای صفحه (کارت موجودی و فیلد جست‌وجو) می‌برد.
+    val navScope = rememberCoroutineScope()
+    val navItems = listOf(
+        BottomNavItemData(
+            label = "محصولات",
+            outlinedIcon = Icons.Outlined.Home,
+            filledIcon = Icons.Filled.Home,
+            selected = state.tab == AppTab.PRODUCTS
+        ) { state.tab = AppTab.PRODUCTS },
+        BottomNavItemData(
+            label = "فاکتور",
+            outlinedIcon = Icons.Outlined.Receipt,
+            filledIcon = Icons.Filled.Receipt,
+            selected = state.tab == AppTab.INVOICE
+        ) { state.tab = AppTab.INVOICE },
+        BottomNavItemData(
+            label = "اسکن بارکد",
+            outlinedIcon = Icons.Outlined.QrCode2,
+            filledIcon = Icons.Outlined.QrCode2,
+            selected = false,
+            center = true
+        ) { state.startBarcodeScan(AppState.BarcodeScanMode.LOOKUP) },
+        BottomNavItemData(
+            label = "محصول جدید",
+            outlinedIcon = Icons.Outlined.AddCircleOutline,
+            filledIcon = Icons.Filled.AddCircle,
+            selected = state.tab == AppTab.CREATE
+        ) { state.tab = AppTab.CREATE },
+        BottomNavItemData(
+            label = "جست‌وجو",
+            outlinedIcon = Icons.Outlined.Search,
+            filledIcon = Icons.Filled.Search,
+            selected = false
+        ) {
+            val wasProducts = state.tab == AppTab.PRODUCTS
+            state.tab = AppTab.PRODUCTS
+            if (wasProducts) {
+                navScope.launch {
+                    runCatching { productsListState.animateScrollToItem(0) }
+                }
+            }
+        }
+    )
 
     val headerSubtitle = when (state.tab) {
         AppTab.PRODUCTS -> "موجودی و کاتالوگ کالا"
@@ -213,11 +253,7 @@ private fun MainShell(state: AppState) {
                 }
             }
 
-            BottomNav(
-                items = navItems,
-                selected = state.tab,
-                onSelect = { state.tab = it }
-            )
+            BottomNav(items = navItems)
         }
 
         // شیت‌ها

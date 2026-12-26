@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import com.hydro.salimvand.ui.theme.Dimens
 import com.hydro.salimvand.ui.theme.LocalAppColors
 import com.hydro.salimvand.ui.theme.Motion
+import com.hydro.salimvand.ui.theme.Zeynx
 
 enum class AppButtonVariant { Primary, Outline, Soft, Ghost }
 
@@ -134,7 +135,8 @@ fun SquareIconButton(
     }
 }
 
-/** دکمهٔ آیکونِ هدر — با نشان (badge) برای تعداد عملیات در صف */
+/** دکمهٔ آیکونِ هدر — مربع مشکی با آیکون لایم، عین دکمه‌های بالای تصویر مرجع.
+ *  [badgeCount] بزرگ‌تر از صفر به‌صورت نقطهٔ قرمز روی گوشه نمایش داده می‌شود. */
 @Composable
 fun HeaderIconButton(
     icon: ImageVector,
@@ -142,19 +144,20 @@ fun HeaderIconButton(
     modifier: Modifier = Modifier,
     contentDescription: String? = null,
     badgeCount: Int = 0,
-    badgeColor: Color = LocalAppColors.current.danger
+    badgeColor: Color = Color(0xFFFF4B4B)
 ) {
-    val colors = LocalAppColors.current
     Box(
         modifier = modifier
             .size(Dimens.IconButtonSize)
+            .clip(RoundedCornerShape(15.dp))
+            .background(Zeynx.Black)
             .bouncyClick(scale = 0.93f, onClick = onClick)
     ) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Icon(
                 imageVector = icon,
                 contentDescription = contentDescription,
-                tint = colors.text2,
+                tint = Zeynx.LimeCard,
                 modifier = Modifier.size(22.dp)
             )
         }
@@ -162,19 +165,11 @@ fun HeaderIconButton(
             Box(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .padding(top = 6.dp, end = 6.dp)
-                    .size(16.dp)
+                    .padding(top = 7.dp, end = 7.dp)
+                    .size(8.dp)
                     .clip(RoundedCornerShape(99.dp))
-                    .background(badgeColor),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = badgeCount.toString(),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color.White,
-                    textAlign = TextAlign.Center
-                )
-            }
+                    .background(badgeColor)
+            )
         }
     }
 }

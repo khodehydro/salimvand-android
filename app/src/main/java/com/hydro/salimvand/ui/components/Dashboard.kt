@@ -4,11 +4,15 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.KeyboardArrowLeft
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -21,17 +25,14 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.hydro.salimvand.ui.theme.LocalAppColors
+import com.hydro.salimvand.ui.theme.Zeynx
 
 /**
- * اجزای «Hero» سبک تصاویر مرجع (داشبورد iOS):
- * کارت آماری بزرگ سرمه‌ای با اکشن‌های مربعی و پیل‌های نیم‌شفاف.
- *
- * این اجزا روی پس‌زمینهٔ سرمه‌ای برند (brand800/900) طراحی شده‌اند؛ رنگ سفید
- * نیم‌شفاف در هر دو پوسته روی سرمه‌ای خواناست.
+ * اجزای کارت لایمِ تصویر مرجع (داشبورد zeynx):
+ * مربع‌های مشکیِ اکشن سریع با آیکون لایم، پیل سبز درصد، و پیل «مشاهده همه».
  */
 
-/** یک اکشن سریع روی کارت Hero */
+/** یک اکشن سریع روی کارت لایم */
 data class HeroAction(
     val icon: ImageVector,
     val label: String,
@@ -39,8 +40,8 @@ data class HeroAction(
 )
 
 /**
- * کاشی اکشن سریع — مربع گرد سفیدِ نیم‌شفاف با آیکون و برچسب (مثل ردیف
- * Send/Request/Payment/Withdraw در تصویر مرجع). روی کارت سرمه‌ای می‌نشیند.
+ * کاشی اکشن سریع — مربع گردِ مشکی با آیکون لایم و برچسب تیره زیر آن
+ * (مثل ردیف Send/Request/Payment/Withdraw در تصویر مرجع).
  */
 @Composable
 fun QuickActionTile(
@@ -51,17 +52,16 @@ fun QuickActionTile(
     enabled: Boolean = true
 ) {
     val haptics = rememberAppHaptics()
-    val tileShape = RoundedCornerShape(18.dp)
+    val tileShape = RoundedCornerShape(16.dp)
     Column(
         modifier = modifier,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Box(
             modifier = Modifier
-                .size(50.dp)
+                .size(52.dp)
                 .clip(tileShape)
-                .background(Color.White.copy(alpha = if (enabled) 0.14f else 0.07f))
-                .border(1.dp, Color.White.copy(alpha = if (enabled) 0.24f else 0.12f), tileShape)
+                .background(Zeynx.Black.copy(alpha = if (enabled) 1f else 0.45f))
                 .bouncyClick(scale = 0.92f, enabled = enabled, onClick = {
                     haptics.impact()
                     onClick()
@@ -71,15 +71,15 @@ fun QuickActionTile(
             Icon(
                 imageVector = icon,
                 contentDescription = label,
-                tint = Color.White.copy(alpha = if (enabled) 1f else 0.38f),
-                modifier = Modifier.size(23.dp)
+                tint = Zeynx.LimeCard.copy(alpha = if (enabled) 1f else 0.45f),
+                modifier = Modifier.size(24.dp)
             )
         }
-        Spacer(modifier = Modifier.height(5.dp))
+        Spacer(modifier = Modifier.height(6.dp))
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
-            color = Color.White.copy(alpha = if (enabled) 0.85f else 0.38f),
+            color = Zeynx.OnLime.copy(alpha = if (enabled) 1f else 0.45f),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center
@@ -88,34 +88,44 @@ fun QuickActionTile(
 }
 
 /**
- * پیل نیم‌شفاف روی کارت Hero — معادل پیل «+24% Last week» تصویر مرجع.
- * برای شمارنده‌ها و نشان‌های وضعیت روی پس‌زمینهٔ سرمه‌ای.
+ * پیل سبزِ درصد روی کارت لایم — معادل پیل «↑ 24%» تصویر مرجع.
+ * پس‌زمینه سبز تیرهٔ درصد و متن سفید.
  */
 @Composable
 fun HeroPill(
     text: String,
     modifier: Modifier = Modifier,
-    /** رنگ متن/پس‌زمینهٔ پیل؛ پیش‌فرض سفید (خنثی). برای هشدار warn/danger بدهید */
-    tint: Color = Color.White
+    /** آیکون اختیاری ابتدای پیل (مثل فلش صعودی درصد) */
+    icon: ImageVector? = null
 ) {
-    Box(
+    Row(
         modifier = modifier
             .clip(RoundedCornerShape(percent = 50))
-            .background(tint.copy(alpha = 0.16f))
-            .padding(horizontal = 9.dp, vertical = 4.dp)
+            .background(Zeynx.GreenPill)
+            .padding(horizontal = 9.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
+        if (icon != null) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = Color.White,
+                modifier = Modifier.size(12.dp)
+            )
+            Spacer(modifier = Modifier.width(3.dp))
+        }
         Text(
             text = text,
-            style = MaterialTheme.typography.labelSmall,
-            color = tint,
+            style = MaterialTheme.typography.labelMedium,
+            color = Color.White,
             maxLines = 1
         )
     }
 }
 
 /**
- * پیل «همه ▸» — معادل View all در تصاویر مرجع؛ برای سرآیند سکشن‌ها که
- * مقصد کامل‌تری دارند (سکشن‌هدر با پارامتر action از آن استفاده می‌کند).
+ * پیل «مشاهده همه ›» روی بدنهٔ تیره — معادل View all در تصویر مرجع:
+ * کپسول با حاشیهٔ سفیدِ نیمه‌شفاف و متن سفید، بدون پس‌زمینهٔ پر.
  */
 @Composable
 fun ViewAllPill(
@@ -123,24 +133,31 @@ fun ViewAllPill(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val colors = LocalAppColors.current
     val haptics = rememberAppHaptics()
-    Box(
+    val pillShape = RoundedCornerShape(percent = 50)
+    Row(
         modifier = modifier
-            .clip(RoundedCornerShape(percent = 50))
-            .background(colors.chipActiveBg)
-            .border(1.dp, colors.chipActiveBorder, RoundedCornerShape(percent = 50))
+            .clip(pillShape)
+            .border(1.dp, Color.White.copy(alpha = 0.28f), pillShape)
             .bouncyClick(scale = 0.94f, onClick = {
                 haptics.tick()
                 onClick()
             })
-            .padding(horizontal = 11.dp, vertical = 5.dp)
+            .padding(horizontal = 11.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
             text = text,
             style = MaterialTheme.typography.labelMedium,
-            color = colors.chipActiveFg,
+            color = Color.White,
             maxLines = 1
+        )
+        Spacer(modifier = Modifier.width(2.dp))
+        Icon(
+            imageVector = Icons.Outlined.KeyboardArrowLeft,
+            contentDescription = null,
+            tint = Color.White,
+            modifier = Modifier.size(14.dp)
         )
     }
 }

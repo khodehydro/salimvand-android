@@ -68,7 +68,7 @@ fun SyncQueueContent(state: AppState) {
                 label = "در صف ارسال",
                 value = state.pendingCount.num(),
                 icon = Icons.Outlined.Schedule,
-                tint = colors.brand600,
+                tint = colors.brand300,
                 background = colors.infoSoft,
                 modifier = Modifier.weight(1f)
             )

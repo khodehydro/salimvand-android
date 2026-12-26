@@ -205,7 +205,7 @@ fun BarcodeScanContent(state: AppState) {
                 Icon(
                     imageVector = Icons.Outlined.QrCodeScanner,
                     contentDescription = null,
-                    tint = colors.brand600,
+                    tint = colors.brand300,
                     modifier = Modifier.size(22.dp)
                 )
             }
@@ -258,7 +258,7 @@ fun BarcodeScanContent(state: AppState) {
                         .fillMaxWidth()
                         .padding(horizontal = 26.dp)
                         .height(2.dp)
-                        .background(colors.brand500)
+                        .background(colors.brand300)
                 )
                 Text(
                     text = "بارکد را داخل خط وسط نگه دارید",

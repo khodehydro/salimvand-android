@@ -731,7 +731,7 @@ private fun PaymentCard(state: AppState) {
                 icon = Icons.Outlined.CreditCard,
                 size = 38.dp,
                 iconSize = 18.dp,
-                tint = if (settled) colors.ok else colors.brand600,
+                tint = if (settled) colors.ok else colors.brand300,
                 background = colors.surface
             )
             Spacer(modifier = Modifier.width(9.dp))
@@ -847,7 +847,7 @@ private fun DraftBanner(draftNumber: String?, officialNumber: String?, status: S
                 icon = Icons.Outlined.Receipt,
                 size = 36.dp,
                 iconSize = 18.dp,
-                tint = colors.brand600,
+                tint = colors.brand300,
                 background = colors.infoSoft
             )
             Spacer(modifier = Modifier.width(9.dp))
@@ -1209,11 +1209,11 @@ private fun QuickScanBar(state: AppState, locked: Boolean) {
             androidx.compose.material3.Surface(
                 onClick = { state.quickScanMode = !state.quickScanMode },
                 shape = RoundedCornerShape(20.dp),
-                color = if (state.quickScanMode) colors.brand600 else colors.surface2,
-                contentColor = if (state.quickScanMode) Color.White else colors.text3,
+                color = if (state.quickScanMode) colors.brand300 else colors.surface2,
+                contentColor = if (state.quickScanMode) colors.brand950 else colors.text3,
                 border = androidx.compose.foundation.BorderStroke(
                     1.dp,
-                    if (state.quickScanMode) colors.brand600 else colors.border
+                    if (state.quickScanMode) colors.brand300 else colors.border
                 )
             ) {
                 Row(
@@ -1504,7 +1504,7 @@ private fun InvoiceTotalsCard(state: AppState) {
             Text(
                 text = "${state.cartTotal.moneyRial()} تومان",
                 style = MaterialTheme.typography.titleLarge,
-                color = colors.brand600
+                color = colors.brand300
             )
         }
     }

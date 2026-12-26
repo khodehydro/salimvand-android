@@ -325,14 +325,14 @@ fun VoiceOrderContent(state: AppState) {
                     modifier = Modifier
                         .size(if (micActive) 92.dp else 76.dp)
                         .clip(CircleShape)
-                        .background(if (micActive) colors.danger else colors.brand500)
+                        .background(if (micActive) colors.danger else com.hydro.salimvand.ui.theme.Zeynx.LimeCard)
                         .clickable { micTapped() },
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.Mic,
                         contentDescription = if (micActive) "توقف" else "شروع گفتار",
-                        tint = Color.White,
+                        tint = if (micActive) Color.White else com.hydro.salimvand.ui.theme.Zeynx.OnLime,
                         modifier = Modifier.size(if (micActive) 40.dp else 32.dp)
                     )
                 }
@@ -344,7 +344,7 @@ fun VoiceOrderContent(state: AppState) {
                     else -> "برای شروع دیکته روی میکروفون بزنید"
                 },
                 style = MaterialTheme.typography.bodySmall,
-                color = if (micActive) colors.brand700 else colors.text2,
+                color = if (micActive) colors.brand300 else colors.text2,
                 modifier = Modifier.fillMaxWidth()
             )
             if (micActive && partialText.isNotBlank()) {
@@ -690,7 +690,7 @@ private fun ReviewCard(
                     Text(
                         text = if (expanded) "بستن گزینه‌ها" else "تغییر کالا",
                         style = MaterialTheme.typography.labelSmall,
-                        color = colors.brand700,
+                        color = colors.brand300,
                         modifier = Modifier
                             .clickable { onToggleCandidates() }
                             .padding(4.dp)

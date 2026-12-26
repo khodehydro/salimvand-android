@@ -65,7 +65,7 @@ fun LoginScreen(state: AppState) {
             .fillMaxSize()
             .background(colors.background)
     ) {
-        // هالهٔ بالای صفحه، هم‌زبان با پنل وب
+        // هالهٔ لایم بالای صفحه، هم‌زبان با پوستهٔ تصویر مرجع
         Box(
             modifier = Modifier
                 .align(Alignment.TopCenter)
@@ -73,7 +73,7 @@ fun LoginScreen(state: AppState) {
                 .height(260.dp)
                 .background(
                     Brush.verticalGradient(
-                        listOf(colors.brand900.copy(alpha = 0.16f), Color.Transparent)
+                        listOf(com.hydro.salimvand.ui.theme.Zeynx.LimeCard.copy(alpha = 0.20f), Color.Transparent)
                     )
                 )
         )

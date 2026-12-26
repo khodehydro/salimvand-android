@@ -2,7 +2,6 @@ package com.hydro.salimvand.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.fadeIn
@@ -12,7 +11,6 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -56,12 +54,12 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.hydro.salimvand.R
-import com.hydro.salimvand.ui.theme.Brand
 import com.hydro.salimvand.ui.theme.Dimens
 import com.hydro.salimvand.ui.theme.LocalAppColors
 import com.hydro.salimvand.ui.theme.Motion
+import com.hydro.salimvand.ui.theme.Zeynx
 
-/** هدر اپلیکیشن — معادل .app-header در پنل وب */
+/** هدر اپلیکیشن — ناحیهٔ لایم بالای تصویر مرجع: آواتار دایره‌ای و نام در ابتدا، دو دکمهٔ مشکی در انتها */
 @Composable
 fun AppHeader(
     title: String,
@@ -71,66 +69,80 @@ fun AppHeader(
     pendingCount: Int,
     onPendingClick: () -> Unit,
     onLogout: (() -> Unit)? = null,
-    /** اثر لبهٔ اسکرول iOS: با دورشدن محتوا از بالای صفحه، هدر متریال (سایهٔ نرم) می‌گیرد */
+    /** در پوستهٔ لایم ارتفاع هدر ثابت است؛ پارامتر برای سازگاری فراخوانده نگه داشته شده */
     elevated: Boolean = false,
     modifier: Modifier = Modifier
 ) {
-    val colors = LocalAppColors.current
-    val headerElevation by animateDpAsState(
-        targetValue = if (elevated) 12.dp else 0.dp,
-        animationSpec = Motion.snappy(),
-        label = "headerEdgeElevation"
-    )
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        color = colors.surface,
-        shadowElevation = headerElevation
+    // ناحیهٔ لایم بالای صفحه دقیقاً مثل تصویر مرجع؛ تیره/روشن بودن پوسته فقط عمق بدنه را عوض می‌کند
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(
+                Brush.verticalGradient(
+                    listOf(Zeynx.LimeHeroTop, Zeynx.LimeHeroBottom)
+                )
+            )
     ) {
-        Column {
-            Row(
+        Row(
             modifier = Modifier
                 .statusBarsPadding()
                 .fillMaxWidth()
                 .heightIn(min = Dimens.HeaderHeight)
-                .padding(horizontal = 16.dp, vertical = 8.dp),
+                .padding(start = 20.dp, end = 16.dp, top = 10.dp, bottom = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            AppLogo()
-            Spacer(modifier = Modifier.width(9.dp))
+            // آواتار دایره‌ای ابتدای هدر — لمس آن خروج از حساب است (دکمهٔ خروج جداگانه در تصویر نیست)
+            Box(
+                modifier = Modifier
+                    .size(46.dp)
+                    .clip(CircleShape)
+                    .background(Zeynx.Black)
+                    .then(
+                        if (onLogout != null) {
+                            Modifier.bouncyClick(scale = 0.93f) { onLogout() }
+                        } else Modifier
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Image(
+                    painter = painterResource(R.drawable.salimvand_logo_mark),
+                    contentDescription = "خروج از حساب",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(9.dp)
+                )
+            }
+            Spacer(modifier = Modifier.width(11.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleMedium,
-                    color = colors.text,
+                    color = Zeynx.OnLime,
                     maxLines = 1
                 )
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.labelSmall,
-                    color = colors.text3,
+                    color = Zeynx.OnLimeMuted,
                     maxLines = 1
                 )
             }
+            // دکمهٔ تغییر پوسته — مربع مشکی با آیکون لایم (جای دکمهٔ جام تصویر مرجع)
             HeaderIconButton(
                 icon = if (darkTheme) Icons.Outlined.WbSunny else Icons.Outlined.Brightness4,
                 onClick = onToggleTheme,
                 contentDescription = "تغییر پوسته"
             )
+            Spacer(modifier = Modifier.width(9.dp))
+            // دکمهٔ همگام‌سازی — مربع مشکی با آیکون لایم و نقطهٔ قرمز (جای دکمهٔ زنگ تصویر مرجع)
             HeaderIconButton(
                 icon = Icons.Outlined.Sync,
                 onClick = onPendingClick,
-                contentDescription = "وضعیت همگام‌سازی",
+                contentDescription = "وضعیت همگام‌سازی" +
+                    if (pendingCount > 0) " — $pendingCount مورد در انتظار" else "",
                 badgeCount = pendingCount
             )
-            if (onLogout != null) {
-                HeaderIconButton(
-                    icon = Icons.Outlined.Logout,
-                    onClick = onLogout,
-                    contentDescription = "خروج از حساب"
-                )
-            }
-        }
-            AppDivider()
         }
     }
 }
@@ -142,7 +154,7 @@ fun AppLogo(modifier: Modifier = Modifier, size: androidx.compose.ui.unit.Dp = 3
         modifier = modifier
             .size(size)
             .clip(RoundedCornerShape(13.dp))
-            .background(Color(0xFF071C30)),
+            .background(Zeynx.Deep),
         contentAlignment = Alignment.Center
     ) {
         Image(
@@ -156,173 +168,116 @@ fun AppLogo(modifier: Modifier = Modifier, size: androidx.compose.ui.unit.Dp = 3
     }
 }
 
-/** آیتم نوار ناوبری پایین — آیکون outlined برای حالت عادی و filled برای انتخاب‌شده (قرارداد iOS) */
-data class NavItem<T>(
-    val tab: T,
+/** خانهٔ داک پایینی — چهار خانهٔ عادی + دکمهٔ مرکزی اسکن (مثل تصویر مرجع) */
+data class BottomNavItemData(
     val label: String,
     val outlinedIcon: ImageVector,
     val filledIcon: ImageVector,
-    /** آیتم مرکزی به‌شکل دکمهٔ دایره‌ای بیرون‌زده از داک رندر می‌شود (اقدام اصلی اپ) */
-    val center: Boolean = false
+    val selected: Boolean,
+    /** دکمهٔ دایره‌ای مرکزیِ بیرون‌زده از داک (اسکن بارکد) */
+    val center: Boolean = false,
+    val onClick: () -> Unit
 )
 
 /**
- * نوار ناوبری پایین — داک شناور iOS-گونه با دکمهٔ مرکزی:
- * کپسول گرد شناور با سایه؛ آیتمِ center به‌شکل دایرهٔ برندِ بیرون‌زده از بالای
- * داک رندر می‌شود (مثل دکمهٔ اسکن تصویر مرجع). به‌جای آن‌که background هر تب
- * جداگانه fade شود، تنها یک indicator مشترک بین تب‌ها حرکت می‌کند؛ برای تبِ
- * مرکزی indicator پنهان می‌شود چون خودِ دکمهٔ دایره‌ای نشان انتخاب است.
+ * داک پایینی — عین تصویر مرجع: نوار لایمِ چسبیده به پایین صفحه با انحنای
+ * نیم‌دایره‌ای در مرکز، چهار آیتم با آیکون بالای برچسب (انتخاب‌شده مشکی و
+ * پُر، بقیه سبزِ کدر) و دکمهٔ دایره‌ای زیتونیِ اسکن در مرکز که از نوار بیرون زده.
  */
 @Composable
-fun <T : Enum<T>> BottomNav(
-    items: List<NavItem<T>>,
-    selected: T,
-    onSelect: (T) -> Unit,
+fun BottomNav(
+    items: List<BottomNavItemData>,
     modifier: Modifier = Modifier
 ) {
-    val colors = LocalAppColors.current
-    // تعویض تب = تغییر مقدار گسسته → تیک ظریف هپتیک (معادل UISelectionFeedbackGenerator)
     val haptics = rememberAppHaptics()
-    val selectedIndex = items.indexOfFirst { it.tab == selected }.coerceAtLeast(0)
-    val dockShape = RoundedCornerShape(Dimens.RadiusNavItem + 7.dp)
-    // داک با Surface ساخته نمی‌شود چون Surface به شکل خود clip می‌کند و دکمهٔ
-    // مرکزیِ بیرون‌زده بریده می‌شد؛ Box با سایهٔ بدون clip اجازهٔ سرریز می‌دهد.
-    val selectedIsCenter = items.getOrNull(selectedIndex)?.center == true
+    val barHeight = Dimens.NavHeight
+    val protrusion = 28.dp
+    // داک مثل تصویر مرجع شناور است: از لبه‌های صفحه و پایین صفحه فاصله دارد و هر چهار گوشه‌اش گرد است
+    val floatGap = 10.dp
 
-    Column(
+    Box(
         modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = 10.dp, vertical = 8.dp)
+            .height(barHeight + protrusion + floatGap)
     ) {
+        // برآمدگی لایم دور دکمهٔ مرکزی — همان قوس بالای نوار در تصویر مرجع؛
+        // بالای نوار دقیقاً به اندازهٔ protrusion بالاتر از کف محفظه است
         Box(
             modifier = Modifier
+                .align(Alignment.TopCenter)
+                .offset(y = protrusion - 22.dp)
+                .size(width = 118.dp, height = 44.dp)
+                .clip(RoundedCornerShape(topStart = 59.dp, topEnd = 59.dp))
+                .background(Zeynx.LimeCard)
+        )
+
+        // نوار شناور لایم با گوشه‌های گرد در هر چهار طرف
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .offset(y = -floatGap)
                 .fillMaxWidth()
-                .shadow(elevation = 14.dp, shape = dockShape, clip = false)
-                .background(colors.surface, dockShape)
-                .border(BorderStroke(1.dp, colors.border2), dockShape)
+                .padding(horizontal = 12.dp)
+                .height(barHeight)
         ) {
-            BoxWithConstraints(
+            Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .height(Dimens.NavHeight)
-                    .padding(horizontal = 8.dp, vertical = 7.dp)
+                    .fillMaxSize()
+                    .clip(RoundedCornerShape(30.dp))
+                    .background(Zeynx.LimeCard)
             ) {
-                val gap = 2.dp
-                val itemWidth = if (items.isEmpty()) 0.dp else {
-                    (maxWidth - gap * (items.size - 1)) / items.size
-                }
-                val indicatorOffset by animateDpAsState(
-                    targetValue = itemWidth * selectedIndex,
-                    animationSpec = Motion.snappy(),
-                    label = "navIndicatorOffset"
-                )
-
-                if (items.isNotEmpty() && !selectedIsCenter) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.CenterStart)
-                            .offset(x = indicatorOffset)
-                            .width(itemWidth)
-                            .fillMaxHeight()
-                            .clip(RoundedCornerShape(Dimens.RadiusNavItem))
-                            .background(colors.navActiveBg)
-                    )
-                }
-
                 Row(
-                    modifier = Modifier.fillMaxSize(),
-                    horizontalArrangement = Arrangement.spacedBy(gap)
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    items.forEach { navItem ->
-                        val isSelected = navItem.tab == selected
-                        val foreground by animateColorAsState(
-                            targetValue = if (isSelected) colors.navActiveFg else colors.text3,
-                            animationSpec = Motion.Color,
-                            label = "navForeground"
-                        )
-                        val iconScale by animateFloatAsState(
-                            targetValue = if (isSelected) 1.08f else 1f,
-                            animationSpec = Motion.bouncy(),
-                            label = "navIconScale"
-                        )
-                        if (navItem.center) {
-                            // دکمهٔ دایره‌ای مرکزی — بیرون‌زده از بالای داک
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxHeight()
-                            ) {
-                                val centerScale by animateFloatAsState(
-                                    targetValue = if (isSelected) 1.05f else 1f,
-                                    animationSpec = Motion.bouncy(),
-                                    label = "navCenterScale"
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .align(Alignment.TopCenter)
-                                        .offset(y = (-16).dp)
-                                        .size(54.dp)
-                                        .scale(centerScale)
-                                        .shadow(elevation = 12.dp, shape = CircleShape, clip = false)
-                                        .background(
-                                            Brush.verticalGradient(
-                                                listOf(colors.brand700, colors.brand850)
-                                            ),
-                                            CircleShape
-                                        )
-                                        .border(3.dp, colors.surface, CircleShape)
-                                        .clip(CircleShape)
-                                        .bouncyClick(scale = 0.92f, onClick = {
-                                            haptics.tick()
-                                            onSelect(navItem.tab)
-                                        }),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = if (isSelected) navItem.filledIcon else navItem.outlinedIcon,
-                                        contentDescription = navItem.label,
-                                        tint = Color.White,
-                                        modifier = Modifier.size(25.dp)
-                                    )
-                                }
-                                Text(
-                                    text = navItem.label,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = foreground,
-                                    maxLines = 1,
-                                    textAlign = TextAlign.Center,
-                                    modifier = Modifier
-                                        .align(Alignment.BottomCenter)
-                                        .padding(bottom = 2.dp)
-                                )
-                            }
+                    items.forEach { item ->
+                        if (item.center) {
+                            // جای خالی مرکز؛ خودِ دکمه بیرون از نوار رندر می‌شود
+                            Spacer(modifier = Modifier.weight(1f))
                         } else {
+                            val foreground by animateColorAsState(
+                                targetValue = if (item.selected) Zeynx.Black else Zeynx.MutedOnLime,
+                                animationSpec = Motion.Color,
+                                label = "navForeground"
+                            )
+                            val iconScale by animateFloatAsState(
+                                targetValue = if (item.selected) 1.1f else 1f,
+                                animationSpec = Motion.bouncy(),
+                                label = "navIconScale"
+                            )
                             Column(
                                 modifier = Modifier
                                     .weight(1f)
                                     .clip(RoundedCornerShape(Dimens.RadiusNavItem))
-                                    .bouncyClick(scale = 0.95f, onClick = {
+                                    .bouncyClick(scale = 0.94f, onClick = {
                                         haptics.tick()
-                                        onSelect(navItem.tab)
+                                        item.onClick()
                                     })
                                     .padding(vertical = 3.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.Center
                             ) {
                                 Icon(
-                                    imageVector = if (isSelected) navItem.filledIcon else navItem.outlinedIcon,
-                                    contentDescription = navItem.label,
+                                    imageVector = if (item.selected) item.filledIcon else item.outlinedIcon,
+                                    contentDescription = item.label,
                                     tint = foreground,
                                     modifier = Modifier
-                                        .size(20.dp)
+                                        .size(23.dp)
                                         .scale(iconScale)
                                 )
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Text(
-                                    text = navItem.label,
+                                    text = item.label,
                                     style = MaterialTheme.typography.labelSmall,
                                     color = foreground,
+                                    fontWeight = if (item.selected) {
+                                        androidx.compose.ui.text.font.FontWeight.Bold
+                                    } else {
+                                        androidx.compose.ui.text.font.FontWeight.Normal
+                                    },
                                     maxLines = 1,
                                     textAlign = TextAlign.Center
                                 )
@@ -330,6 +285,38 @@ fun <T : Enum<T>> BottomNav(
                         }
                     }
                 }
+            }
+        }
+
+        // دکمهٔ مرکزی زیتونی اسکن — مرکز دایره روی لبهٔ بالایی نوار می‌نشیند و از آن بیرون می‌زند
+        val centerItem = items.firstOrNull { it.center }
+        if (centerItem != null) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .offset(y = protrusion - 31.dp)
+                    .size(62.dp)
+                    .shadow(elevation = 6.dp, shape = CircleShape, clip = false)
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(Zeynx.OliveTop, Zeynx.OliveBottom)
+                        ),
+                        CircleShape
+                    )
+                    .border(3.dp, Zeynx.LimeCard, CircleShape)
+                    .clip(CircleShape)
+                    .bouncyClick(scale = 0.92f, onClick = {
+                        haptics.tick()
+                        centerItem.onClick()
+                    }),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = centerItem.outlinedIcon,
+                    contentDescription = centerItem.label,
+                    tint = Zeynx.LimeCard,
+                    modifier = Modifier.size(29.dp)
+                )
             }
         }
     }

@@ -363,7 +363,7 @@ private fun ReturnableInvoiceItemCard(
         }
         if (selected) {
             Spacer(modifier = Modifier.height(7.dp))
-            InfoPill(text = "کالای انتخاب‌شده", tint = colors.brand700, background = colors.surface)
+            InfoPill(text = "کالای انتخاب‌شده", tint = colors.brand300, background = colors.surface)
         }
     }
 }

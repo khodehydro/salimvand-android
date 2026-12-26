@@ -3,7 +3,7 @@
     <color name="black">#FF000000</color>
     <color name="white">#FFFFFFFF</color>
 
-    <!-- سرمه‌ای دقیقِ فایل لوگوی برند؛ میان app icon، header و Splash مشترک است. -->
-    <color name="brand_logo_background">#071C30</color>
-    <color name="splash_background">#071C30</color>
+    <!-- سبز بسیار تیرهٔ بدنهٔ تصویر مرجع؛ میان app icon، header و Splash مشترک است. -->
+    <color name="brand_logo_background">#0A1600</color>
+    <color name="splash_background">#0A1600</color>
 </resources>

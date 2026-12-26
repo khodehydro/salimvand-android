@@ -114,7 +114,7 @@ fun ProductDetailContent(state: AppState, productId: String) {
                 background = if (product.status == ProductStatus.ACTIVE) colors.okSoft else colors.surface3
             )
             if (product.isLocalDraft) {
-                InfoPill(text = "پیش‌نویس محلی", tint = colors.brand700, background = colors.infoSoft)
+                InfoPill(text = "پیش‌نویس محلی", tint = colors.brand300, background = colors.infoSoft)
             }
             if (product.syncStatus != SyncStatus.NONE) {
                 SyncBadge(status = product.syncStatus)
@@ -217,7 +217,7 @@ fun ProductDetailContent(state: AppState, productId: String) {
                 Spacer(modifier = Modifier.height(8.dp))
                 InfoPill(
                     text = "قیمت فعلی از ${product.priceUpdatedAtJalali}",
-                    tint = colors.brand700,
+                    tint = colors.brand300,
                     background = colors.infoSoft
                 )
             }
@@ -381,7 +381,7 @@ fun EditProductContent(state: AppState, productId: String) {
         if (product.isLocalDraft) {
             InfoPill(
                 text = "این محصول هنوز در صف ایجاد است؛ ویرایش روی همان عملیات ادغام می‌شود.",
-                tint = colors.brand700,
+                tint = colors.brand300,
                 background = colors.infoSoft
             )
             Spacer(modifier = Modifier.height(10.dp))
@@ -427,7 +427,7 @@ fun EditProductContent(state: AppState, productId: String) {
                 Spacer(modifier = Modifier.height(5.dp))
                 InfoPill(
                     text = "قیمت فعلی از ${product.priceUpdatedAtJalali}",
-                    tint = colors.brand700,
+                    tint = colors.brand300,
                     background = colors.infoSoft
                 )
             }
@@ -564,7 +564,7 @@ fun PriceHistoryContent(state: AppState, productId: String) {
                                 }
                                 InfoPill(
                                     text = priceHistorySourceLabel(entry.source),
-                                    tint = colors.brand700,
+                                    tint = colors.brand300,
                                     background = colors.infoSoft
                                 )
                             }

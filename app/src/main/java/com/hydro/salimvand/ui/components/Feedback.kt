@@ -79,13 +79,13 @@ fun SyncBadge(status: SyncStatus, modifier: Modifier = Modifier) {
     when (status) {
         SyncStatus.PENDING -> {
             background = colors.infoSoft
-            foreground = if (colors.isDark) colors.brand300 else colors.brand700
+            foreground = colors.brand300
             icon = Icons.Outlined.Schedule
             label = "در انتظار ارسال"
         }
         SyncStatus.SENDING -> {
             background = colors.infoSoft
-            foreground = if (colors.isDark) colors.brand300 else colors.brand700
+            foreground = colors.brand300
             icon = Icons.Outlined.Sync
             label = "در حال ارسال"
         }
@@ -115,7 +115,7 @@ fun SyncBadge(status: SyncStatus, modifier: Modifier = Modifier) {
         }
         SyncStatus.DRAFT -> {
             background = colors.infoSoft
-            foreground = if (colors.isDark) colors.brand300 else colors.brand700
+            foreground = colors.brand300
             icon = Icons.Outlined.Edit
             label = "پیش‌نویس"
         }
@@ -185,7 +185,7 @@ fun AppSheet(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color(0x8A04121F))
+                    .background(Color(0x990A1600))
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null
@@ -309,13 +309,13 @@ fun AppToast(
         visible = message != null,
         modifier = modifier
             .padding(horizontal = 16.dp)
-            .padding(bottom = 84.dp),
+            .padding(bottom = 132.dp),
         enter = slideInVertically(Motion.Sheet) { 40 } + fadeIn(Motion.Fade),
         exit = slideOutVertically(Motion.Sheet) { 40 } + fadeOut(Motion.Fade)
     ) {
         Surface(
             shape = RoundedCornerShape(Dimens.RadiusPill),
-            color = colors.brand900,
+            color = colors.brand950,
             contentColor = Color.White,
             shadowElevation = 18.dp,
             tonalElevation = 0.dp
@@ -335,9 +335,9 @@ fun AppToast(
                     },
                     contentDescription = null,
                     tint = when (kind) {
-                        com.hydro.salimvand.state.ToastKind.Success -> Color(0xFF8CE5B8)
+                        com.hydro.salimvand.state.ToastKind.Success -> Color(0xFF5BD97A)
                         com.hydro.salimvand.state.ToastKind.Error -> Color(0xFFFFA9A9)
-                        com.hydro.salimvand.state.ToastKind.Info -> Color(0xFFBBD4E8)
+                        com.hydro.salimvand.state.ToastKind.Info -> Color(0xFFDEF26F)
                     },
                     modifier = Modifier.size(17.dp)
                 )

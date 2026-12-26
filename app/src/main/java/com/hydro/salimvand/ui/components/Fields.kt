@@ -135,7 +135,7 @@ fun AppTextField(
                     Icon(
                         imageVector = leadingIcon,
                         contentDescription = null,
-                        tint = if (focused) colors.brand600 else colors.text3,
+                        tint = if (focused) colors.brand300 else colors.text3,
                         modifier = Modifier.size(19.dp)
                     )
                 }
@@ -174,7 +174,7 @@ fun AppTextField(
                         visualTransformation = visualTransformation,
                         singleLine = singleLine,
                         maxLines = if (singleLine) 1 else maxLines,
-                        cursorBrush = SolidColor(colors.brand600)
+                        cursorBrush = SolidColor(colors.brand300)
                     )
                 }
                 if (trailing != null) {

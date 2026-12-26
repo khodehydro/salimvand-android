@@ -25,6 +25,11 @@ private val LightScheme = lightColorScheme(
     onBackground = LightAppColors.text,
     surface = LightAppColors.surface,
     onSurface = LightAppColors.text,
+    surfaceContainer = LightAppColors.surface,
+    surfaceContainerHigh = LightAppColors.surface2,
+    surfaceContainerHighest = LightAppColors.surface3,
+    surfaceContainerLow = LightAppColors.surface2,
+    surfaceContainerLowest = LightAppColors.background,
     surfaceVariant = LightAppColors.surface3,
     onSurfaceVariant = LightAppColors.text2,
     outline = LightAppColors.border2,
@@ -33,7 +38,7 @@ private val LightScheme = lightColorScheme(
     onError = Color.White,
     errorContainer = LightAppColors.dangerSoft,
     onErrorContainer = LightAppColors.danger,
-    scrim = Color(0xFF04121F)
+    scrim = Color(0xFF050D01)
 )
 
 private val DarkScheme = darkColorScheme(
@@ -49,6 +54,11 @@ private val DarkScheme = darkColorScheme(
     onBackground = DarkAppColors.text,
     surface = DarkAppColors.surface,
     onSurface = DarkAppColors.text,
+    surfaceContainer = DarkAppColors.surface,
+    surfaceContainerHigh = DarkAppColors.surface2,
+    surfaceContainerHighest = DarkAppColors.surface3,
+    surfaceContainerLow = DarkAppColors.surface2,
+    surfaceContainerLowest = DarkAppColors.background,
     surfaceVariant = DarkAppColors.surface3,
     onSurfaceVariant = DarkAppColors.text2,
     outline = DarkAppColors.border2,
@@ -57,7 +67,7 @@ private val DarkScheme = darkColorScheme(
     onError = DarkAppColors.brand950,
     errorContainer = DarkAppColors.dangerSoft,
     onErrorContainer = DarkAppColors.danger,
-    scrim = Color(0xFF04121F)
+    scrim = Color(0xFF050D01)
 )
 
 @Composable

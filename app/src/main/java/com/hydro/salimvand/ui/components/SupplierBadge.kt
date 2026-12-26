@@ -16,7 +16,7 @@ fun SupplierBadge(name: String, modifier: Modifier = Modifier) {
         text = "تأمین‌کننده: $supplier",
         modifier = modifier,
         icon = Icons.Outlined.LocalShipping,
-        tint = if (colors.isDark) colors.brand300 else colors.brand700,
+        tint = colors.brand300,
         background = colors.infoSoft
     )
 }
