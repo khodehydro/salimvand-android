@@ -189,6 +189,8 @@ fun <T> AppSegmented(
     minHeight: Dp = 34.dp
 ) {
     val colors = LocalAppColors.current
+    // انتخاب سگمنت = تغییر مقدار گسسته → تیک ظریف هپتیک
+    val haptics = rememberAppHaptics()
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(11.dp),
@@ -218,7 +220,10 @@ fun <T> AppSegmented(
                         .clip(RoundedCornerShape(8.dp))
                         .background(background)
                         .heightIn(min = minHeight)
-                        .bouncyClick(scale = 0.95f, onClick = { onSelect(value) }),
+                        .bouncyClick(scale = 0.95f, onClick = {
+                            haptics.tick()
+                            onSelect(value)
+                        }),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
@@ -259,8 +264,12 @@ fun AppFilterChip(
         animationSpec = Motion.Color,
         label = "chipForeground"
     )
+    val haptics = rememberAppHaptics()
     Surface(
-        modifier = modifier.bouncyClick(scale = 0.94f, onClick = onClick),
+        modifier = modifier.bouncyClick(scale = 0.94f, onClick = {
+            haptics.tick()
+            onClick()
+        }),
         shape = RoundedCornerShape(Dimens.RadiusChip),
         color = background,
         contentColor = foreground,

@@ -149,6 +149,8 @@ fun <T : Enum<T>> BottomNav(
     modifier: Modifier = Modifier
 ) {
     val colors = LocalAppColors.current
+    // تعویض تب = تغییر مقدار گسسته → تیک ظریف هپتیک (معادل UISelectionFeedbackGenerator)
+    val haptics = rememberAppHaptics()
     val selectedIndex = items.indexOfFirst { it.first == selected }.coerceAtLeast(0)
 
     Column(
@@ -208,7 +210,10 @@ fun <T : Enum<T>> BottomNav(
                         modifier = Modifier
                             .weight(1f)
                             .clip(RoundedCornerShape(Dimens.RadiusNavItem))
-                            .bouncyClick(scale = 0.95f, onClick = { onSelect(item) })
+                            .bouncyClick(scale = 0.95f, onClick = {
+                                haptics.tick()
+                                onSelect(item)
+                            })
                             .padding(vertical = 3.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center

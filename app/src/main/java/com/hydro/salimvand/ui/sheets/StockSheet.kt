@@ -35,6 +35,7 @@ import com.hydro.salimvand.data.ShelfTargets
 import com.hydro.salimvand.data.StockMode
 import com.hydro.salimvand.data.StockReason
 import com.hydro.salimvand.state.AppState
+import com.hydro.salimvand.state.ToastKind
 import com.hydro.salimvand.ui.components.AppButton
 import com.hydro.salimvand.ui.components.AppButtonVariant
 import com.hydro.salimvand.ui.components.AppCard
@@ -319,7 +320,7 @@ fun StockSheetContent(
                         destination == currentShelfCode &&
                         destinationBasketId == currentBasketId
                     ) {
-                        state.showToast("برای انتقال، یک قفسه یا سبدِ مقصد متفاوت انتخاب کنید.")
+                        state.showToast("برای انتقال، یک قفسه یا سبدِ مقصد متفاوت انتخاب کنید.", ToastKind.Error)
                         return@AppButton
                     }
                     submitting = true

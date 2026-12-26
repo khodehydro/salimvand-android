@@ -127,6 +127,9 @@ class AppState(private val scope: CoroutineScope) {
         private set
     var toast by mutableStateOf<String?>(null)
         private set
+    /** نوع معنایی توست جاری — آیکون و بازخورد لمسی متناسب (بخش HIG بازخورد نتیجه) */
+    var toastKind by mutableStateOf(ToastKind.Info)
+        private set
 
     /** وضعیت فراخوانی مستقیم انتشار محصول در کانال‌ها. */
     var publishingProductId by mutableStateOf<String?>(null)
@@ -555,8 +558,9 @@ class AppState(private val scope: CoroutineScope) {
         showToast(if (darkTheme) "پوستهٔ تاریک فعال شد." else "پوستهٔ روشن فعال شد.")
     }
 
-    fun showToast(message: String) {
+    fun showToast(message: String, kind: ToastKind = ToastKind.Info) {
         toast = message
+        toastKind = kind
     }
 
     fun dismissToast() {
@@ -602,7 +606,7 @@ class AppState(private val scope: CoroutineScope) {
             StockMode.TRANSFER -> 0
         }
         if (mode != StockMode.TRANSFER && product.stock + delta < 0) {
-            showToast("موجودی نمی‌تواند منفی شود.")
+            showToast("موجودی نمی‌تواند منفی شود.", ToastKind.Error)
             return false
         }
         val newShelf = if (mode == StockMode.TRANSFER && !destination.isNullOrBlank()) {
@@ -656,7 +660,7 @@ class AppState(private val scope: CoroutineScope) {
             // حالت نمونه (بدون اتصال به سرور)
             enqueue(mode.operationType, title) {
                 updateProduct(productId) { it.copy(syncStatus = SyncStatus.APPLIED) }
-                showToast("$title ثبت شد.")
+                showToast("$title ثبت شد.", ToastKind.Success)
                 clearStatusLater(productId)
             }
             showToast("عملیات در صف همگام‌سازی قرار گرفت.")
@@ -677,7 +681,7 @@ class AppState(private val scope: CoroutineScope) {
         if (product.itemId.isBlank()) {
             // سرور منبع حقیقت است؛ بدون شناسهٔ آیتم موجودی نمی‌توان عملیات معتبر فرستاد
             restorePlacement(SyncStatus.NONE)
-            showToast("این کالا هنوز شناسهٔ موجودی سرور را ندارد؛ پس از همگام‌سازی دوباره تلاش کنید.")
+            showToast("این کالا هنوز شناسهٔ موجودی سرور را ندارد؛ پس از همگام‌سازی دوباره تلاش کنید.", ToastKind.Error)
             return false
         }
 
@@ -689,7 +693,8 @@ class AppState(private val scope: CoroutineScope) {
                 restorePlacement(SyncStatus.NONE)
                 showToast(
                     if (!shelvesFromServer) "فهرست مکان‌های سرور دریافت نشده؛ با «به‌روزرسانی فهرست» دوباره تلاش کنید."
-                    else "مکان مقصد در فهرست سرور نیست؛ یک مکان معتبر انتخاب کنید."
+                    else "مکان مقصد در فهرست سرور نیست؛ یک مکان معتبر انتخاب کنید.",
+                    ToastKind.Error
                 )
                 return false
             }
@@ -697,7 +702,7 @@ class AppState(private val scope: CoroutineScope) {
             // با 400 «سبد انتخاب‌شده متعلق به این قفسه نیست» رد می‌کند).
             if (!destinationBasketId.isNullOrBlank() && transferBasketTarget == null) {
                 restorePlacement(SyncStatus.NONE)
-                showToast("سبد انتخاب‌شده متعلق به این قفسه نیست یا در فهرست سرور نیست؛ دوباره انتخاب کنید.")
+                showToast("سبد انتخاب‌شده متعلق به این قفسه نیست یا در فهرست سرور نیست؛ دوباره انتخاب کنید.", ToastKind.Error)
                 return false
             }
             val sameShelf = ShelfTargets.matches(transferTarget, product.shelf)
@@ -741,7 +746,7 @@ class AppState(private val scope: CoroutineScope) {
             } catch (e: Exception) {
                 if (repository.accountKeySnapshot == expectedAccountKey) {
                     restorePlacement(SyncStatus.FAILED)
-                    showToast("ثبت عملیات ناموفق بود: ${errorMessage(e)}")
+                    showToast("ثبت عملیات ناموفق بود: ${errorMessage(e)}", ToastKind.Error)
                 }
             }
         }
@@ -759,7 +764,7 @@ class AppState(private val scope: CoroutineScope) {
         for ((i, line) in lines.withIndex()) {
             val key = line.brandId.ifBlank { "__no_brand__" }
             if (key in seenBrands) {
-                showToast("برند در قلم ${i + 1} تکراری است؛ هر برند فقط یک قلم می‌تواند داشته باشد.")
+                showToast("برند در قلم ${i + 1} تکراری است؛ هر برند فقط یک قلم می‌تواند داشته باشد.", ToastKind.Error)
                 return false
             }
             seenBrands.add(key)
@@ -818,7 +823,7 @@ class AppState(private val scope: CoroutineScope) {
         val repository = repositoryOrNull
         val expectedAccountKey = repository?.accountKeySnapshot
         if (repository != null && (!categoriesFromServer || draft.categoryId.isBlank())) {
-            showToast("برای ثبت محصول، ابتدا دسته‌بندی‌های سرور را دریافت و یک دسته انتخاب کنید.")
+            showToast("برای ثبت محصول، ابتدا دسته‌بندی‌های سرور را دریافت و یک دسته انتخاب کنید.", ToastKind.Error)
             return false
         }
         products = listOf(product) + products
@@ -850,7 +855,7 @@ class AppState(private val scope: CoroutineScope) {
         if (repository == null) {
             enqueue("product.create", "ایجاد محصول ${product.name}") {
                 updateProduct(id) { it.copy(isLocalDraft = false, syncStatus = SyncStatus.APPLIED) }
-                showToast("محصول «${product.name}» در سرور ثبت شد.")
+                showToast("محصول «${product.name}» در سرور ثبت شد.", ToastKind.Success)
                 clearStatusLater(id)
             }
             showToast("محصول جدید در صف ارسال قرار گرفت.")
@@ -903,7 +908,7 @@ class AppState(private val scope: CoroutineScope) {
             } catch (e: Exception) {
                 if (repository.accountKeySnapshot == expectedAccountKey) {
                     updateProduct(id) { it.copy(syncStatus = SyncStatus.FAILED) }
-                    showToast("ثبت محصول ناموفق بود: ${errorMessage(e)}")
+                    showToast("ثبت محصول ناموفق بود: ${errorMessage(e)}", ToastKind.Error)
                 }
             }
         }
@@ -925,16 +930,16 @@ class AppState(private val scope: CoroutineScope) {
         val hasPriceChange = salePriceRial != null && salePriceRial != product.sellPrice
 
         if (salePriceRial != null && salePriceRial < 0L) {
-            showToast("قیمت فروش نمی‌تواند منفی باشد.")
+            showToast("قیمت فروش نمی‌تواند منفی باشد.", ToastKind.Error)
             return false
         }
         if (hasPriceChange && product.itemId.isBlank()) {
-            showToast("این کالا هنوز شناسهٔ موجودی سرور ندارد؛ پس از همگام‌سازی قیمت را تغییر دهید.")
+            showToast("این کالا هنوز شناسهٔ موجودی سرور ندارد؛ پس از همگام‌سازی قیمت را تغییر دهید.", ToastKind.Error)
             return false
         }
         if (hasPriceChange) {
             inventoryRoleError(storeOrNull?.userRole)?.let {
-                showToast(it)
+                showToast(it, ToastKind.Error)
                 return false
             }
         }
@@ -948,7 +953,7 @@ class AppState(private val scope: CoroutineScope) {
         if (repository == null) {
             // حالت نمونه صرفاً بازخورد UI دارد؛ بدون سرور تاریخ معتبر تولید نمی‌شود.
             if (hasPriceChange) updateProduct(productId) { it.copy(sellPrice = salePriceRial!!) }
-            showToast("برای ثبت قیمت و تاریخچه، اتصال به سرور لازم است.")
+            showToast("برای ثبت قیمت و تاریخچه، اتصال به سرور لازم است.", ToastKind.Error)
             return false
         }
 
@@ -997,7 +1002,7 @@ class AppState(private val scope: CoroutineScope) {
                 repository.pushNow(expectedAccountKey)
             } catch (e: Exception) {
                 if (repository.accountKeySnapshot == expectedAccountKey) {
-                    showToast("ثبت ویرایش ناموفق بود: ${errorMessage(e)}")
+                    showToast("ثبت ویرایش ناموفق بود: ${errorMessage(e)}", ToastKind.Error)
                 }
             }
         }
@@ -1009,7 +1014,7 @@ class AppState(private val scope: CoroutineScope) {
         if (publishingProductId != null) return
         val product = productById(productId)
         if (product == null) {
-            showToast("محصول برای انتشار پیدا نشد.")
+            showToast("محصول برای انتشار پیدا نشد.", ToastKind.Error)
             return
         }
         if (product.isLocalDraft || product.id.startsWith("local-")) {
@@ -1018,7 +1023,7 @@ class AppState(private val scope: CoroutineScope) {
         }
         val repository = repositoryOrNull
         if (repository == null || !repository.isLoggedIn()) {
-            showToast("برای انتشار محصول، ورود و اتصال به سرور لازم است.")
+            showToast("برای انتشار محصول، ورود و اتصال به سرور لازم است.", ToastKind.Error)
             return
         }
         val expectedAccountKey = repository.accountKeySnapshot
@@ -1031,13 +1036,13 @@ class AppState(private val scope: CoroutineScope) {
                 repository.withAccountTransition(expectedAccountKey) {
                     val message = this.publishProduct(productId).summary(product.name)
                     productPublishFeedback = message
-                    showToast(message)
+                    showToast(message, ToastKind.Success)
                 }
             } catch (e: Exception) {
                 if (repository.accountKeySnapshot == expectedAccountKey) {
                     val message = "انتشار ناموفق بود: ${errorMessage(e)}"
                     productPublishFeedback = message
-                    showToast(message)
+                    showToast(message, ToastKind.Error)
                 }
             } finally {
                 if (repository.accountKeySnapshot == expectedAccountKey && publishingProductId == productId) {
@@ -1120,7 +1125,7 @@ class AppState(private val scope: CoroutineScope) {
     fun addToCart(product: Product, quantity: Int = 1) {
         // قرارداد: کالای ناموجود به سبد اضافه نمی‌شود
         if (product.stock <= 0) {
-            showToast("«${product.name}» ناموجود است.")
+            showToast("«${product.name}» ناموجود است.", ToastKind.Error)
             return
         }
         val incomingItemId = resolveIncomingItemId(product)
@@ -1385,7 +1390,8 @@ class AppState(private val scope: CoroutineScope) {
         closeSheet()
         showToast(
             if (skipped == 0) "$added قلم به فاکتور اضافه شد."
-            else "$added قلم اضافه شد؛ $skipped قلم پیدا/انتخاب نشد."
+            else "$added قلم اضافه شد؛ $skipped قلم پیدا/انتخاب نشد.",
+            if (skipped == 0) ToastKind.Success else ToastKind.Info
         )
     }
 
@@ -1637,7 +1643,7 @@ class AppState(private val scope: CoroutineScope) {
                 }
             } catch (e: Exception) {
                 if (repository.accountKeySnapshot == expectedAccountKey) {
-                    showToast("دریافت گزینه‌های فاکتور ناموفق: ${errorMessage(e)}")
+                    showToast("دریافت گزینه‌های فاکتور ناموفق: ${errorMessage(e)}", ToastKind.Error)
                 }
             } finally {
                 if (repository.accountKeySnapshot == expectedAccountKey) invoiceOptionsLoading = false
@@ -1647,7 +1653,7 @@ class AppState(private val scope: CoroutineScope) {
 
     fun submitInvoice() {
         if (cart.isEmpty()) {
-            showToast("سبد خرید خالی است.")
+            showToast("سبد خرید خالی است.", ToastKind.Error)
             return
         }
         if (invoiceStatus == SyncStatus.PENDING || invoiceStatus == SyncStatus.SENDING) {
@@ -1685,7 +1691,7 @@ class AppState(private val scope: CoroutineScope) {
                 customerAddress = ""
                 invoiceNotes = ""
                 invoiceDiscountPercent = 0
-                showToast("فاکتور با شمارهٔ $officialNumber صادر شد.")
+                showToast("فاکتور با شمارهٔ $officialNumber صادر شد.", ToastKind.Success)
                 scope.launch {
                     delay(3400)
                     invoiceStatus = SyncStatus.NONE
@@ -1693,7 +1699,7 @@ class AppState(private val scope: CoroutineScope) {
                     officialNumber = null
                 }
             }
-            showToast("پیش‌نویس فاکتور ثبت شد؛ شمارهٔ رسمی بعد از تأیید سرور نمایش داده می‌شود.")
+            showToast("پیش‌نویس فاکتور ثبت شد؛ شمارهٔ رسمی بعد از تأیید سرور نمایش داده می‌شود.", ToastKind.Success)
             return
         }
 
@@ -1701,7 +1707,7 @@ class AppState(private val scope: CoroutineScope) {
         invoiceRoleError(storeOrNull?.userRole)?.let {
             invoiceStatus = SyncStatus.NONE
             draftNumber = null
-            showToast(it)
+            showToast(it, ToastKind.Error)
             return
         }
 
@@ -1710,7 +1716,7 @@ class AppState(private val scope: CoroutineScope) {
             fetchInvoiceOptions()
             invoiceStatus = SyncStatus.NONE
             draftNumber = null
-            showToast("در حال دریافت گزینه‌های فاکتور از سرور؛ چند لحظه بعد دوباره تلاش کنید.")
+            showToast("در حال دریافت گزینه‌های فاکتور از سرور؛ چند لحظه بعد دوباره تلاش کنید.", ToastKind.Error)
             return
         }
 
@@ -1723,7 +1729,7 @@ class AppState(private val scope: CoroutineScope) {
         if (items.size != lines.size) {
             invoiceStatus = SyncStatus.NONE
             draftNumber = null
-            showToast("یکی از کالاها شناسهٔ موجودیِ سرور را ندارد؛ پس از همگام‌سازی دوباره تلاش کنید.")
+            showToast("یکی از کالاها شناسهٔ موجودیِ سرور را ندارد؛ پس از همگام‌سازی دوباره تلاش کنید.", ToastKind.Error)
             return
         }
 
@@ -1737,7 +1743,7 @@ class AppState(private val scope: CoroutineScope) {
             invoiceStatus = SyncStatus.NONE
             draftNumber = null
             val name = productById(shortLine.productId)?.name ?: "کالا"
-            showToast("موجودی «$name» کافی نیست؛ سبد را به‌روز کنید.")
+            showToast("موجودی «$name» کافی نیست؛ سبد را به‌روز کنید.", ToastKind.Error)
             return
         }
 
@@ -1819,13 +1825,13 @@ class AppState(private val scope: CoroutineScope) {
                 )
                 if (repository.accountKeySnapshot != expectedAccountKey) return@launch
                 lastDraftId = draftId
-                showToast("پیش‌نویس فاکتور ثبت شد؛ شمارهٔ رسمی بعد از تأیید سرور نمایش داده می‌شود.")
+                showToast("پیش‌نویس فاکتور ثبت شد؛ شمارهٔ رسمی بعد از تأیید سرور نمایش داده می‌شود.", ToastKind.Success)
                 // ارسال بی‌درنگ
                 repository.pushNow(expectedAccountKey)
             } catch (e: Exception) {
                 if (repository.accountKeySnapshot == expectedAccountKey) {
                     invoiceStatus = SyncStatus.FAILED
-                    showToast("ثبت فاکتور ناموفق بود: ${errorMessage(e)}")
+                    showToast("ثبت فاکتور ناموفق بود: ${errorMessage(e)}", ToastKind.Error)
                 }
             }
         }
@@ -1846,7 +1852,7 @@ class AppState(private val scope: CoroutineScope) {
             return
         }
         if (amountToman <= 0L) {
-            showToast("مبلغ پرداخت معتبر نیست.")
+            showToast("مبلغ پرداخت معتبر نیست.", ToastKind.Error)
             return
         }
         val amountRial = EntityMapper.tomanToRial(amountToman)
@@ -1856,14 +1862,14 @@ class AppState(private val scope: CoroutineScope) {
             return
         }
         if (amountRial > remaining) {
-            showToast("مبلغ پرداخت نمی‌تواند از ماندهٔ فاکتور بیشتر باشد.")
+            showToast("مبلغ پرداخت نمی‌تواند از ماندهٔ فاکتور بیشتر باشد.", ToastKind.Error)
             return
         }
         // قرارداد: credit به checks معتبر نیاز دارد (حداقل یک چک، تاریخ همه، جمع دقیق)
         if (method == PaymentMethod.CREDIT) {
             val checkError = OperationPayloads.validateChecks(checks, amountRial)
             if (checkError != null) {
-                showToast(checkError)
+                showToast(checkError, ToastKind.Error)
                 return
             }
         }
@@ -1880,7 +1886,7 @@ class AppState(private val scope: CoroutineScope) {
             paymentStatus = SyncStatus.PENDING
             enqueue("invoice.pay", "پرداخت فاکتور $demoNumber") {
                 paymentStatus = SyncStatus.APPLIED
-                showToast("پرداخت ${amountRial.moneyRial()} تومان با روش «${method.label}» ثبت شد.")
+                showToast("پرداخت ${amountRial.moneyRial()} تومان با روش «${method.label}» ثبت شد.", ToastKind.Success)
             }
             return
         }
@@ -1914,12 +1920,12 @@ class AppState(private val scope: CoroutineScope) {
                 )
                 if (repository.accountKeySnapshot != expectedAccountKey) return@launch
                 paymentOperationId = queuedOperationId
-                showToast("این پرداخت ثبت شد؛ ماندهٔ فاکتور پس از تأیید سرور به‌روز می‌شود.")
+                showToast("این پرداخت ثبت شد؛ ماندهٔ فاکتور پس از تأیید سرور به‌روز می‌شود.", ToastKind.Success)
                 repository.pushNow(expectedAccountKey)
             } catch (e: Exception) {
                 if (repository.accountKeySnapshot == expectedAccountKey) {
                     paymentStatus = SyncStatus.FAILED
-                    showToast("ثبت پرداخت ناموفق بود: ${errorMessage(e)}")
+                    showToast("ثبت پرداخت ناموفق بود: ${errorMessage(e)}", ToastKind.Error)
                 }
             }
         }
@@ -1940,20 +1946,20 @@ class AppState(private val scope: CoroutineScope) {
         val expectedAccountKey = repository.accountKeySnapshot
         invoiceRoleError(storeOrNull?.userRole)?.let { showToast(it); return }
         if (amount <= 0L) {
-            showToast("مبلغ پرداخت معتبر نیست.")
+            showToast("مبلغ پرداخت معتبر نیست.", ToastKind.Error)
             return
         }
         val invoice = serverInvoices.firstOrNull { it.id == invoiceId }
         val amountRial = EntityMapper.tomanToRial(amount)
         if (invoice != null && amountRial > invoice.remaining) {
-            showToast("مبلغ پرداخت نمی‌تواند از ماندهٔ فاکتور بیشتر باشد.")
+            showToast("مبلغ پرداخت نمی‌تواند از ماندهٔ فاکتور بیشتر باشد.", ToastKind.Error)
             return
         }
         // قرارداد: credit به checks معتبر نیاز دارد (حداقل یک چک، تاریخ همه، جمع دقیق)
         if (method == PaymentMethod.CREDIT) {
             val checkError = OperationPayloads.validateChecks(checks, amountRial)
             if (checkError != null) {
-                showToast(checkError)
+                showToast(checkError, ToastKind.Error)
                 return
             }
         }
@@ -1970,11 +1976,11 @@ class AppState(private val scope: CoroutineScope) {
                     expectedAccountKey = expectedAccountKey
                 )
                 if (repository.accountKeySnapshot != expectedAccountKey) return@launch
-                showToast("پرداخت ثبت شد و در صف ارسال قرار گرفت.")
+                showToast("پرداخت ثبت شد و در صف ارسال قرار گرفت.", ToastKind.Success)
                 repository.pushNow(expectedAccountKey)
             } catch (e: Exception) {
                 if (repository.accountKeySnapshot == expectedAccountKey) {
-                    showToast("ثبت پرداخت ناموفق بود: ${errorMessage(e)}")
+                    showToast("ثبت پرداخت ناموفق بود: ${errorMessage(e)}", ToastKind.Error)
                 }
             }
         }
@@ -2006,11 +2012,11 @@ class AppState(private val scope: CoroutineScope) {
     fun resumeDraft(id: String) {
         val view = invoiceDrafts.firstOrNull { it.id == id } ?: return
         if (view.status == SyncStatus.PENDING || view.status == SyncStatus.SENDING) {
-            showToast("این پیش‌نویس در صف ارسال است؛ پس از تعیین تکلیف اصلاح کنید.")
+            showToast("این پیش‌نویس در صف ارسال است؛ پس از تعیین تکلیف اصلاح کنید.", ToastKind.Error)
             return
         }
         if (view.status == SyncStatus.APPLIED) {
-            showToast("این فاکتور قبلاً صادر شده و قابل ثبت دوباره نیست.")
+            showToast("این فاکتور قبلاً صادر شده و قابل ثبت دوباره نیست.", ToastKind.Error)
             return
         }
         if (view.status == SyncStatus.CONFLICT) {
@@ -2062,7 +2068,7 @@ class AppState(private val scope: CoroutineScope) {
     fun deleteDraft(id: String) {
         val view = invoiceDrafts.firstOrNull { it.id == id }
         if (view != null && (view.status == SyncStatus.PENDING || view.status == SyncStatus.SENDING)) {
-            showToast("پیش‌نویسی که در صف ارسال است حذف نمی‌شود.")
+            showToast("پیش‌نویسی که در صف ارسال است حذف نمی‌شود.", ToastKind.Error)
             return
         }
         val repository = repositoryOrNull ?: return
@@ -2086,7 +2092,7 @@ class AppState(private val scope: CoroutineScope) {
                 repository.withAccountTransition(expectedAccountKey) { syncInvoices() }
             } catch (e: Exception) {
                 if (repository.accountKeySnapshot == expectedAccountKey) {
-                    showToast("دریافت فاکتورها ناموفق: ${errorMessage(e)}")
+                    showToast("دریافت فاکتورها ناموفق: ${errorMessage(e)}", ToastKind.Error)
                 }
             } finally {
                 if (repository.accountKeySnapshot == expectedAccountKey) invoicesLoading = false
@@ -2108,7 +2114,7 @@ class AppState(private val scope: CoroutineScope) {
                 }
             } catch (e: Exception) {
                 if (repository != null && repository.accountKeySnapshot == expectedAccountKey) {
-                    showToast("دریافت جزئیات فاکتور ناموفق: ${errorMessage(e)}")
+                    showToast("دریافت جزئیات فاکتور ناموفق: ${errorMessage(e)}", ToastKind.Error)
                 }
             } finally {
                 if (repository == null || repository.accountKeySnapshot == expectedAccountKey) {
@@ -2128,7 +2134,7 @@ class AppState(private val scope: CoroutineScope) {
             return
         }
         invoiceReturnRoleError(storeOrNull?.userRole)?.let {
-            showToast(it)
+            showToast(it, ToastKind.Error)
             return
         }
         val repository = repositoryOrNull
@@ -2144,7 +2150,7 @@ class AppState(private val scope: CoroutineScope) {
                 }
             } catch (e: Exception) {
                 if (repository != null && repository.accountKeySnapshot == expectedAccountKey) {
-                    showToast("دریافت فاکتور ناموفق: ${errorMessage(e)}")
+                    showToast("دریافت فاکتور ناموفق: ${errorMessage(e)}", ToastKind.Error)
                 }
             } finally {
                 if (repository == null || repository.accountKeySnapshot == expectedAccountKey) {
@@ -2169,16 +2175,16 @@ class AppState(private val scope: CoroutineScope) {
         val invoice = selectedInvoice?.takeIf { it.id == invoiceId }
             ?: serverInvoices.firstOrNull { it.id == invoiceId }
         if (invoice == null) {
-            showToast("فاکتور انتخاب‌شده پیدا نشد؛ فهرست را به‌روزرسانی کنید.")
+            showToast("فاکتور انتخاب‌شده پیدا نشد؛ فهرست را به‌روزرسانی کنید.", ToastKind.Error)
             return false
         }
         if (invoice.status.equals("voided", ignoreCase = true)) {
-            showToast("فاکتور باطل‌شده قابل مرجوعی نیست.")
+            showToast("فاکتور باطل‌شده قابل مرجوعی نیست.", ToastKind.Error)
             return false
         }
         val line = invoice.items.firstOrNull { it.id == invoiceItemId }
         if (line == null || line.returnableQuantity <= 0) {
-            showToast("این قلم دیگر تعداد قابل مرجوعی ندارد؛ فاکتور را به‌روزرسانی کنید.")
+            showToast("این قلم دیگر تعداد قابل مرجوعی ندارد؛ فاکتور را به‌روزرسانی کنید.", ToastKind.Error)
             return false
         }
         if (quantity !in 1..line.returnableQuantity) {
@@ -2186,11 +2192,11 @@ class AppState(private val scope: CoroutineScope) {
             return false
         }
         if (reason.trim().isBlank()) {
-            showToast("دلیل مرجوعی را انتخاب یا وارد کنید.")
+            showToast("دلیل مرجوعی را انتخاب یا وارد کنید.", ToastKind.Error)
             return false
         }
         invoiceReturnRoleError(storeOrNull?.userRole)?.let {
-            showToast(it)
+            showToast(it, ToastKind.Error)
             return false
         }
         val repository = repositoryOrNull
@@ -2218,7 +2224,8 @@ class AppState(private val scope: CoroutineScope) {
                     summary?.let { inventorySummary = it }
                     showToast(
                         "${quantity.farsi()} عدد «${line.productName}» مرجوع شد" +
-                            if (restock) " و به موجودی انبار برگشت." else "؛ قطعه به انبار برنگشت."
+                            if (restock) " و به موجودی انبار برگشت." else "؛ قطعه به انبار برنگشت.",
+                        ToastKind.Success
                     )
                     // پس از پاسخ قطعی سرور، کاربر به جزئیات فاکتور تازه‌شده برمی‌گردد.
                     if (activeSheet is AppSheetState.InvoiceReturn) {
@@ -2237,7 +2244,8 @@ class AppState(private val scope: CoroutineScope) {
                 if (repository.accountKeySnapshot == expectedAccountKey) {
                     showToast(
                         "ثبت مرجوعی ناموفق یا نامطمئن بود؛ وضعیت فاکتور را بررسی کنید و " +
-                            "بدون مشاهدهٔ نتیجه، ثبت را تکرار نکنید: ${errorMessage(e)}"
+                            "بدون مشاهدهٔ نتیجه، ثبت را تکرار نکنید: ${errorMessage(e)}",
+                        ToastKind.Error
                     )
                 }
             } finally {
@@ -2286,7 +2294,7 @@ class AppState(private val scope: CoroutineScope) {
         }
         val repository = repositoryOrNull
         if (repository == null) {
-            showToast("برای ساخت لینک عمومی، اتصال به سرور لازم است.")
+            showToast("برای ساخت لینک عمومی، اتصال به سرور لازم است.", ToastKind.Error)
             return
         }
         val expectedAccountKey = repository.accountKeySnapshot
@@ -2300,14 +2308,15 @@ class AppState(private val scope: CoroutineScope) {
                     invoicePublicLinks[id] = link
                     showToast(
                         if (replaceExisting) "لینک جدید آماده شد؛ لینک قبلی باطل شد."
-                        else "لینک عمومی فاکتور آماده شد."
+                        else "لینک عمومی فاکتور آماده شد.",
+                        ToastKind.Success
                     )
                     onReady(link)
                 }
             } catch (e: Exception) {
                 if (repository.accountKeySnapshot == expectedAccountKey) {
                     val action = if (replaceExisting) "ساخت لینک جدید" else "ساخت لینک"
-                    showToast("$action فاکتور ناموفق بود: ${errorMessage(e)}")
+                    showToast("$action فاکتور ناموفق بود: ${errorMessage(e)}", ToastKind.Error)
                 }
             } finally {
                 if (repository.accountKeySnapshot == expectedAccountKey) {
@@ -2327,7 +2336,7 @@ class AppState(private val scope: CoroutineScope) {
                 }
             } catch (e: Exception) {
                 if (repository.accountKeySnapshot == expectedAccountKey) {
-                    showToast("دریافت آمار انبار ناموفق: ${errorMessage(e)}")
+                    showToast("دریافت آمار انبار ناموفق: ${errorMessage(e)}", ToastKind.Error)
                 }
             }
         }
@@ -2340,7 +2349,7 @@ class AppState(private val scope: CoroutineScope) {
         transactionsTitle = product.name
         productTransactions = emptyList()
         if (product.itemId.isBlank()) {
-            showToast("این کالا شناسهٔ موجودی سرور را ندارد.")
+            showToast("این کالا شناسهٔ موجودی سرور را ندارد.", ToastKind.Error)
             return
         }
         scope.launch {
@@ -2354,11 +2363,11 @@ class AppState(private val scope: CoroutineScope) {
                         if (result.isEmpty()) showToast("تاریخچه‌ای برای این کالا ثبت نشده است.")
                     }
                 } else {
-                    showToast("برای دریافت تاریخچه، اتصال به سرور لازم است.")
+                    showToast("برای دریافت تاریخچه، اتصال به سرور لازم است.", ToastKind.Error)
                 }
             } catch (e: Exception) {
                 if (repository == null || repository.accountKeySnapshot == expectedAccountKey) {
-                    showToast("دریافت تاریخچه ناموفق: ${errorMessage(e)}")
+                    showToast("دریافت تاریخچه ناموفق: ${errorMessage(e)}", ToastKind.Error)
                 }
             } finally {
                 if (repository == null || repository.accountKeySnapshot == expectedAccountKey) {
@@ -2388,11 +2397,11 @@ class AppState(private val scope: CoroutineScope) {
                         productPriceHistory = fetchPriceHistory(product.itemId)
                     }
                 } else {
-                    showToast("برای دریافت تاریخچهٔ قیمت، اتصال به سرور لازم است.")
+                    showToast("برای دریافت تاریخچهٔ قیمت، اتصال به سرور لازم است.", ToastKind.Error)
                 }
             } catch (e: Exception) {
                 if (repository == null || repository.accountKeySnapshot == expectedAccountKey) {
-                    showToast("دریافت تاریخچهٔ قیمت ناموفق: ${errorMessage(e)}")
+                    showToast("دریافت تاریخچهٔ قیمت ناموفق: ${errorMessage(e)}", ToastKind.Error)
                 }
             } finally {
                 if (repository == null || repository.accountKeySnapshot == expectedAccountKey) {
@@ -2620,7 +2629,7 @@ class AppState(private val scope: CoroutineScope) {
                 }
             } catch (e: Exception) {
                 if (repository.accountKeySnapshot == expectedAccountKey) {
-                    showToast("جست‌وجوی مشتری ناموفق: ${errorMessage(e)}")
+                    showToast("جست‌وجوی مشتری ناموفق: ${errorMessage(e)}", ToastKind.Error)
                 }
             } finally {
                 if (repository.accountKeySnapshot == expectedAccountKey) serverCustomersLoading = false
@@ -2651,7 +2660,7 @@ class AppState(private val scope: CoroutineScope) {
                 }
             } catch (e: Exception) {
                 if (repository.accountKeySnapshot == expectedAccountKey) {
-                    showToast("دریافت مشتریان ناموفق: ${errorMessage(e)}")
+                    showToast("دریافت مشتریان ناموفق: ${errorMessage(e)}", ToastKind.Error)
                 }
             } finally {
                 if (repository.accountKeySnapshot == expectedAccountKey) serverCustomersLoading = false
@@ -2682,7 +2691,7 @@ class AppState(private val scope: CoroutineScope) {
                 showToast("$count عملیات دوباره به صف برگشت.")
                 runCatching { repository.pushNow(expectedAccountKey) }
             } else {
-                showToast("عملیات ناموفقی برای تلاش مجدد نیست.")
+                showToast("عملیات ناموفقی برای تلاش مجدد نیست.", ToastKind.Error)
             }
         }
     }
@@ -2735,7 +2744,7 @@ class AppState(private val scope: CoroutineScope) {
                 serverStateJson = "{\"stock\": 12, \"updatedAt\": \"${System.currentTimeMillis()}\"}"
             )
         )
-        showToast("یک تضاد نمونه ثبت شد.")
+        showToast("یک تضاد نمونه ثبت شد.", ToastKind.Success)
     }
 
     /**
@@ -2780,13 +2789,13 @@ class AppState(private val scope: CoroutineScope) {
                     true
                 }
                 if (resolved && repository.accountKeySnapshot == expectedAccountKey) {
-                    showToast("تصمیم «${decision.label}» ثبت شد؛ نتیجه از سرور دریافت می‌شود.")
+                    showToast("تصمیم «${decision.label}» ثبت شد؛ نتیجه از سرور دریافت می‌شود.", ToastKind.Success)
                 }
             } catch (e: Exception) {
                 if (repository.accountKeySnapshot == expectedAccountKey) {
                     val retry = conflicts.indexOfFirst { it.id == id }
                     if (retry >= 0) conflicts[retry] = conflicts[retry].copy(status = "open")
-                    showToast("ثبت تصمیم ناموفق بود: ${errorMessage(e)}")
+                    showToast("ثبت تصمیم ناموفق بود: ${errorMessage(e)}", ToastKind.Error)
                 }
             }
         }
@@ -2817,7 +2826,8 @@ class AppState(private val scope: CoroutineScope) {
                 val displayName = storeOrNull?.userName?.takeIf { it.isNotBlank() }
                 showToast(
                     if (displayName != null) "خوش آمدید $displayName؛ در حال دریافت اطلاعات از سرور…"
-                    else "ورود موفق؛ در حال دریافت اطلاعات از سرور…"
+                    else "ورود موفق؛ در حال دریافت اطلاعات از سرور…",
+                    ToastKind.Success
                 )
                 refreshProducts(silent = true)
             } catch (e: AccountSwitchBlockedException) {
@@ -2930,7 +2940,7 @@ class AppState(private val scope: CoroutineScope) {
         authState = AuthState.LOGGED_OUT
         authError = null
         resetAccountScopedUi()
-        showToast("خروج انجام شد.")
+        showToast("خروج انجام شد.", ToastKind.Success)
     }
 
     /** حذف دادهٔ حساب قبلی فقط پس از تأیید صریح گفت‌وگوی تعویض حساب. */
@@ -3192,7 +3202,7 @@ class AppState(private val scope: CoroutineScope) {
                     customerAddress = ""
                     invoiceNotes = ""
                     invoiceDiscountPercent = 0
-                    showToast("فاکتور با شمارهٔ ${latest.officialNumber ?: latest.localNumber} صادر شد.")
+                    showToast("فاکتور با شمارهٔ ${latest.officialNumber ?: latest.localNumber} صادر شد.", ToastKind.Success)
                 }
             }
         }
@@ -3299,7 +3309,7 @@ class AppState(private val scope: CoroutineScope) {
         fresh.forEach { announcedFailures.add(it.operationId) }
         fresh.take(2).forEach { op ->
             val message = op.lastError?.ifBlank { null } ?: "عملیات ناموفق بود."
-            showToast("${op.title.ifBlank { "عملیات" }} ناموفق بود: $message")
+            showToast("${op.title.ifBlank { "عملیات" }} ناموفق بود: $message", ToastKind.Error)
             // بازگشایی فرم پرداخت فاکتورِ مرتبط (فقط اگر شیت دیگری باز نباشد و خطا تازه باشد)
             if (op.type == ApiConfig.OP_INVOICE_PAY && op.relatedId.isNotBlank() &&
                 activeSheet == null &&
@@ -3385,7 +3395,7 @@ class AppState(private val scope: CoroutineScope) {
             stopRealtimePolling()
             dataLoaded = false
             authState = AuthState.LOGGED_OUT
-            showToast("نشست منقضی شده؛ برای ادامه دوباره وارد شوید.")
+            showToast("نشست منقضی شده؛ برای ادامه دوباره وارد شوید.", ToastKind.Error)
         }
     }
 
@@ -3437,7 +3447,7 @@ class AppState(private val scope: CoroutineScope) {
     fun refreshShelves(silent: Boolean = false) {
         val repository = repositoryOrNull
         if (repository == null) {
-            if (!silent) showToast("برای دریافت فهرست قفسه‌ها اتصال به سرور لازم است.")
+            if (!silent) showToast("برای دریافت فهرست قفسه‌ها اتصال به سرور لازم است.", ToastKind.Error)
             return
         }
         if (shelvesRefreshing) return
@@ -3521,7 +3531,7 @@ class AppState(private val scope: CoroutineScope) {
                             authError = e.message
                         }
                         e is ApiException && e.statusCode == 401 -> handleUnauthorized()
-                        !silent -> showToast("به‌روزرسانی ناموفق: ${errorMessage(e)}")
+                        !silent -> showToast("به‌روزرسانی ناموفق: ${errorMessage(e)}", ToastKind.Error)
                     }
                 }
             } finally {

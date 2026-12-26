@@ -48,6 +48,7 @@ import com.hydro.salimvand.data.ProductStatus
 import com.hydro.salimvand.data.StockMode
 import com.hydro.salimvand.data.SyncStatus
 import com.hydro.salimvand.state.AppSheetState
+import com.hydro.salimvand.state.ToastKind
 import com.hydro.salimvand.state.AppState
 import com.hydro.salimvand.ui.components.AppButton
 import com.hydro.salimvand.ui.components.AppButtonVariant
@@ -811,7 +812,7 @@ fun BarcodeContent(state: AppState) {
                         text = "افزودن به فاکتور",
                         onClick = {
                             state.addToCart(product)
-                            state.showToast("«${product.name}» به فاکتور اضافه شد.")
+                            state.showToast("«${product.name}» به فاکتور اضافه شد.", ToastKind.Success)
                             state.closeSheet()
                         },
                         modifier = Modifier.weight(1f)

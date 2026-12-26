@@ -40,6 +40,7 @@ import com.hydro.salimvand.data.Customer
 import com.hydro.salimvand.data.Product
 import com.hydro.salimvand.state.AppState
 import com.hydro.salimvand.state.AuthState
+import com.hydro.salimvand.state.ToastKind
 import com.hydro.salimvand.ui.components.AppButton
 import com.hydro.salimvand.ui.components.AppButtonVariant
 import com.hydro.salimvand.ui.components.AppCard
@@ -129,10 +130,10 @@ fun ProductPickerContent(state: AppState) {
                         icon = state.categoryById(product.categoryId)?.icon ?: CategoryIcon.ALL,
                         onAdd = {
                             if (product.stock <= 0) {
-                                state.showToast("موجودی «${product.name}» صفر است.")
+                                state.showToast("موجودی «${product.name}» صفر است.", ToastKind.Error)
                             } else {
                                 state.addToCart(product)
-                                state.showToast("«${product.name}» به فاکتور اضافه شد.")
+                                state.showToast("«${product.name}» به فاکتور اضافه شد.", ToastKind.Success)
                                 state.closeSheet()
                             }
                         }
@@ -328,7 +329,7 @@ fun CustomerPickerContent(state: AppState) {
             text = "ثبت و انتخاب",
             onClick = {
                 if (newName.trim().length < 3) {
-                    state.showToast("نام مشتری را کامل کنید.")
+                    state.showToast("نام مشتری را کامل کنید.", ToastKind.Error)
                     return@AppButton
                 }
                 state.selectCustomer(

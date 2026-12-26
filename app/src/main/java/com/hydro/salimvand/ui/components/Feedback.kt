@@ -36,6 +36,7 @@ import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Sync
@@ -282,13 +283,28 @@ fun SheetHeader(
 }
 
 /** پیام لحظه‌ای — معادل .toast */
+/**
+ * توست لحظه‌ای — کپسول تیرهٔ iOS-گونه با آیکون معنایی بر اساس [kind].
+ * Success/Error بازخورد لمسی متناسب هم می‌گیرند (قرارداد HIG: بازخورد نتیجه)،
+ * Info خنثی و بی‌لرزش می‌ماند تا بازخورد بی‌معنا کاربر را بی‌حس نکند.
+ */
 @Composable
 fun AppToast(
     message: String?,
     onDismiss: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    kind: com.hydro.salimvand.state.ToastKind = com.hydro.salimvand.state.ToastKind.Info
 ) {
     val colors = LocalAppColors.current
+    val haptics = rememberAppHaptics()
+    LaunchedEffect(message, kind) {
+        if (message == null) return@LaunchedEffect
+        when (kind) {
+            com.hydro.salimvand.state.ToastKind.Success -> haptics.success()
+            com.hydro.salimvand.state.ToastKind.Error -> haptics.error()
+            com.hydro.salimvand.state.ToastKind.Info -> Unit
+        }
+    }
     AnimatedVisibility(
         visible = message != null,
         modifier = modifier
@@ -312,9 +328,17 @@ fun AppToast(
                 horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)
             ) {
                 Icon(
-                    imageVector = Icons.Outlined.CheckCircle,
+                    imageVector = when (kind) {
+                        com.hydro.salimvand.state.ToastKind.Success -> Icons.Outlined.CheckCircle
+                        com.hydro.salimvand.state.ToastKind.Error -> Icons.Outlined.ErrorOutline
+                        com.hydro.salimvand.state.ToastKind.Info -> Icons.Outlined.Info
+                    },
                     contentDescription = null,
-                    tint = Color(0xFF8CE5B8),
+                    tint = when (kind) {
+                        com.hydro.salimvand.state.ToastKind.Success -> Color(0xFF8CE5B8)
+                        com.hydro.salimvand.state.ToastKind.Error -> Color(0xFFFFA9A9)
+                        com.hydro.salimvand.state.ToastKind.Info -> Color(0xFFBBD4E8)
+                    },
                     modifier = Modifier.size(17.dp)
                 )
                 Text(

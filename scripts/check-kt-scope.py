@@ -196,6 +196,12 @@ def collect_params(code: str) -> set:
         names.add(match.group(1))
     for match in CATCH_HEAD.finditer(code):
         names.add(match.group(1))
+    # destructure کردن در لامبدا/for: «… forEachIndexed { i, (customer, debt) -> »
+    # و «for ((shelf, basket) in pairs)» — نام‌های داخل پرانتز هم پارامترند.
+    for match in re.finditer(r"\(([^()]+)\)\s*->", code):
+        names |= param_names(match.group(1))
+    for match in re.finditer(r"\bfor\s*\(\s*\(([^()]+)\)", code):
+        names |= param_names(match.group(1))
     return names
 
 

@@ -252,7 +252,8 @@ private fun MainShell(state: AppState) {
         ) {
             AppToast(
                 message = state.toast,
-                onDismiss = { state.dismissToast() }
+                onDismiss = { state.dismissToast() },
+                kind = state.toastKind
             )
         }
     }

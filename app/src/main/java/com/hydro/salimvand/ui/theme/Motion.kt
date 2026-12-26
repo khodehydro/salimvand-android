@@ -34,6 +34,26 @@ object Motion {
         visibilityThreshold = visibilityThreshold
     )
 
+    /**
+     * ترنزیشن کاربردی بدون بانس — معادل پریست smooth در iOS: جابه‌جایی‌های
+     * اداری (تعویض تب، push) که نباید تاب بخورند، فقط نشستِ تمیز دارند.
+     */
+    fun <T> smooth(visibilityThreshold: T? = null): SpringSpec<T> = spring(
+        dampingRatio = 1f,
+        stiffness = 380f,
+        visibilityThreshold = visibilityThreshold
+    )
+
+    /**
+     * میکروتعامل سریع با نشست کوتاه — معادل پریست snappy در iOS: toggle، چیپ،
+     * فیدبک‌های لحظه‌ای که باید «تیز» تمام شوند.
+     */
+    fun <T> snappy(visibilityThreshold: T? = null): SpringSpec<T> = spring(
+        dampingRatio = 0.85f,
+        stiffness = 520f,
+        visibilityThreshold = visibilityThreshold
+    )
+
     /** فیدبک لمس: سریع و جمع‌شونده */
     val Press: SpringSpec<Float> = spring(dampingRatio = 0.62f, stiffness = 900f)
 

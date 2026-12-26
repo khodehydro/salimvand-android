@@ -36,6 +36,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.hydro.salimvand.data.PaymentMethod
 import com.hydro.salimvand.state.AppState
+import com.hydro.salimvand.state.ToastKind
 import com.hydro.salimvand.ui.components.AppButton
 import com.hydro.salimvand.ui.components.AppCard
 import com.hydro.salimvand.ui.components.AppSegmented
@@ -382,7 +383,7 @@ fun InvoiceDetailContent(state: AppState, invoiceId: String) {
                     if (granted) {
                         printDialogVisible = true
                     } else {
-                        state.showToast("برای چاپ، دسترسی بلوتوث را در تنظیمات فعال کنید.")
+                        state.showToast("برای چاپ، دسترسی بلوتوث را در تنظیمات فعال کنید.", ToastKind.Error)
                     }
                 },
                 icon = Icons.Outlined.Print,
@@ -399,7 +400,7 @@ fun InvoiceDetailContent(state: AppState, invoiceId: String) {
             onRegenerate = { state.regenerateInvoicePublicLink(invoice.id) },
             onCopy = { url ->
                 copyTextToClipboard(context, "لینک فاکتور ${invoice.number}", url)
-                state.showToast("لینک فاکتور کپی شد.")
+                state.showToast("لینک فاکتور کپی شد.", ToastKind.Success)
             }
         )
 
@@ -444,7 +445,7 @@ fun InvoiceDetailContent(state: AppState, invoiceId: String) {
                         val value = amount.normalizeDigits()
                             .filter(Char::isDigit).toLongOrNull() ?: 0L
                         if (value <= 0L) {
-                            state.showToast("مبلغ پرداخت معتبر نیست.")
+                            state.showToast("مبلغ پرداخت معتبر نیست.", ToastKind.Error)
                             return@AppButton
                         }
                         state.payServerInvoice(invoice.id, value, method, checksState.value)

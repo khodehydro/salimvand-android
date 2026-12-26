@@ -67,6 +67,7 @@ import com.hydro.salimvand.data.Product
 import com.hydro.salimvand.data.ServerInvoice
 import com.hydro.salimvand.data.SyncStatus
 import com.hydro.salimvand.state.AppSheetState
+import com.hydro.salimvand.state.ToastKind
 import com.hydro.salimvand.state.AppState
 import com.hydro.salimvand.state.AuthState
 import com.hydro.salimvand.ui.components.AppButton
@@ -1100,7 +1101,7 @@ private fun IssuedInvoiceRow(state: AppState, invoice: ServerInvoice, onClick: (
                 onClick = {
                     state.loadInvoicePublicLink(invoice.id) { link ->
                         copyTextToClipboard(context, "لینک فاکتور ${invoice.number}", link.url)
-                        state.showToast("لینک فاکتور کپی شد.")
+                        state.showToast("لینک فاکتور کپی شد.", ToastKind.Success)
                     }
                 },
                 icon = Icons.Outlined.Link,
@@ -1133,7 +1134,7 @@ private fun IssuedInvoiceRow(state: AppState, invoice: ServerInvoice, onClick: (
                     icon = Icons.Outlined.ContentCopy,
                     onClick = {
                         copyTextToClipboard(context, "لینک فاکتور ${invoice.number}", publicLink.url)
-                        state.showToast("لینک فاکتور کپی شد.")
+                        state.showToast("لینک فاکتور کپی شد.", ToastKind.Success)
                     },
                     contentDescription = "کپی لینک فاکتور",
                     size = 34.dp,

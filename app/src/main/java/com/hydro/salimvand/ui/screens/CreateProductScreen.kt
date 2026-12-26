@@ -59,6 +59,7 @@ import com.hydro.salimvand.data.ProductStatus
 import com.hydro.salimvand.data.Shelf
 import com.hydro.salimvand.data.ShelfTargets
 import com.hydro.salimvand.state.AppSheetState
+import com.hydro.salimvand.state.ToastKind
 import com.hydro.salimvand.state.AppState
 import com.hydro.salimvand.ui.components.AppButton
 import com.hydro.salimvand.ui.components.AppButtonVariant
@@ -614,7 +615,7 @@ fun CreateProductScreen(state: AppState, listState: LazyListState) {
                     submitted = true
                     val valid = name.trim().length >= 3 && categoryId.isNotBlank() && state.categoriesFromServer
                     if (!valid) {
-                        state.showToast("فیلدهای الزامی (نام و دسته‌بندی) را کامل کنید.")
+                        state.showToast("فیلدهای الزامی (نام و دسته‌بندی) را کامل کنید.", ToastKind.Error)
                         return@AppButton
                     }
                     // اعتبارسنجی ساده قبل از ارسال
@@ -622,7 +623,7 @@ fun CreateProductScreen(state: AppState, listState: LazyListState) {
                     for (l in lines) {
                         val key = l.brandId.ifBlank { "__no_brand__" }
                         if (key in brandKeys) {
-                            state.showToast("برند تکراری در اقلام؛ هر برند فقط یک‌بار.")
+                            state.showToast("برند تکراری در اقلام؛ هر برند فقط یک‌بار.", ToastKind.Error)
                             return@AppButton
                         }
                         brandKeys.add(key)
