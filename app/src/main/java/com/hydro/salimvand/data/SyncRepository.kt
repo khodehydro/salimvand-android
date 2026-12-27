@@ -169,15 +169,16 @@ class SyncRepository(
     private suspend fun syncOnceLocked() {
         registerDeviceIfNeeded()
         recoverStuckOperations()
+        // bootstrap در نخستین اجرا (یا force) تنها اسنپ‌شات کامل موجودی را می‌گیرد.
+        // در سینک عادی، pull دلتا موجودی و قیمت را به‌روز نگه می‌دارد و نباید دوباره
+        // کل /inventory/items دانلود شود.
         bootstrapIfNeeded()
-        syncInventory()
         pull()
         pushPending()
         runCatching { uploadPendingImages() }
         pull()
-        // بعد از اعمال عملیات، مقدار قطعی موجودی و فاکتورها دوباره از سرور گرفته می‌شود
-        syncInventory()
-        syncInvoices()
+        // syncInvoices در این زنجیره pull داخلی ندارد؛ صفحات cursor قبلاً به‌ترتیب اعمال شده‌اند.
+        syncInvoices(pullBeforeRefresh = false)
         refreshConflicts()
         reconcilePending()
     }
@@ -192,12 +193,11 @@ class SyncRepository(
         if (store.accountKey.isNullOrBlank()) ensureAccountScope()
         if (!store.isLoggedIn() || store.accountKey.isNullOrBlank()) return@withLock
         recoverStuckOperations()
+        // Polling جلوی صفحه فقط delta می‌گیرد. اسنپ‌شات کامل موجودی و لیست فاکتورها
+        // در این مسیر فراخوانی نمی‌شوند تا هر ۱۵ ثانیه حجم شبکه تکرار نشود.
         runCatching { pull(maxPages = 3) }
         runCatching { pushPending() }
         runCatching { uploadPendingImages() }
-        runCatching { syncInventory() }
-        runCatching { syncInvoices() }
-        runCatching { refreshConflicts() }
     }
 
     /** ورود امنِ چندحسابی: عملیات حساب قبلی هرگز با token حساب جدید ارسال نمی‌شود. */
@@ -618,15 +618,18 @@ class SyncRepository(
      * netTotal) و items/returns را نمی‌دهد — این همان چیزی است که لیست نیاز دارد.
      * جزئیات کامل (آیتم‌ها، مرجوعی‌ها) در صورت باز کردن شیت از GET /invoices/:id کشیده می‌شود.
      */
-    suspend fun syncInvoices(): Boolean {
+    suspend fun syncInvoices(pullBeforeRefresh: Boolean = true): Boolean {
         if (!store.isLoggedIn()) return false
         var ok = true
-        // اول تغییرات افزایشی pull را اعمال می‌کنیم (برای همگامی لحظه‌ای بعد از صدور)
-        runCatching { pull(maxPages = 3) }
-            .onFailure {
-                Log.w(TAG, "pull برای به‌روزرسانی فاکتورها ناموفق بود: ${safeErrorLabel(it)}")
-                ok = false
-            }
+        // فراخوان‌های جامع معمولاً pull را قبل از این متد انجام داده‌اند. در آن مسیر
+        // pullBeforeRefresh=false می‌گیرد تا cursor هم‌زمان یا دو بار جلو نرود.
+        if (pullBeforeRefresh) {
+            runCatching { pull(maxPages = 3) }
+                .onFailure {
+                    Log.w(TAG, "pull برای به‌روزرسانی فاکتورها ناموفق بود: ${safeErrorLabel(it)}")
+                    ok = false
+                }
+        }
         // بعد لیست خلاصهٔ اخیر را می‌کشیم تا از وجود حداقل ۲۰۰ فاکتور اخیر در cache مطمئن شویم
         try {
             val rows = api.invoices(mapOf("limit" to "200"))
