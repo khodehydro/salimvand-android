@@ -53,6 +53,7 @@ data class ProductFilterSelection(
     val stockFilter: StockFilter = StockFilter.ALL,
     val shelfFilter: String = "all",
     val brandFilter: String = "all",
+    val categoryFilter: String = "all",
     val nameFilter: String = "",
     val minPriceToman: String = "",
     val maxPriceToman: String = "",
@@ -111,6 +112,7 @@ fun ProductFilterDialog(
     initial: ProductFilterSelection,
     shelves: List<Shelf>,
     brands: List<ProductFilterOption>,
+    categories: List<ProductFilterOption>,
     onDismiss: () -> Unit,
     onApply: (ProductFilterSelection) -> Unit
 ) {
@@ -141,6 +143,14 @@ fun ProductFilterDialog(
             .distinctBy { it.value }.forEach { brand ->
                 add(FilterChoice(brand.value, brand.label))
             }
+    }
+    val categoryChoices = buildList {
+        add(FilterChoice("all", "همهٔ دسته‌ها"))
+        categories.filter {
+            it.value.isNotBlank() && it.value != "all" && it.label.isNotBlank()
+        }.distinctBy { it.value }.forEach { category ->
+            add(FilterChoice(category.value, category.label))
+        }
     }
 
     AlertDialog(
@@ -188,6 +198,22 @@ fun ProductFilterDialog(
                             onClick = { draft = draft.copy(stockFilter = StockFilter.OUT) }
                         )
                     }
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+                FilterSectionLabel("دسته‌بندی")
+                if (categoryChoices.size > 1) {
+                    FilterChoicesRow(
+                        choices = categoryChoices,
+                        selected = draft.categoryFilter,
+                        onSelect = { draft = draft.copy(categoryFilter = it) }
+                    )
+                } else {
+                    Text(
+                        text = "دسته‌ای با محصول ثبت نشده است.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.text3
+                    )
                 }
 
                 Spacer(modifier = Modifier.height(12.dp))

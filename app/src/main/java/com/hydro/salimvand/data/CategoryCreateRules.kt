@@ -23,4 +23,16 @@ object CategoryCreateRules {
 
     /** سرور کد را uppercase می‌کند؛ کلاینت هم برای ثبات کش همین فرم را می‌فرستد. */
     fun normalizeCode(code: String): String = code.trim().uppercase()
+
+    /**
+     * ورودی زندهٔ فیلد کد: فقط نویسه‌های مجاز لاتین می‌مانند، سپس uppercase و
+     * حداکثر ۱۰ نویسه نگه داشته می‌شود. حذف نویسه‌ها قبل از برش انجام می‌شود.
+     */
+    fun filterCodeInput(raw: String): String = raw
+        .filter { character ->
+            character in 'A'..'Z' || character in 'a'..'z' ||
+                character in '0'..'9' || character == '_' || character == '-'
+        }
+        .take(MAX_CODE_LENGTH)
+        .uppercase()
 }

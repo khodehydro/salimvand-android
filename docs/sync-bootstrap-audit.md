@@ -1,7 +1,7 @@
 # First-bootstrap inventory fetch audit
 
-**Status: live measurement is still pending; the second fetch is retained for now.**
-This document records a source audit, not a performance claim.
+**Status: closed-keep — the second fetch is retained; no live measurement was available.**
+This document records a source audit and the decision not to remove the second fetch without device measurements and full mapper parity evidence. It is not a performance claim.
 
 ## Current path
 
@@ -40,5 +40,7 @@ SyncStage <stage> duration=<ms>ms rows=<n> bytes=<n> requests=<n>
 ```
 
 No Android SDK, device, or authenticated live session was available in this environment, so no
-live numbers were invented. Until those logs are available, the decision is to keep the second
-fetch and preserve the seller `/invoices/options` fallback.
+live numbers were invented. The decision is therefore **closed-keep**: retain the second fetch,
+preserve the seller `/invoices/options` fallback, and leave the sync code unchanged. The procedure
+above remains the required measurement path before any future removal proposal; no before/after
+performance claim is made here.

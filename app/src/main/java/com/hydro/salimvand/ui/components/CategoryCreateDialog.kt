@@ -29,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.hydro.salimvand.data.Category
+import com.hydro.salimvand.data.CategoryCreateRules
 import com.hydro.salimvand.ui.icons.DropIcons
 import com.hydro.salimvand.ui.theme.Dimens
 import com.hydro.salimvand.ui.theme.LocalAppColors
@@ -74,7 +75,7 @@ fun CategoryCreateDialog(
                 Spacer(modifier = Modifier.height(10.dp))
                 AppTextField(
                     value = code,
-                    onValueChange = { code = it },
+                    onValueChange = { code = CategoryCreateRules.filterCodeInput(it) },
                     label = "کد دسته‌بندی *",
                     placeholder = "INT",
                     keyboardType = KeyboardType.Text,

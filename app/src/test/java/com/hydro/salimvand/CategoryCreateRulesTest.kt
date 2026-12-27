@@ -53,6 +53,14 @@ class CategoryCreateRulesTest {
     }
 
     @Test
+    fun codeInputFiltersCharactersBeforeUppercaseAndTruncation() {
+        assertEquals("INT", CategoryCreateRules.filterCodeInput(" i ن n t "))
+        assertEquals("AB_C-D", CategoryCreateRules.filterCodeInput("ab_c-d"))
+        assertEquals("AB", CategoryCreateRules.filterCodeInput("۱۲ab"))
+        assertEquals("ABCDEFGHIJ", CategoryCreateRules.filterCodeInput("abcdefghijk"))
+    }
+
+    @Test
     fun requestOmitsSlugAndUnspecifiedOptionalFields() {
         val json = Json { encodeDefaults = false; explicitNulls = false }
         val encoded = json.encodeToString(

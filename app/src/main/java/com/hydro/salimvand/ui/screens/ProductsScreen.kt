@@ -27,10 +27,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -106,14 +102,10 @@ import com.hydro.salimvand.ui.components.AppHeader
 import com.hydro.salimvand.ui.components.AppCard
 import com.hydro.salimvand.ui.components.AppDivider
 import com.hydro.salimvand.ui.components.AppSearchField
-import com.hydro.salimvand.ui.components.AppFilterChip
-import com.hydro.salimvand.ui.components.CategoryCreateDialog
 import com.hydro.salimvand.ui.components.ClearFiltersBar
 import com.hydro.salimvand.ui.components.ProductFilterDialog
 import com.hydro.salimvand.ui.components.ProductFilterOption
 import com.hydro.salimvand.ui.components.ProductFilterSelection
-import com.hydro.salimvand.ui.components.ContactChip
-import com.hydro.salimvand.ui.components.DashedAddButton
 import com.hydro.salimvand.ui.components.ShineOverlay
 import com.hydro.salimvand.ui.components.EmptyState
 import com.hydro.salimvand.ui.components.OneShotEntranceRegistry
@@ -133,7 +125,6 @@ import com.hydro.salimvand.ui.theme.LocalAppColors
 import com.hydro.salimvand.ui.theme.LocalFastDemo
 import com.hydro.salimvand.ui.theme.Motion
 import com.hydro.salimvand.ui.theme.Zeynx
-import com.hydro.salimvand.ui.components.ViewAllPill
 import com.hydro.salimvand.ui.voice.VoiceSearchSession
 import com.hydro.salimvand.util.fa
 import com.hydro.salimvand.util.moneyRial
@@ -166,7 +157,6 @@ fun ProductsScreen(
     /** sort فقط بعد از Apply دیالوگ صریح می‌شود؛ سرچ ساده relevance سرور را نگه می‌دارد. */
     var sortExplicit by rememberSaveable { mutableStateOf(false) }
     var filterDialogVisible by rememberSaveable { mutableStateOf(false) }
-    var categoryCreateDialogVisible by rememberSaveable { mutableStateOf(false) }
     /** عبارت جست‌وجوی صوتی (پاک‌شده با پارسر فارسی)؛ null یعنی جست‌وجوی صوتی فعال نیست */
     var voiceQuery by rememberSaveable { mutableStateOf<String?>(null) }
     val voiceListening = voiceSession.listening
@@ -257,6 +247,19 @@ fun ProductsScreen(
     val brandsSnapshot = state.brands.toList()
     val categoriesSnapshot = state.categories.toList()
     val categoriesById = remember(categoriesSnapshot) { categoriesSnapshot.associateBy(Category::id) }
+    // فقط دسته‌هایی در فیلتر نمایش داده می‌شوند که دست‌کم یک محصول برایشان ثبت شده است.
+    // نتایج سرور نیز در نظر گرفته می‌شوند تا فهرست فیلتر از کش محلی ناقص نماند.
+    val filterCategoryIds = remember(state.products, state.serverProducts) {
+        (state.products + state.serverProducts)
+            .map { it.categoryId }
+            .filter { it.isNotBlank() }
+            .toSet()
+    }
+    val filterCategories = remember(categoriesSnapshot, filterCategoryIds) {
+        categoriesSnapshot
+            .filter { it.id != "all" && it.id.isNotBlank() && it.id in filterCategoryIds }
+            .map { ProductFilterOption(value = it.id, label = it.name) }
+    }
 
     // انتخابِ سرور با id است؛ مقدار demo/قدیمی (کد یا نام) فقط fallback محلی دارد.
     val selectedShelf = shelvesSnapshot.firstOrNull { shelf ->
@@ -492,9 +495,6 @@ fun ProductsScreen(
     }
 
     var moneyHidden by rememberSaveable { mutableStateOf(false) }
-    val categoryCounts = remember(state.products) {
-        state.products.groupingBy { it.categoryId }.eachCount()
-    }
     // کارت لایم و نوار آمار نباید به رسیدن خلاصهٔ سرور گره بخورند: اگر درخواست
     // آمار نیامد/خطا شد، همان اعداد از کش محلی محصولات مشتق می‌شوند تا بالای
     // صفحه همیشه عین تصویر ساخته شود؛ خلاصهٔ سرور که رسید جایگزین می‌شود.
@@ -848,79 +848,6 @@ fun ProductsScreen(
                     }
                 }
 
-                // ============ دسته‌بندی‌ها (معادل Favourite Contacts تصویر) ============
-                item(key = "categories-header") {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = Dimens.ScreenPadding)
-                            .padding(top = 6.dp)
-                            .webEnter(
-                                entranceKey = "products:categories-header",
-                                delayMillis = 450,
-                                durationMillis = 700,
-                                fromY = 22.dp
-                            ),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "دسته‌بندی‌ها",
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                fontSize = 13.5.sp,
-                                lineHeight = 18.sp,
-                                fontWeight = FontWeight.SemiBold
-                            ),
-                            color = colors.text
-                        )
-                        Spacer(modifier = Modifier.weight(1f))
-                        ViewAllPill(text = "همهٔ دسته‌ها", onClick = { categoryId = "all" })
-                    }
-                }
-
-                item(key = "categories") {
-                    Box(modifier = Modifier.fillMaxWidth()) {
-                    LazyRow(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .webEnter(
-                                entranceKey = "products:categories",
-                                delayMillis = 450,
-                                durationMillis = 700,
-                                fromY = 22.dp
-                            ),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        contentPadding = PaddingValues(horizontal = Dimens.ScreenPadding, vertical = 2.dp)
-                    ) {
-                        // کارت خط‌چین «همه» — معادل دکمهٔ + تصویر مرجع
-                        item(key = "category-all") {
-                            DashedAddButton(
-                                contentDescription = "همهٔ دسته‌ها",
-                                onClick = { categoryId = "all" }
-                            )
-                        }
-                        items(categoriesSnapshot, key = { it.id }) { category ->
-                            CategoryContactCard(
-                                category = category,
-                                count = categoryCounts[category.id] ?: 0,
-                                selected = categoryId == category.id,
-                                entranceDelayMillis = 550 + categoriesSnapshot.indexOf(category) * 120,
-                                onClick = { categoryId = category.id }
-                            )
-                        }
-                        item(key = "category-create") {
-                            AppFilterChip(
-                                text = "＋ دسته جدید",
-                                selected = false,
-                                onClick = {
-                                    state.clearCategoryError()
-                                    categoryCreateDialogVisible = true
-                                }
-                            )
-                        }
-                    }
-                    }
-                }
-
                 // جست‌وجوی آنلاین در جریان است (نتیجهٔ سرور هنوز برای این عبارت نیامده)
                 if (state.mobileSearchLoading) {
                     item(key = "mobile-search-loading") {
@@ -1111,29 +1038,6 @@ fun ProductsScreen(
         }
     }
 
-    if (categoryCreateDialogVisible) {
-        CategoryCreateDialog(
-            categories = categoriesSnapshot,
-            creating = state.categoryCreating,
-            error = state.categoryError,
-            onDismiss = {
-                categoryCreateDialogVisible = false
-                state.clearCategoryError()
-            },
-            onCreate = { newName, newCode, parent ->
-                state.createCategory(
-                    name = newName,
-                    code = newCode,
-                    parentId = parent
-                ) { created ->
-                    categoryId = created.id
-                    categoryCreateDialogVisible = false
-                    state.clearCategoryError()
-                }
-            }
-        )
-    }
-
     if (filterDialogVisible) {
         val brandOptions = buildList {
             val labels = mutableSetOf<String>()
@@ -1152,6 +1056,7 @@ fun ProductsScreen(
                 stockFilter = stockFilter,
                 shelfFilter = selectedShelf?.let { shelf -> shelf.id.ifBlank { shelf.key } } ?: shelfFilter,
                 brandFilter = selectedBrand?.id?.takeIf { it.isNotBlank() } ?: brandFilter,
+                categoryFilter = categoryId,
                 nameFilter = nameFilter,
                 minPriceToman = minPriceToman,
                 maxPriceToman = maxPriceToman,
@@ -1159,11 +1064,13 @@ fun ProductsScreen(
             ),
             shelves = shelvesSnapshot,
             brands = brandOptions,
+            categories = filterCategories,
             onDismiss = { filterDialogVisible = false },
             onApply = { selection ->
                 stockFilter = selection.stockFilter
                 shelfFilter = selection.shelfFilter
                 brandFilter = selection.brandFilter
+                categoryId = selection.categoryFilter
                 nameFilter = selection.nameFilter.trim()
                 minPriceToman = selection.minPriceToman
                 maxPriceToman = selection.maxPriceToman
@@ -1320,48 +1227,6 @@ private fun ProductSkeleton(alpha: Float) {
             )
         }
     }
-}
-
-/**
- * حاشیهٔ خط‌چین (برای کارت «+» ابتدای دسته‌ها — معادل تصویر مرجع).
- */
-private fun Modifier.dashedRoundedBorder(
-    color: Color,
-    corner: androidx.compose.ui.unit.Dp = 16.dp
-): Modifier = drawBehind {
-    drawRoundRect(
-        color = color,
-        style = Stroke(
-            width = 1.2.dp.toPx(),
-            pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f))
-        ),
-        cornerRadius = CornerRadius(corner.toPx())
-    )
-}
-
-/**
- * کارت دسته در ردیف دسته‌بندی‌ها — پورت مستقیم چیپ مخاطب مرجع (.chip):
- * ارتفاع ۴۵، شعاع ۱۱، پس‌زمینهٔ ‎#152104‎، پدینگ ‎7/9‎، آواتار دایره‌ای ۳۰،
- * نام ۱۲٫۵/۱۴ سفید و تعداد ۹٫۵/۱۲ با رنگ ‎#a9b291‎. ورود با anim-slide
- * (از ‎+34px‎، تأخیر ‎.55s + ‏.12s×index‎) مثل چیپ‌های مرجع.
- */
-@Composable
-private fun CategoryContactCard(
-    category: Category,
-    count: Int,
-    selected: Boolean,
-    entranceDelayMillis: Int = 550,
-    onClick: () -> Unit
-) {
-    ContactChip(
-        name = category.name,
-        sub = "${count.num()} کالا",
-        icon = categoryIcon(category.icon),
-        selected = selected,
-        onClick = onClick,
-        entranceIndex = ((entranceDelayMillis - 550) / 120).coerceAtLeast(0),
-        entranceKey = "products:category:${category.id}"
-    )
 }
 
 /**
@@ -1658,49 +1523,112 @@ private fun InventorySummaryCard(
     val countAnimationStarted = remember(countKey) {
         mutableStateOf(false)
     }
+    // مقدار نهایی exact جدا از بردار Float انیمیشن نگهداری می‌شود تا مبلغ بزرگ
+    // بعد از snap به‌دلیل roundingِ Float پایین‌تر یا بالاتر از مقدار سرور نرود.
+    val settledExact = remember(countKey) {
+        mutableStateOf<Long?>(null)
+    }
+    // پس از اولین نمایش فالبک، مقدار آن در refreshهای موقت هم نگه داشته می‌شود;
+    // null یعنی هنوز هیچ فالبکی نمایش داده نشده است.
+    val lastFallbackSaleValue = remember(countKey) {
+        mutableStateOf<Long?>(null)
+    }
+    val displayedFallbackSaleValue = if (fallbackReady) {
+        summary.saleValue
+    } else {
+        lastFallbackSaleValue.value ?: 0L
+    }
+    // شروع هر تween با تغییر exact از مقدار فعلی animatable ثبت می‌شود؛ state
+    // قبلی settledExact ممکن است هنوز مقدار هدف قبلی را نگه داشته باشد.
+    val animationStartValue = remember(countKey, exactSaleValue) {
+        mutableStateOf(countAnimatable.value)
+    }
+
+    // fallback پیش از settle شدن exact مستقیم نمایش داده می‌شود. animatable هم
+    // روی همان مقدار snap می‌شود تا اولین exact بعدی از صفر یا مقدار قدیمی شروع نشود.
+    // countAnimationStarted عمداً در این مسیر تغییر نمی‌کند.
+    LaunchedEffect(
+        exactSaleValue,
+        fallbackReady,
+        summary.saleValue,
+        displayedFallbackSaleValue,
+        fastDemo
+    ) {
+        if (fastDemo || exactSaleValue != null) return@LaunchedEffect
+        settledExact.value = null
+        if (fallbackReady) {
+            lastFallbackSaleValue.value = summary.saleValue
+        }
+        // بدون animate: fallbackِ همین نمایش، مبنای مقدار animatable است.
+        // در refresh موقت، lastFallbackSaleValue از بازگشت به صفر جلوگیری می‌کند.
+        countAnimatable.snapTo(displayedFallbackSaleValue.toDouble())
+    }
+
     LaunchedEffect(exactSaleValue, countKey, fastDemo) {
         val exactValue = exactSaleValue
-        if (exactValue != null) {
-            val targetValue = exactValue.toDouble()
-            if (fastDemo) {
-                countAnimatable.snapTo(targetValue)
-            } else if (!countAnimationStarted.value) {
-                countAnimationStarted.value = true
-                if (OneShotEntranceRegistry.claim(countKey)) {
-                    // اولین سرور: از صفرِ اولیه صعودی به مقدار دقیق، بدون delay.
-                    countAnimatable.animateTo(
-                        targetValue = targetValue,
-                        animationSpec = tween(durationMillis = 1600, easing = Motion.QuartOut)
-                    )
-                } else {
-                    // composition دیگری قبلاً claim کرده؛ انیمیشن را تکرار نمی‌کنیم.
-                    countAnimatable.snapTo(targetValue)
-                }
-            } else if (countAnimatable.value == targetValue) {
-                countAnimatable.snapTo(targetValue)
-            } else {
-                // به‌روزرسانی‌های بعدی از مقدار فعلی به هدف جدید؛ هرگز صفر نیست.
+        if (exactValue == null) {
+            settledExact.value = null
+            return@LaunchedEffect
+        }
+        // با تغییر هدف، مقدار exact قبلی دیگر معتبر نیست و مقدار انیمیشن نمایش داده می‌شود.
+        // شروع واقعی را بلافاصله قبل از animateTo از animatable می‌گیریم؛ fallback
+        // شاید در همین cycle با snapTo روی مقدار فعلی نشسته باشد.
+        animationStartValue.value = countAnimatable.value
+        settledExact.value = null
+        val targetValue = exactValue.toDouble()
+        if (fastDemo) {
+            countAnimatable.snapTo(targetValue)
+        } else if (!countAnimationStarted.value) {
+            countAnimationStarted.value = true
+            if (OneShotEntranceRegistry.claim(countKey)) {
+                // اولین سرور: از مقدار فعلی (fallback یا صفر) به هدف صعودی می‌شود.
                 countAnimatable.animateTo(
                     targetValue = targetValue,
-                    animationSpec = tween(durationMillis = 400, easing = Motion.QuartOut)
+                    animationSpec = tween(durationMillis = 1600, easing = Motion.QuartOut)
                 )
+            } else {
+                // composition دیگری قبلاً claim کرده؛ انیمیشن را تکرار نمی‌کنیم.
+                countAnimatable.snapTo(targetValue)
             }
-            // فرود دقیق روی target و حفظ precision مبلغ بزرگ.
+        } else if (countAnimatable.value == targetValue) {
             countAnimatable.snapTo(targetValue)
+        } else {
+            // به‌روزرسانی‌های بعدی از مقدار فعلی به هدف جدید؛ هرگز صفر نیست.
+            countAnimatable.animateTo(
+                targetValue = targetValue,
+                animationSpec = tween(durationMillis = 400, easing = Motion.QuartOut)
+            )
         }
-        // وقتی exactSaleValue null است هیچ snap یا claim انجام نمی‌شود؛ نمایش
-        // صفر/ fallback محلی در بدنهٔ composable جداگانه تعیین می‌شود.
+        // پس از پایان animateTo/snapTo، exact اصلی Long را به‌عنوان نتیجه قطعی ثبت می‌کنیم.
+        countAnimatable.snapTo(targetValue)
+        settledExact.value = exactValue
     }
     val displayedSaleValue = if (fastDemo) {
         exactSaleValue ?: summary.saleValue
     } else if (exactSaleValue == null) {
-        if (fallbackReady) summary.saleValue else 0L
+        displayedFallbackSaleValue
     } else {
         val exactValue = exactSaleValue
-        if (countAnimatable.value == exactValue.toDouble()) {
+        if (settledExact.value == exactValue) {
+            // مقدار نهایی دقیقاً همان Long سرور است، نه مقدار بردار Float.
             exactValue
         } else {
-            countAnimatable.value.roundToLong()
+            val targetValue = exactValue.toDouble()
+            val startValue = animationStartValue.value
+            val animatedValue = countAnimatable.value
+            // QuartOut صعودی/نزولی است؛ این clamp از عبور Float از هدف جلوگیری می‌کند.
+            val clampedValue = if (targetValue >= startValue) {
+                animatedValue.coerceIn(startValue, targetValue)
+            } else {
+                animatedValue.coerceIn(targetValue, startValue)
+            }
+            val roundedValue = clampedValue.roundToLong()
+            // حتی roundingِ Long-to-Double در مبالغ بسیار بزرگ هم نمی‌تواند از هدف عبور کند.
+            if (targetValue >= startValue) {
+                roundedValue.coerceAtMost(exactValue)
+            } else {
+                roundedValue.coerceAtLeast(exactValue)
+            }
         }
     }
     val displayedSale = displayedSaleValue.moneyRial()

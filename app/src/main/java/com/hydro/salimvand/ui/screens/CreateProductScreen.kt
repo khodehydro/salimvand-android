@@ -142,6 +142,8 @@ fun CreateProductScreen(state: AppState, listState: LazyListState) {
     var submitted by rememberSaveable { mutableStateOf(false) }
     var creating by rememberSaveable { mutableStateOf(false) }
     var showCategoryDialog by rememberSaveable { mutableStateOf(false) }
+    // در فرم ایجاد محصول همهٔ دسته‌ها، حتی دسته‌های بدون محصول، قابل انتخاب‌اند.
+    val categoryOptions = state.categories.filter { it.id != "all" }
 
     // پیش‌انتخاب قفسه برای همهٔ خطوطی که هنوز قفسه ندارند وقتی shelves لود شد.
     // فقط قفسه‌های واقعی (نه انبار و نه سبد) مقصدِ ثبت‌اند — سبد بعداً زیر همان
@@ -155,7 +157,7 @@ fun CreateProductScreen(state: AppState, listState: LazyListState) {
         }
     }
     LaunchedEffect(state.categories) {
-        if (categoryId.isEmpty()) state.categories.firstOrNull { it.id != "all" }?.let { categoryId = it.id }
+        if (categoryId.isEmpty()) categoryOptions.firstOrNull()?.let { categoryId = it.id }
     }
 
     val nameError = submitted && name.trim().length < 3
@@ -217,7 +219,7 @@ fun CreateProductScreen(state: AppState, listState: LazyListState) {
                 Text(text = "دسته‌بندی", style = MaterialTheme.typography.labelMedium, color = colors.text2)
                 Spacer(modifier = Modifier.height(6.dp))
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    state.categories.filter { it.id != "all" }.chunked(3).forEach { row ->
+                    categoryOptions.chunked(3).forEach { row ->
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             row.forEach { category ->
                                 Box(modifier = Modifier.weight(1f)) {
@@ -693,7 +695,7 @@ fun CreateProductScreen(state: AppState, listState: LazyListState) {
         }
         if (showCategoryDialog) {
             CategoryCreateDialog(
-                categories = state.categories,
+                categories = categoryOptions,
                 creating = state.categoryCreating,
                 error = state.categoryError,
                 onDismiss = {
