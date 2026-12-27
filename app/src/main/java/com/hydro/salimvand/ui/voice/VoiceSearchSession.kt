@@ -49,6 +49,7 @@ class VoiceSearchSession(context: Context) {
     val available: Boolean get() = controller.available
 
     fun start() {
+        if (listening) return
         error = null
         result = null
         partial = ""
