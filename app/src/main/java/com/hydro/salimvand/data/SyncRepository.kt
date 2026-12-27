@@ -418,6 +418,8 @@ class SyncRepository(
         // محصول، برند و مکان را هم دارد. به همین دلیل این تنها traversal صفحه‌بندی‌شدهٔ
         // کامل در مسیر syncOnce است؛ caller پس از آن فقط pull دلتا می‌کند و syncInventory()
         // دیگری ندارد. دو payload جدا لاگ می‌شوند تا حجم و نیاز فیلدهای غنی قابل مقایسه باشد.
+        // حذف این فراخوانی بدون logcat واقعی اولین bootstrap و parity فیلدها انجام نمی‌شود؛
+        // جزئیات و قالب اندازه‌گیری در docs/sync-bootstrap-audit.md ثبت شده است.
         measureSyncStage("inventory-payload") { syncInventory() }
     }
 
