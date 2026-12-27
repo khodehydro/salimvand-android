@@ -154,7 +154,7 @@ cp "$TESTS/SyncErrorRoutingTest.kt" "$TESTS/AckCursorPolicyTest.kt" "$TESTS/ApiE
    "$TESTS/JalaliTest.kt" "$TESTS/JsonPickTest.kt" "$TESTS/VoiceParserTest.kt" "$TESTS/OperationPayloadsTest.kt" \
    "$TESTS/EntityMapperTest.kt" "$TESTS/BarcodeScanTest.kt" "$TESTS/ShelfTargetsTest.kt" "$TESTS/CartRulesTest.kt" \
    "$TESTS/FaSearchTest.kt" "$TESTS/MobileSearchMapperTest.kt" "$TESTS/MobileProductSearchCriteriaTest.kt" \
-   "$TESTS/CursorPaginationTest.kt" "$TESTS/InventoryItemMapperTest.kt" "$TESTS/InventorySupplierSummaryTest.kt" "$TESTS/SyncConcurrencyTest.kt" "$TESTS/SyncRecoveryTest.kt" "$TESTS/SyncMetricsTest.kt" "$OUT/testsrc/"
+   "$TESTS/CursorPaginationTest.kt" "$TESTS/InventoryItemMapperTest.kt" "$TESTS/InventoryMapperParityTest.kt" "$TESTS/InventorySupplierSummaryTest.kt" "$TESTS/SyncConcurrencyTest.kt" "$TESTS/SyncRecoveryTest.kt" "$TESTS/SyncMetricsTest.kt" "$OUT/testsrc/"
 sed 's/import org.junit.Assert.\*/import org.junit.Assert.assertEquals/' \
   "$TESTS/ExampleUnitTest.kt" > "$OUT/testsrc/ExampleUnitTest.kt"
 "$KOTLINC" -nowarn -cp "$CP:$OUT/main" -d "$OUT/test" "$OUT/testsrc/"*.kt "$OUT/runner/Runner.kt"
@@ -179,6 +179,7 @@ java -Dfile.encoding=UTF-8 \
   com.hydro.salimvand.MobileProductSearchCriteriaTest \
   com.hydro.salimvand.CursorPaginationTest \
   com.hydro.salimvand.InventoryItemMapperTest \
+  com.hydro.salimvand.InventoryMapperParityTest \
   com.hydro.salimvand.InventorySupplierSummaryTest \
   com.hydro.salimvand.SyncConcurrencyTest \
   com.hydro.salimvand.SyncRecoveryTest \

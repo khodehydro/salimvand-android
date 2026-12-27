@@ -74,13 +74,19 @@ object EntityMapper {
         val obj = raw as? JsonObject
         val scopes = scopes(raw)
 
-        // شناسهٔ محصول (ردیف موجودی: productId؛ محصول ساده: id)
+        // شناسهٔ محصول (ردیف موجودی: productId؛ در payload تودرتو idِ product،
+        // و برای محصول ساده idِ خود ردیف).
+        val nestedProductId = (raw as? JsonObject)
+            ?.let { JsonPick.child(it, "product") }
+            ?.let(::idOf).orEmpty()
         val id = pickText(scopes, "productId", "product_id")
+            ?: nestedProductId.ifBlank { null }
             ?: JsonPick.text(raw, "id", "_id").orEmpty()
 
         // در ردیف موجودی، شناسهٔ خودِ ردیف همان itemId است (برای inventory.* لازم است)
         val isInventoryRow = JsonPick.text(raw, "productId", "product_id") != null ||
-            JsonPick.count(raw, *STOCK_KEYS) != null
+            JsonPick.count(raw, *STOCK_KEYS) != null ||
+            (raw as? JsonObject)?.let { JsonPick.child(it, "product") is JsonObject } == true
         val itemId = itemByProduct[id]
             ?: JsonPick.text(raw, "itemId", "inventoryItemId", "inventory_item_id").orEmpty()
                 .ifBlank { if (isInventoryRow) JsonPick.text(raw, "id", "_id").orEmpty() else "" }
@@ -189,7 +195,7 @@ object EntityMapper {
             unit = pickText(scopes, "unit", "unitName", "uom").orEmpty().ifBlank { "عدد" },
             status = pickText(scopes, "status", "state") ?: "active",
             itemId = itemId,
-            locationId = JsonPick.text(raw, "locationId", "location_id").orEmpty()
+            locationId = pickText(scopes, "locationId", "location_id", "shelfId").orEmpty()
                 .ifBlank { idOf(locationNode) },
             imageUrl = absImageUrl(directImage ?: arrayImage),
             // اگر سرور thumbUrl نداد (endpoint های قدیمی/غیر sync)، خودمان با
@@ -199,7 +205,7 @@ object EntityMapper {
             },
             description = pickText(scopes, "description", "desc", "details", "comment").orEmpty(),
             updatedAt = now,
-            deletedAt = deletedAt(raw, now),
+            deletedAt = productDeletedAt(raw, now),
             isLocalDraft = false
         )
     }
@@ -738,4 +744,17 @@ object EntityMapper {
     }
 
     private fun deletedAt(raw: JsonElement, now: Long): Long? = if (isDeleted(raw)) now else null
+
+    /**
+     * حذف محصول در payload موجودی می‌تواند روی خود ردیف (`deletedAt`/`isActive`)
+     * یا روی relation محصول (`product.deletedAt`) باشد. همین سیاست را typed mapper
+     * هم به‌کار می‌برد تا دو مسیر decode رفتار یکسانی داشته باشند.
+     */
+    private fun productDeletedAt(raw: JsonElement, now: Long): Long? {
+        if (isDeleted(raw)) return now
+        val obj = raw as? JsonObject ?: return null
+        if (JsonPick.text(raw, "isActive")?.toBooleanStrictOrNull() == false) return now
+        val nestedProduct = JsonPick.child(obj, "product") ?: return null
+        return if (isDeleted(nestedProduct)) now else null
+    }
 }

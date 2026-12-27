@@ -45,7 +45,9 @@ object InventoryItemMapper {
         val warehouse = text(
             raw.warehouse,
             parent?.name, parent?.title, parent?.label, parent?.code,
-            parent?.parentId?.let { locationNames[it] }
+            parent?.parentId?.let { locationNames[it] },
+            raw.location?.parentId?.let { locationNames[it] },
+            raw.location?.parent_id?.let { locationNames[it] }
         ).orEmpty()
 
         val basketId = text(raw.basketId, raw.basket_id, raw.basket?.id, raw.basket?._id).orEmpty()
@@ -63,7 +65,7 @@ object InventoryItemMapper {
         val name = text(raw.name, raw.title, raw.productName, nested?.name, nested?.title).orEmpty()
         val code = text(raw.code, raw.sku, nested?.code, nested?.sku).orEmpty()
         val partNumber = text(raw.partNumber, nested?.partNumber).orEmpty()
-        val barcode = text(raw.barcode, raw.barCode).orEmpty()
+        val barcode = text(raw.barcode, raw.barCode, nested?.barcode, nested?.barCode).orEmpty()
         val directImage = text(
             raw.imageUrl, raw.image, nested?.imageUrl, nested?.image
         )
@@ -75,7 +77,13 @@ object InventoryItemMapper {
         val thumbUrl = EntityMapper.absImageUrl(thumb).ifBlank {
             EntityMapper.thumbFromImageUrl(imageUrl)
         }
-        val deletedAt = if (raw.isActive == false || !nested?.deletedAt.isNullOrBlank()) now else null
+        val deletedAt = if (
+            raw.isActive == false ||
+            hasText(raw.deletedAt, raw.deleted_at, raw.removedAt) ||
+            raw.isDeleted == true || raw.deleted == true ||
+            !nested?.deletedAt.isNullOrBlank() || !nested?.removedAt.isNullOrBlank() ||
+            nested?.isDeleted == true || nested?.deleted == true
+        ) now else null
 
         return ProductEntity(
             id = id,
@@ -97,7 +105,7 @@ object InventoryItemMapper {
             stock = stock,
             minStock = minStock,
             unit = text(raw.unit, nested?.unit).orEmpty(),
-            status = text(raw.status, nested?.status).orEmpty().ifBlank { "active" },
+            status = text(raw.status, raw.state, nested?.status, nested?.state).orEmpty().ifBlank { "active" },
             itemId = itemId,
             locationId = locationId,
             imageUrl = imageUrl,

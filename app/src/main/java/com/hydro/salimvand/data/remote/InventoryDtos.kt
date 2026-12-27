@@ -40,6 +40,12 @@ data class InventoryItemRow(
     val salePriceUpdatedAtJalali: String? = null,
     val notes: String? = null,
     val isActive: Boolean? = null,
+    // Deletion aliases accepted by the legacy JsonElement mapper as well.
+    val deletedAt: String? = null,
+    val deleted_at: String? = null,
+    val removedAt: String? = null,
+    val isDeleted: Boolean? = null,
+    val deleted: Boolean? = null,
     val product: InventoryProductRow? = null,
     val brand: InventoryBrandRow? = null,
     val location: InventoryLocationRow? = null,
@@ -61,6 +67,7 @@ data class InventoryItemRow(
     val thumbUrl: String? = null,
     val thumb_url: String? = null,
     val status: String? = null,
+    val state: String? = null,
     val unit: String? = null,
     val description: String? = null,
     val warehouse: String? = null,
@@ -104,6 +111,12 @@ data class InventoryProductRow(
     val thumb_url: String? = null,
     val unit: String? = null,
     val deletedAt: String? = null,
+    val removedAt: String? = null,
+    val isDeleted: Boolean? = null,
+    val deleted: Boolean? = null,
+    val barcode: String? = null,
+    val barCode: String? = null,
+    val state: String? = null,
     val category: InventoryCategoryRow? = null,
     val images: List<InventoryImageRow> = emptyList()
 )
