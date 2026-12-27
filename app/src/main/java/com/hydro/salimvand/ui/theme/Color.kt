@@ -30,6 +30,12 @@ object Zeynx {
      */
     val CardOnShell = Color(0xFF35648C)
 
+    /** گرادیان عمیق آبی-فیروزه‌ای برای کارت موجودی؛ تضاد متن روشن حفظ شده است. */
+    val CardGradientTop = Color(0xFF2C7A8C)
+    val CardGradientMiddle = Color(0xFF1B5573)
+    val CardGradientBottom = Color(0xFF102F4B)
+    val CardGradientGlow = Color(0x59A8E6FF)
+
     /** توقف‌های گرادیان پوسته — معادل ‎linear-gradient(160deg,…)‎ مرجع با سرمه‌ای */
     val LimeHeroTop = Color(0xFF0E2E49)
     val HeroSecond = Color(0xFF0A2438)

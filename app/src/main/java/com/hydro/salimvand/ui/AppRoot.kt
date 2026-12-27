@@ -224,7 +224,10 @@ private fun MainShell(state: AppState) {
                     pendingCount = state.pendingCount + state.openConflictCount,
                     onPendingClick = { state.openSheet(AppSheetState.Queue) },
                     onLogout = { state.logout() },
-                    elevated = headerElevated
+                    elevated = headerElevated,
+                    shellBackground = true,
+                    fastDemo = state.fastDemo,
+                    entranceKey = "shell:header:${state.tab.name}"
                 )
             }
 
@@ -265,8 +268,11 @@ private fun MainShell(state: AppState) {
         val sheet: AppSheetState? = lastSheet
         AppSheet(
             visible = currentSheet != null,
-            // مرجوعی endpoint مالی و غیر-idempotent دارد؛ هنگام ثبت نه با لمس بیرون
-            // و نه با back شیت را نبند تا کاربر تصور نکند عملیات لغو شده است.
+            // مرجوعی endpoint مالی و غیر-idempotent دارد؛ هنگام ثبت gesture/back/outside
+            // را غیرفعال می‌کنیم تا کاربر تصور نکند عملیات لغو شده است.
+            dismissEnabled = sheet !is AppSheetState.InvoiceReturn || !state.invoiceReturnSubmitting,
+            // ارتفاع شیت جزئیات محصول به محتوای آن بستگی دارد، نه سقف ثابت.
+            fitContent = sheet is AppSheetState.ProductDetail,
             onDismissRequest = {
                 if (sheet is AppSheetState.InvoiceReturn && state.invoiceReturnSubmitting) {
                     state.showToast("مرجوعی در حال ثبت است؛ چند لحظه صبر کنید.")
@@ -297,10 +303,10 @@ private fun MainShell(state: AppState) {
             }
         }
 
-        // پیام‌های لحظه‌ای
+        // پیام‌های لحظه‌ای — بالای صفحه، عین .toast مرجع (top:81px)
         Box(
             modifier = Modifier
-                .align(Alignment.BottomCenter)
+                .align(Alignment.TopCenter)
                 .fillMaxWidth()
         ) {
             AppToast(

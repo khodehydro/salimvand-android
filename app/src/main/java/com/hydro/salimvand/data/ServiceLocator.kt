@@ -17,6 +17,7 @@ object ServiceLocator {
     private var repository: SyncRepository? = null
 
     fun init(context: Context) {
+        if (FastDemo.isEnabled(context)) return
         if (repository != null) return
         val appContext = context.applicationContext
         val store = SecureStore(appContext)

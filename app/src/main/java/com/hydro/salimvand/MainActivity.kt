@@ -11,10 +11,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
+import com.hydro.salimvand.data.FastDemo
 import com.hydro.salimvand.data.ServiceLocator
 import com.hydro.salimvand.state.AppForeground
 import com.hydro.salimvand.state.AppState
 import com.hydro.salimvand.ui.AppRoot
+import com.hydro.salimvand.ui.theme.LocalFastDemo
 import com.hydro.salimvand.ui.theme.SalimvandTheme
 
 class MainActivity : ComponentActivity() {
@@ -23,8 +25,12 @@ class MainActivity : ComponentActivity() {
         // هیچ flash سفید یا صفحهٔ خالی دیده نشود.
         installSplashScreen()
         super.onCreate(savedInstanceState)
-        // آماده‌سازی پایگاه داده، ذخیره‌سازی امن و زمان‌بندی همگام‌سازی
-        ServiceLocator.init(this)
+        // نمای سریع قبل از ساخت Room/SecureStore/WorkManager انتخاب می‌شود؛
+        // بنابراین مسیر کند دیباگ معمولی در این حالت اجرا نمی‌شود.
+        val fastDemo = FastDemo.isEnabled(this)
+        if (!fastDemo) {
+            ServiceLocator.init(this)
+        }
         // هدر و داک در هر دو تم ثابت و سرمه‌ای‌اند؛ پس آیکون‌های نوار سیستم همیشه روشن می‌مانند
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
@@ -34,7 +40,10 @@ class MainActivity : ComponentActivity() {
         val uiPrefs = getSharedPreferences("salimvand_ui", MODE_PRIVATE)
         setContent {
             // اپلیکیشن کاملاً راست‌چین و فارسی است
-            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+            CompositionLocalProvider(
+                LocalLayoutDirection provides LayoutDirection.Rtl,
+                LocalFastDemo provides fastDemo
+            ) {
                 val scope = rememberCoroutineScope()
                 val state = remember(scope) {
                     AppState(
@@ -42,7 +51,8 @@ class MainActivity : ComponentActivity() {
                         initialDarkTheme = uiPrefs.getBoolean("dark_theme", false),
                         onDarkThemeChanged = { dark ->
                             uiPrefs.edit().putBoolean("dark_theme", dark).apply()
-                        }
+                        },
+                        fastDemo = fastDemo
                     )
                 }
                 SalimvandTheme(darkTheme = state.darkTheme) {

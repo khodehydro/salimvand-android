@@ -120,7 +120,12 @@ private const val MOBILE_SEARCH_DEBOUNCE_MS = 300L
 private val NoopDarkThemeChanged: (Boolean) -> Unit = {}
 
 @Stable
-class AppState(private val scope: CoroutineScope, initialDarkTheme: Boolean = false, private val onDarkThemeChanged: (Boolean) -> Unit = NoopDarkThemeChanged) {
+class AppState(
+    private val scope: CoroutineScope,
+    initialDarkTheme: Boolean = false,
+    private val onDarkThemeChanged: (Boolean) -> Unit = NoopDarkThemeChanged,
+    val fastDemo: Boolean = false
+) {
 
     // ---------- پوسته و ناوبری ----------
     var darkTheme by mutableStateOf(initialDarkTheme)
@@ -157,10 +162,11 @@ class AppState(private val scope: CoroutineScope, initialDarkTheme: Boolean = fa
     /**
      * آیا این فهرست‌ها از سرور آمده‌اند یا هنوز نمونه‌اند؟
      * شناسه‌های نمونه هرگز به سرور فرستاده نمی‌شوند (جلوگیری از 400/404).
+     * در fast demo این flag‌ها برای فعال‌سازی فرم‌های محلی true هستند.
      */
-    var categoriesFromServer by mutableStateOf(false)
+    var categoriesFromServer by mutableStateOf(fastDemo)
         private set
-    var shelvesFromServer by mutableStateOf(false)
+    var shelvesFromServer by mutableStateOf(fastDemo)
         private set
 
     /** وضعیت دریافت فهرست قفسه‌ها از GET /locations */
@@ -172,7 +178,7 @@ class AppState(private val scope: CoroutineScope, initialDarkTheme: Boolean = fa
     /** گزارش آخرین دریافت مکان‌ها از سرور (شمردن کل/حذف‌شده/بی‌برچسب) */
     var shelvesReport by mutableStateOf<ShelfSyncReport?>(null)
         private set
-    var customersFromServer by mutableStateOf(false)
+    var customersFromServer by mutableStateOf(fastDemo)
         private set
 
     /** صف عملیات محلی (SyncQueue) */
@@ -318,14 +324,16 @@ class AppState(private val scope: CoroutineScope, initialDarkTheme: Boolean = fa
     /**
      * قرارداد بک‌اند: فرم صدور فقط بعد از دریافت موفق GET /invoices/options
      * فعال می‌شود. چون ورود خودش آنلاین است، گزینه‌ها همان‌جا کش می‌شوند و
-     * بعداً آفلاین هم فرم قفل نمی‌ماند.
+     * بعداً آفلاین هم فرم قفل نمی‌ماند. در fast demo گزینه‌ها از DemoData آماده‌اند.
      */
-    var invoiceOptionsLoaded by mutableStateOf(false)
+    var invoiceOptionsLoaded by mutableStateOf(fastDemo)
         private set
     var invoiceOptionsLoading by mutableStateOf(false)
         private set
     /** اقلام قابل فروش از GET /invoices/options — منبع انتخاب کالا در فاکتور */
-    var invoiceSaleItems by mutableStateOf<List<Product>>(emptyList())
+    var invoiceSaleItems by mutableStateOf<List<Product>>(
+        if (fastDemo) DemoData.products.filter { it.stock > 0 } else emptyList()
+    )
         private set
     /** مشخصات فروشگاه از سطح اصلی پاسخ options (بیرون از data) */
     var storeAddress by mutableStateOf("")
@@ -374,17 +382,17 @@ class AppState(private val scope: CoroutineScope, initialDarkTheme: Boolean = fa
 
     // ---------- احراز هویت ----------
     private val storeOrNull: SecureStore?
-        get() = if (ServiceLocator.isReady()) ServiceLocator.store() else null
+        get() = if (!fastDemo && ServiceLocator.isReady()) ServiceLocator.store() else null
 
     private val repositoryOrNull: SyncRepository?
-        get() = if (ServiceLocator.isReady()) ServiceLocator.repository() else null
+        get() = if (!fastDemo && ServiceLocator.isReady()) ServiceLocator.repository() else null
 
     var authState by mutableStateOf(
-        if (repositoryOrNull?.isLoggedIn() == true) AuthState.LOGGED_IN else AuthState.LOGGED_OUT
+        if (fastDemo || repositoryOrNull?.isLoggedIn() == true) AuthState.LOGGED_IN else AuthState.LOGGED_OUT
     )
         private set
     /** آیا دادهٔ واقعی (یا نتیجهٔ قطعی همگام‌سازی) آماده است؟ برای نمایش اسکلتون */
-    var dataLoaded by mutableStateOf(false)
+    var dataLoaded by mutableStateOf(fastDemo)
         private set
 
     var authError by mutableStateOf<String?>(null)
@@ -411,7 +419,7 @@ class AppState(private val scope: CoroutineScope, initialDarkTheme: Boolean = fa
     }
 
     init {
-        if (authState == AuthState.LOGGED_IN) {
+        if (!fastDemo && authState == AuthState.LOGGED_IN) {
             observeLocalData()
             refreshProducts(silent = true)
         }
@@ -3005,8 +3013,8 @@ class AppState(private val scope: CoroutineScope, initialDarkTheme: Boolean = fa
         invoiceReturnSubmitting = false
         invoiceDetailLoading = false
         invoicesLoading = false
-        invoiceSaleItems = emptyList()
-        invoiceOptionsLoaded = false
+        invoiceSaleItems = if (fastDemo) DemoData.products.filter { it.stock > 0 } else emptyList()
+        invoiceOptionsLoaded = fastDemo
         invoiceOptionsLoading = false
         storeAddress = ""
         storePhone = ""
@@ -3026,16 +3034,16 @@ class AppState(private val scope: CoroutineScope, initialDarkTheme: Boolean = fa
         resetMobileSearchState()
         isRefreshing = false
         clearVoiceOrder()
-        categoriesFromServer = false
-        shelvesFromServer = false
-        customersFromServer = false
+        categoriesFromServer = fastDemo
+        shelvesFromServer = fastDemo
+        customersFromServer = fastDemo
         shelvesRefreshing = false
         shelvesError = null
         shelvesReport = null
         dismissedDraftIds.clear()
         activeSheet = null
         tab = AppTab.PRODUCTS
-        dataLoaded = false
+        dataLoaded = fastDemo
         products = DemoData.products
         startNewInvoice()
     }
@@ -3068,6 +3076,7 @@ class AppState(private val scope: CoroutineScope, initialDarkTheme: Boolean = fa
     }
 
     private fun startRealtimePolling() {
+        if (fastDemo) return
         if (pollingJob?.isActive == true) return
         pollingJob = scope.launch {
             while (isActive) {
@@ -3090,6 +3099,7 @@ class AppState(private val scope: CoroutineScope, initialDarkTheme: Boolean = fa
     }
 
     private fun observeLocalData() {
+        if (fastDemo) return
         val repository = repositoryOrNull ?: return
         val expectedAccountKey = repository.accountKeySnapshot?.takeIf { it.isNotBlank() } ?: return
         if (localDataObservationAccountKey == expectedAccountKey &&
@@ -3502,6 +3512,11 @@ class AppState(private val scope: CoroutineScope, initialDarkTheme: Boolean = fa
      * کِرسور تنها پس از اعمال موفق تغییرات جلو می‌رود.
      */
     fun refreshProducts(silent: Boolean = false) {
+        if (fastDemo) {
+            dataLoaded = true
+            if (!silent) showToast("نمای سریع: دادهٔ نمونهٔ آفلاین آماده است.")
+            return
+        }
         if (isRefreshing) return
         val repository = repositoryOrNull
         if (repository == null) {
@@ -3555,6 +3570,13 @@ class AppState(private val scope: CoroutineScope, initialDarkTheme: Boolean = fa
     private fun enqueue(type: String, title: String, onApplied: () -> Unit) {
         val operationId = nextOperationId(type)
         operations.add(0, OperationLog(operationId, type, title, SyncStatus.PENDING))
+        if (fastDemo) {
+            // در نمای سریع هیچ delay شبیه‌سازی‌شده‌ای وجود ندارد؛ نتیجهٔ
+            // محلی بلافاصله اعمال می‌شود و عملیات در صف قابل مشاهده می‌ماند.
+            updateOperation(operationId, SyncStatus.APPLIED)
+            onApplied()
+            return
+        }
         scope.launch {
             // TODO(فاز بعد): این بخش با WorkManager و POST /api/v1/sync/operations جایگزین می‌شود.
             // operationId در تمام تلاش‌ها ثابت می‌ماند تا ارسال مجدد duplicate نسازد.

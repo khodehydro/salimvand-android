@@ -1,9 +1,17 @@
 package com.hydro.salimvand.ui.components
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Easing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.asState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.keyframes
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -30,14 +38,14 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
@@ -50,21 +58,27 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hydro.salimvand.ui.theme.Dimens
 import com.hydro.salimvand.ui.theme.LocalAppColors
+import com.hydro.salimvand.ui.theme.LocalFastDemo
 import com.hydro.salimvand.ui.theme.Motion
+import kotlinx.coroutines.delay
 
 /**
- * فیدبک لمسی «خمیری»: با لمس، آیتم کمی کوچک می‌شود و با فنر به حالت اول برمی‌گردد.
+ * فیدبک لمسی «خمیری» — عین .press مرجع: با لمس آیتم به ‎scale(.9)‎ می‌رسد
+ * (‏.2s‎) و با فنر به حالت اول برمی‌گردد.
  */
 fun Modifier.bouncyClick(
     enabled: Boolean = true,
-    scale: Float = 0.96f,
+    scale: Float = 0.9f,
     onClick: () -> Unit
 ): Modifier = composed {
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val animatedScale by animateFloatAsState(
         targetValue = if (pressed && enabled) scale else 1f,
-        animationSpec = Motion.Press,
+        animationSpec = tween(
+            durationMillis = Motion.PressMillis,
+            easing = Motion.WebSheet
+        ),
         label = "bouncyPress"
     )
     this
@@ -77,10 +91,16 @@ fun Modifier.bouncyClick(
         )
 }
 
-/** ورودِ هم‌سبک مرجع وب (anim-down/up/pop/slide/nav در WalletApp.tsx):
- * از opacity صفر و جابه‌جایی/مقیاس آغازین با ایزینگ و تأخیر مشخص وارد می‌شود. */
+/**
+ * ورودِ هم‌سبک مرجع وب (anim-down/up/pop/slide/nav در WalletApp.tsx).
+ * `entranceKey` باید شناسهٔ پایدار screen + item باشد، نه index یا متن پویا.
+ * هر کلید فقط در نخستین composition انیمیشن می‌گیرد و پس از navigation به
+ * حالت نهایی می‌رود؛ حافظهٔ کلیدها برای عمر همین process نگه داشته می‌شود.
+ */
 @Composable
 fun Modifier.webEnter(
+    /** شناسهٔ پایدار عنصر؛ نباید از index فهرست یا متن پویا ساخته شود. */
+    entranceKey: String,
     delayMillis: Int = 0,
     durationMillis: Int = 700,
     fromX: Dp = 0.dp,
@@ -91,18 +111,30 @@ fun Modifier.webEnter(
     val density = LocalDensity.current
     val fromXPx = with(density) { fromX.toPx() }
     val fromYPx = with(density) { fromY.toPx() }
+    val fastDemo = LocalFastDemo.current
     return composed {
-        var started by remember { mutableStateOf(false) }
-        LaunchedEffect(Unit) { started = true }
-        val progress by animateFloatAsState(
-            targetValue = if (started) 1f else 0f,
-            animationSpec = tween(
-                durationMillis = durationMillis,
-                delayMillis = delayMillis,
-                easing = easing
-            ),
-            label = "webEnter"
-        )
+        // این مقدار فقط هنگام ساخت composition خوانده می‌شود. به همین دلیل
+        // تغییر registry باعث restart انیمیشن جاری نمی‌شود؛ composition بعدی
+        // پس از navigation مقدار نهایی را مستقیم می‌گیرد.
+        val shouldAnimate = remember(entranceKey, fastDemo) {
+            !fastDemo && OneShotEntranceRegistry.claim(entranceKey)
+        }
+        val animation = remember(entranceKey, fastDemo) {
+            Animatable(if (shouldAnimate) 0f else 1f)
+        }
+        LaunchedEffect(entranceKey, fastDemo, shouldAnimate) {
+            if (!fastDemo && shouldAnimate) {
+                animation.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(
+                        durationMillis = durationMillis,
+                        delayMillis = delayMillis,
+                        easing = easing
+                    )
+                )
+            }
+        }
+        val progress by animation.asState()
         val remaining = 1f - progress
         val animatedScale = fromScale + (1f - fromScale) * progress
         this.graphicsLayer {
@@ -115,7 +147,114 @@ fun Modifier.webEnter(
     }
 }
 
-/** کارت استاندارد — معادل .card در پنل وب */
+/**
+ * موج درخشش کارت — عین .card:after مرجع: چرخهٔ ‎6s‎ با تأخیر ‎1.4s‎،
+ * نوار نور سفیدِ ‎50٪‎ که از چپ به راست عبور می‌کند (۳۰٪ اول چرخه دیده می‌شود).
+ * لایهٔ تزئینی است و لمس را نمی‌گیرد.
+ */
+@Composable
+fun ShineOverlay(shape: Shape, modifier: Modifier = Modifier.fillMaxSize()) {
+    if (LocalFastDemo.current) return
+    // Animatable به‌جای infiniteTransition، تأخیر اولیهٔ ۱٫۴s مرجع را هم
+    // دقیق نگه می‌دارد؛ سپس نور در ۱٫۸s عبور می‌کند و ۴٫۲s می‌ایستد.
+    val shineProgress = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        delay(Motion.ShineDelayMillis.toLong())
+        while (true) {
+            shineProgress.snapTo(0f)
+            shineProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 1800, easing = Motion.WebSheet)
+            )
+            shineProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = Motion.ShineMillis - 1800)
+            )
+        }
+    }
+    Canvas(
+        modifier = modifier.clip(shape)
+    ) {
+        val bandStartX = -size.width * 0.65f + shineProgress.value * size.width * 2.3f
+        drawRect(
+            brush = Brush.linearGradient(
+                colors = listOf(
+                    Color.Transparent,
+                    Color.White.copy(alpha = 0.5f),
+                    Color.Transparent
+                ),
+                start = Offset(bandStartX, 0f),
+                end = Offset(bandStartX + size.width * 0.55f, size.height)
+            ),
+            size = size
+        )
+    }
+}
+
+/**
+ * لرزش زنگ — عین .wiggle مرجع: چرخهٔ ‎4s‎ با تأخیر ‎1.5s‎، چرخش ‎±14°‎
+ * حول مبدأ ‎50% 10%‎ (سه تکان کوتاه در ابتدای هر چرخه).
+ */
+fun Modifier.wiggle(): Modifier = composed {
+    val rotation = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        delay(Motion.WiggleDelayMillis.toLong())
+        while (true) {
+            // پنج تغییر ۱۲۸ms = ۶۴۰ms اولیهٔ چرخهٔ ۴s مرجع.
+            rotation.animateTo(14f, tween(durationMillis = 128, easing = Motion.WebSheet))
+            rotation.animateTo(-14f, tween(durationMillis = 128, easing = Motion.WebSheet))
+            rotation.animateTo(14f, tween(durationMillis = 128, easing = Motion.WebSheet))
+            rotation.animateTo(-14f, tween(durationMillis = 128, easing = Motion.WebSheet))
+            rotation.animateTo(0f, tween(durationMillis = 128, easing = Motion.WebSheet))
+            rotation.animateTo(0f, tween(durationMillis = Motion.WiggleMillis - 640))
+        }
+    }
+    this.graphicsLayer {
+        rotationZ = rotation.value
+    }
+}
+
+/**
+ * بالا و پایین شدن آیکون — عین bob مرجع: ‎translateY(3px)‎ با ‎.6s‎.
+ * در مرجع روی hover است؛ در اندروید برای آیکون‌های اکشن به‌صورت پیوسته
+ * و ملایم اجرا می‌شود تا حس زنده بودن بدهد.
+ */
+fun Modifier.bob(): Modifier = composed {
+    val transition = rememberInfiniteTransition(label = "bob")
+    val offset by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = Motion.BobOffset,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = Motion.BobMillis, easing = Motion.WebEaseInOut),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "bobOffset"
+    )
+    this.graphicsLayer {
+        translationY = offset
+    }
+}
+
+/**
+ * چشمک کرسر مبلغ — عین blink مرجع: ‎1s‎ با steps (روشن/خاموش).
+ * برای نمایش مبلغ در حال تایپ (کی‌پد/فیلد مبلغ) استفاده می‌شود.
+ */
+@Composable
+fun BlinkAlpha(): Float {
+    val alpha = remember { Animatable(1f) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            // steps(1) در CSS: بدون گرادیان، فقط خاموش/روشن در هر ۵۰۰ms.
+            alpha.animateTo(0f, tween(durationMillis = 1))
+            delay(Motion.BlinkMillis / 2L)
+            alpha.animateTo(1f, tween(durationMillis = 1))
+            delay(Motion.BlinkMillis / 2L)
+        }
+    }
+    return alpha.value
+}
+
+/** کارت استاندارد — معادل .card در مرجع: شعاع ۲۵، با موج درخشش اختیاری. */
 @Composable
 fun AppCard(
     modifier: Modifier = Modifier,
@@ -124,23 +263,29 @@ fun AppCard(
     borderColor: Color = LocalAppColors.current.border,
     elevation: Dp = 2.dp,
     contentPadding: PaddingValues = PaddingValues(Dimens.CardPadding),
+    shine: Boolean = false,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val colors = LocalAppColors.current
-    Surface(
-        modifier = modifier,
-        shape = shape,
-        color = containerColor,
-        contentColor = colors.text,
-        border = BorderStroke(1.dp, borderColor),
-        shadowElevation = elevation,
-        tonalElevation = 0.dp
-    ) {
-        Column(modifier = Modifier.padding(contentPadding), content = content)
+    Box(modifier = modifier) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = shape,
+            color = containerColor,
+            contentColor = colors.text,
+            border = BorderStroke(1.dp, borderColor),
+            shadowElevation = elevation,
+            tonalElevation = 0.dp
+        ) {
+            Column(modifier = Modifier.padding(contentPadding), content = content)
+        }
+        if (shine) {
+            ShineOverlay(shape = shape, modifier = Modifier.matchParentSize())
+        }
     }
 }
 
-/** برچسب گرد کوچک — معادل .badge */
+/** برچسب کوچک — معادل پیل درصد مرجع: شعاع ۸، ارتفاع حدود ۲۲. */
 @Composable
 fun InfoPill(
     text: String,
@@ -151,24 +296,24 @@ fun InfoPill(
 ) {
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(99.dp),
+        shape = RoundedCornerShape(Dimens.RadiusBadge),
         color = background,
         contentColor = tint
     ) {
         Row(
             modifier = Modifier
-                .heightIn(min = 26.dp)
-                .padding(horizontal = 10.dp, vertical = 3.dp),
+                .heightIn(min = 22.dp)
+                .padding(horizontal = 8.dp, vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             if (icon != null) {
-                Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(12.dp))
+                Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(11.dp))
             }
             Text(
                 text = text,
                 style = MaterialTheme.typography.labelMedium.copy(
-                    fontSize = 11.sp,
+                    fontSize = 10.sp,
                     lineHeight = 14.sp,
                     fontWeight = FontWeight.Medium
                 ),
@@ -178,16 +323,25 @@ fun InfoPill(
     }
 }
 
-/** تیتر صفحه — معادل .screen-heading */
+/** تیتر صفحه — ورود با anim-down (از ‎-18px‎، ‏.7s). */
 @Composable
 fun ScreenHeading(
     eyebrow: String,
     title: String,
     subtitle: String? = null,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    entranceKey: String
 ) {
     val colors = LocalAppColors.current
-    Column(modifier = modifier.fillMaxWidth()) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .webEnter(
+                entranceKey = entranceKey,
+                durationMillis = Motion.DownMillis,
+                fromY = (-Motion.DownOffset).dp
+            )
+    ) {
         Text(text = eyebrow, style = MaterialTheme.typography.labelSmall, color = colors.text3)
         Text(
             text = title,
@@ -275,19 +429,26 @@ fun StockProgress(
 
 enum class StockLevel { OK, WARN, DANGER }
 
-/** حالت خالی — معادل .empty-state */
+/** حالت خالی — ورود با anim-pop (مقیاس ‎.3‎، ‏.55s). */
 @Composable
 fun EmptyState(
     icon: ImageVector,
     message: String,
     modifier: Modifier = Modifier,
-    hint: String? = null
+    hint: String? = null,
+    entranceKey: String
 ) {
     val colors = LocalAppColors.current
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(vertical = 28.dp, horizontal = 12.dp),
+            .padding(vertical = 28.dp, horizontal = 12.dp)
+            .webEnter(
+                entranceKey = entranceKey,
+                durationMillis = Motion.PopMillis,
+                fromScale = Motion.PopScale,
+                easing = Motion.WebPop
+            ),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
@@ -314,20 +475,20 @@ fun EmptyState(
     }
 }
 
-/** کاشی آیکون‌دار — معادل .item-icon و .tile-icon */
+/** کاشی آیکون‌دار — معادل .tx-icon مرجع: شعاع ۱۰. */
 @Composable
 fun IconTile(
     icon: ImageVector,
     modifier: Modifier = Modifier,
-    size: Dp = 39.dp,
-    iconSize: Dp = 18.dp,
+    size: Dp = 33.dp,
+    iconSize: Dp = 17.dp,
     tint: Color = LocalAppColors.current.tileFg,
     background: Color = LocalAppColors.current.tileBg,
     borderColor: Color = LocalAppColors.current.border
 ) {
     Surface(
         modifier = modifier.size(size),
-        shape = RoundedCornerShape(if (size >= 40.dp) 13.dp else 10.dp),
+        shape = RoundedCornerShape(Dimens.RadiusTxIcon),
         color = background,
         contentColor = tint,
         border = BorderStroke(1.dp, borderColor)

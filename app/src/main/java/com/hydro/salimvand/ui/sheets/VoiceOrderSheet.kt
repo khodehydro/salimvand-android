@@ -58,7 +58,11 @@ import com.hydro.salimvand.ui.components.AppTextField
 import com.hydro.salimvand.ui.components.QuantityStepper
 import com.hydro.salimvand.ui.components.SheetHeader
 import com.hydro.salimvand.ui.components.SquareIconButton
+import com.hydro.salimvand.ui.components.bouncyClick
+import com.hydro.salimvand.ui.components.webEnter
+import com.hydro.salimvand.ui.theme.Dimens
 import com.hydro.salimvand.ui.theme.LocalAppColors
+import com.hydro.salimvand.ui.theme.Motion
 import com.hydro.salimvand.util.fa
 import com.hydro.salimvand.util.moneyRial
 
@@ -500,7 +504,16 @@ private fun GeminiKeyCard(
     var showField by remember { mutableStateOf(!geminiKeySet) }
     var keyInput by remember { mutableStateOf("") }
     if (showField) {
-        AppCard(modifier = Modifier.fillMaxWidth()) {
+        AppCard(
+            modifier = Modifier
+                .fillMaxWidth()
+                .webEnter(
+                    entranceKey = "voice-order:gemini-settings",
+                    durationMillis = Motion.SlideMillis,
+                    fromX = Motion.SlideOffset.dp
+                ),
+            shape = RoundedCornerShape(Dimens.RadiusControl)
+        ) {
             Text(
                 text = if (geminiKeySet) "تغییر کلید Gemini" else "کلید Gemini تنظیم نشده است",
                 style = MaterialTheme.typography.titleSmall,
@@ -570,7 +583,17 @@ private fun GeminiKeyCard(
 private fun DraftRow(line: AppState.VoiceDraftLine, onRemove: () -> Unit) {
     val colors = LocalAppColors.current
     val product = line.selectedProduct
-    AppCard(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(10.dp)) {
+    AppCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .webEnter(
+                entranceKey = "voice-order:draft:${line.id}",
+                durationMillis = Motion.SlideMillis,
+                fromX = Motion.SlideOffset.dp
+            ),
+        shape = RoundedCornerShape(Dimens.RadiusControl),
+        contentPadding = PaddingValues(10.dp)
+    ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
@@ -621,7 +644,16 @@ private fun ReviewCard(
     val colors = LocalAppColors.current
     val product = line.selectedProduct
     val showCandidates = line.needsPick || (expanded && line.candidates.isNotEmpty())
-    AppCard(modifier = Modifier.fillMaxWidth()) {
+    AppCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .webEnter(
+                entranceKey = "voice-order:review:${line.id}",
+                durationMillis = Motion.SlideMillis,
+                fromX = Motion.SlideOffset.dp
+            ),
+        shape = RoundedCornerShape(Dimens.RadiusControl)
+    ) {
         Text(
             text = "شنیده شد: «${line.spoken}»",
             style = MaterialTheme.typography.labelSmall,
@@ -716,14 +748,14 @@ private fun ReviewCard(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(RoundedCornerShape(Dimens.RadiusControl))
                         .background(if (selected) colors.infoSoft else colors.surface2)
                         .border(
                             width = 1.dp,
                             color = if (selected) colors.brand500 else Color.Transparent,
-                            shape = RoundedCornerShape(10.dp)
+                            shape = RoundedCornerShape(Dimens.RadiusControl)
                         )
-                        .clickable { onSelect(candidateIndex) }
+                        .bouncyClick(scale = 0.9f) { onSelect(candidateIndex) }
                         .padding(horizontal = 10.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {

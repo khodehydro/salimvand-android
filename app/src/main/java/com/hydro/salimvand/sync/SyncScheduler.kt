@@ -9,6 +9,7 @@ import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
+import com.hydro.salimvand.data.FastDemo
 import java.util.concurrent.TimeUnit
 
 /** زمان‌بندی اجرای همگام‌سازی */
@@ -23,6 +24,7 @@ object SyncScheduler {
 
     /** بلافاصله بعد از ثبت یک عملیات جدید صدا زده می‌شود */
     fun enqueueImmediate(context: Context) {
+        if (FastDemo.isEnabled(context)) return
         val request = OneTimeWorkRequestBuilder<SyncWorker>()
             .setConstraints(constraints)
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
@@ -33,6 +35,7 @@ object SyncScheduler {
 
     /** همگام‌سازی دوره‌ای (هر ۱۵ دقیقه در صورت اتصال به اینترنت) */
     fun enqueuePeriodic(context: Context) {
+        if (FastDemo.isEnabled(context)) return
         val request = PeriodicWorkRequestBuilder<SyncWorker>(15, TimeUnit.MINUTES)
             .setConstraints(constraints)
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 1, TimeUnit.MINUTES)

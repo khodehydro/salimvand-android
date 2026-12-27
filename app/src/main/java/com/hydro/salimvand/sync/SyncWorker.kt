@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
+import com.hydro.salimvand.data.FastDemo
 import com.hydro.salimvand.data.ServiceLocator
 import com.hydro.salimvand.data.remote.ApiException
 import kotlinx.coroutines.CancellationException
@@ -17,7 +18,9 @@ import kotlinx.coroutines.CancellationException
 class SyncWorker(appContext: Context, params: WorkerParameters) : CoroutineWorker(appContext, params) {
 
     override suspend fun doWork(): Result {
-        if (!ServiceLocator.isReady()) return Result.success()
+        if (FastDemo.isEnabled(applicationContext) || !ServiceLocator.isReady()) {
+            return Result.success()
+        }
         val repository = ServiceLocator.repository()
         return try {
             repository.syncOnce()
