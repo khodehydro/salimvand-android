@@ -1335,7 +1335,6 @@ private fun CategoryContactCard(
         selected = selected,
         onClick = onClick,
         entranceIndex = ((entranceDelayMillis - 550) / 120).coerceAtLeast(0),
-        width = 85.5.dp,
         entranceKey = "products:category:${category.id}"
     )
 }

@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -372,7 +373,7 @@ fun TxRow(
     }
 }
 
-/** چیپ مخاطب/دسته — عرض ۸۵٫۵، ارتفاع ۴۵ و شعاع ۱۱ عین .chip مرجع. */
+/** چیپ مخاطب/دسته — حداقل عرض ۸۵٫۵، ارتفاع ۴۵ و شعاع ۱۱؛ با متن بلند گسترده می‌شود. */
 @Composable
 fun ContactChip(
     name: String,
@@ -389,7 +390,7 @@ fun ContactChip(
     val shape = RoundedCornerShape(Dimens.RadiusChip)
     Row(
         modifier = modifier
-            .width(width)
+            .widthIn(min = width)
             .height(45.dp)
             .clip(shape)
             .background(if (selected) colors.primary else colors.surface2)
@@ -423,7 +424,7 @@ fun ContactChip(
             )
         }
         Spacer(modifier = Modifier.width(8.dp))
-        Column(modifier = Modifier.weight(1f)) {
+        Column {
             Text(
                 text = name,
                 style = MaterialTheme.typography.labelMedium.copy(
