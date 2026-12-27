@@ -2041,20 +2041,7 @@ class SyncRepository(
             stuck.forEach { op ->
                 val remote = statuses[op.operationId]
                 val status = remote?.status?.lowercase()
-                val result = remote?.result?.toString()
-                syncDao.update(
-                    op.copy(
-                        status = when (status) {
-                            "applied" -> ApiConfig.STATUS_APPLIED
-                            "conflict" -> ApiConfig.STATUS_CONFLICT
-                            "failed" -> ApiConfig.STATUS_FAILED
-                            else -> ApiConfig.STATUS_PENDING
-                        },
-                        resultJson = result ?: op.resultJson,
-                        nextRetryAt = 0,
-                        updatedAt = now
-                    )
-                )
+                syncDao.update(recoverStuckOperationEntity(op, remote, now))
                 // Crash ممکن است دقیقاً بعد از پاسخ سرور رخ دهد. Status=applied
                 // کافی نیست؛ نتیجه باید روی Draft/شناسهٔ محصول محلی هم اعمال شود.
                 if (status == "applied") onApplied(op, null, remote?.result)
