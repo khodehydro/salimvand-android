@@ -76,7 +76,6 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -531,23 +530,6 @@ fun ProductsScreen(
     val effectiveSummary = state.inventorySummary ?: derivedSummary
     val fallbackReady = state.dataLoaded && state.inventorySummarySettled
 
-    // سرچ sticky در edge-to-edge به بالای viewport می‌چسبد؛ هنگام رسیدن به
-    // status bar، offset فقط ظاهر را پایین می‌برد و height/padding جریان عادی را عوض نمی‌کند.
-    val density = LocalDensity.current
-    val statusBarTopPx = WindowInsets.statusBars.getTop(density)
-    val searchStickyOffset by remember(listState, statusBarTopPx) {
-        derivedStateOf {
-            val searchOffset = listState.layoutInfo.visibleItemsInfo
-                .firstOrNull { item -> item.key == "search" }
-                ?.offset
-            if (searchOffset == null || searchOffset > statusBarTopPx) {
-                0
-            } else {
-                statusBarTopPx - searchOffset
-            }
-        }
-    }
-
     // بدون پس‌زمینهٔ مات: سطح واحدِ هدر+پوسته در AppRoot کشیده می‌شود و
     // پس‌زمینهٔ بدنه هم در ریشهٔ AppRoot است؛ رنگِ اینجا پوسته را می‌پوشاند
     Column(
@@ -811,8 +793,7 @@ fun ProductsScreen(
                 stickyHeader(key = "search") {
                     Column(
                         modifier = Modifier
-                            .offset { IntOffset(x = 0, y = searchStickyOffset) }
-                            .zIndex(1f)
+                            .statusBarAwareStickyOffset(listState = listState, headerKey = "search")
                             .fillMaxWidth()
                             .background(colors.background)
                             .padding(horizontal = Dimens.ScreenPadding)
@@ -1127,6 +1108,42 @@ fun ProductsScreen(
             }
         )
     }
+}
+
+/**
+ * هدر sticky را پایین status bar نگه می‌دارد، بدون اینکه padding جریان عادی لیست تغییر کند.
+ * offsetِ status bar و موقعیت آیتم جست‌وجو در فاز placement خوانده می‌شوند تا با
+ * تغییر density/size کهنه نمانند و اسکرول فقط layout هدر را invalid کند.
+ */
+@Composable
+private fun Modifier.statusBarAwareStickyOffset(
+    listState: LazyListState,
+    headerKey: Any
+): Modifier {
+    // getterِ statusBars composable است؛ شیء inset را اینجا می‌گیریم و فقط
+    // مقدار pixel را در فاز placement می‌خوانیم.
+    val statusBars = WindowInsets.statusBars
+    val searchOffsetState = remember(listState, headerKey) {
+        derivedStateOf {
+            listState.layoutInfo.visibleItemsInfo
+                .firstOrNull { item -> item.key == headerKey }
+                ?.offset
+        }
+    }
+    return this
+        .offset {
+            // هر دو read در placement انجام می‌شوند؛ density واقعی همین layout
+            // استفاده می‌شود و اسکرول composition هدر را دوباره اجرا نمی‌کند.
+            val statusBarTopPx = statusBars.getTop(this)
+            val offset = searchOffsetState.value
+            val stickyOffset = if (offset == null || offset > statusBarTopPx) {
+                0
+            } else {
+                statusBarTopPx - offset
+            }
+            IntOffset(x = 0, y = stickyOffset)
+        }
+        .zIndex(1f)
 }
 
 /** ردیف پایین فهرست نتایج آنلاین: دریافت خودکار صفحهٔ بعد با تلاش دوبارهٔ دستی روی خطا */
