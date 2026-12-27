@@ -107,8 +107,8 @@ class ApiService(private val store: SecureStore) {
         }
         // پاسخ میانی 401 را می‌خوانیم و می‌بندیم؛ response نهایی توسط caller
         // خوانده و با recordResponse حساب می‌شود تا دوبار request نشمرد.
-        val firstBytes = withContext(Dispatchers.IO) {
-            first.use { it.body?.bytes().orEmpty() }
+        val firstBytes: ByteArray = withContext(Dispatchers.IO) {
+            first.use { response -> response.body?.bytes() ?: ByteArray(0) }
         }
         SyncMetrics.current()?.recordResponse(firstBytes.size.toLong())
         return attempt(store.accessToken)
@@ -132,7 +132,7 @@ class ApiService(private val store: SecureStore) {
         // بلافاصله بدنه را در IO می‌خوانیم تا هیچ‌کس روی Main به .body.string() دست نزند.
         val (code, raw, bodyBytes) = withContext(Dispatchers.IO) {
             response.use { resp ->
-                val bytes = resp.body?.bytes().orEmpty()
+                val bytes: ByteArray = resp.body?.bytes() ?: ByteArray(0)
                 Triple(resp.code, String(bytes, Charsets.UTF_8), bytes.size)
             }
         }
@@ -306,7 +306,7 @@ class ApiService(private val store: SecureStore) {
                 .build()
             val (code, raw, responseBytes) = withContext(Dispatchers.IO) {
                 execute(request).use { resp ->
-                    val bytes = resp.body?.bytes().orEmpty()
+                    val bytes: ByteArray = resp.body?.bytes() ?: ByteArray(0)
                     Triple(resp.code, String(bytes, Charsets.UTF_8), bytes.size)
                 }
             }
@@ -611,7 +611,7 @@ class ApiService(private val store: SecureStore) {
             }
             resp.use { r ->
                 val code = r.code
-                val bytes = r.body?.bytes().orEmpty()
+                val bytes: ByteArray = r.body?.bytes() ?: ByteArray(0)
                 val bodyStr = String(bytes, Charsets.UTF_8)
                 val totalMs = (System.nanoTime() - startedAt) / 1_000_000
                 logTiming(
