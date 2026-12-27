@@ -25,8 +25,8 @@ class MainActivity : ComponentActivity() {
         // هیچ flash سفید یا صفحهٔ خالی دیده نشود.
         installSplashScreen()
         super.onCreate(savedInstanceState)
-        // نمای سریع قبل از ساخت Room/SecureStore/WorkManager انتخاب می‌شود؛
-        // بنابراین مسیر کند دیباگ معمولی در این حالت اجرا نمی‌شود.
+        // حالت offline runtime قبل از ساخت Room/SecureStore/WorkManager انتخاب می‌شود.
+        // variant fastDemo با دادهٔ واقعی از مسیر عادی initialization عبور می‌کند.
         val fastDemo = FastDemo.isEnabled(this)
         if (!fastDemo) {
             ServiceLocator.init(this)

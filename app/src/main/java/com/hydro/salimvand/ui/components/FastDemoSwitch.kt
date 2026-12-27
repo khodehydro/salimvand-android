@@ -14,7 +14,7 @@ import androidx.compose.ui.unit.dp
 import com.hydro.salimvand.data.FastDemo
 import com.hydro.salimvand.sync.SyncScheduler
 
-/** سوئیچ نمای سریع؛ بازسازی Activity باعث می‌شود initialization قبل از ساخت UI انتخاب شود. */
+/** سوئیچ offline در buildهای معمولی؛ در variant با دادهٔ واقعی فقط برچسب نمایش داده می‌شود. */
 @Composable
 fun FastDemoSwitch(
     enabled: Boolean,
@@ -22,6 +22,15 @@ fun FastDemoSwitch(
     compact: Boolean = false
 ) {
     val context = LocalContext.current
+    if (FastDemo.isRealDataBuild) {
+        // این variant با دادهٔ واقعی سرور کار می‌کند و نباید سوییچ offline داشته باشد.
+        Text(
+            text = if (compact) "دادهٔ واقعی" else "fastDemo · دادهٔ واقعی سرور",
+            modifier = modifier,
+            style = MaterialTheme.typography.labelSmall
+        )
+        return
+    }
     TextButton(
         onClick = {
             val nextEnabled = !enabled
