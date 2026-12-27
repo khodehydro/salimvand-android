@@ -26,9 +26,11 @@ import com.hydro.salimvand.data.CartLine
 import com.hydro.salimvand.data.InventorySummary
 import com.hydro.salimvand.data.StockTransaction
 import com.hydro.salimvand.data.PriceHistoryEntry
+import com.hydro.salimvand.data.remote.BrandCreateRequest
 import com.hydro.salimvand.data.remote.CategoryCreateRequest
 import com.hydro.salimvand.data.remote.CategoryDto
 import com.hydro.salimvand.data.remote.ChangeDto
+import com.hydro.salimvand.data.remote.SupplierCreateRequest
 import com.hydro.salimvand.data.remote.CustomerDto
 import com.hydro.salimvand.data.remote.EntityMapper
 import com.hydro.salimvand.data.remote.InventoryDto
@@ -2427,6 +2429,44 @@ class SyncRepository(
         entity
     }
 
+    /**
+     * ایجاد آنلاین برند و upsert فوری پاسخ در کش. این عملیات هرگز به صف sync
+     * اضافه نمی‌شود؛ خطای شبکه نیز به معنی ثبت آفلاین نیست.
+     */
+    suspend fun createBrand(
+        name: String,
+        expectedAccountKey: String? = store.accountKey
+    ): com.hydro.salimvand.data.local.BrandEntity = withAccountTransition(expectedAccountKey) {
+        val raw = api.createBrand(BrandCreateRequest(name = name.trim()))
+        val entity = EntityMapper.brand(raw, System.currentTimeMillis())
+        check(entity.id.isNotBlank() && entity.name.isNotBlank()) {
+            "پاسخ ایجاد برند شامل شناسه یا نام نبود."
+        }
+        catalogDao.upsertBrands(listOf(entity))
+        entity
+    }
+
+    /** ایجاد آنلاین تأمین‌کننده؛ seller و حالت آفلاین به صف نمی‌روند. */
+    suspend fun createSupplier(
+        name: String,
+        mobile: String? = null,
+        phone: String? = null,
+        expectedAccountKey: String? = store.accountKey
+    ): com.hydro.salimvand.data.local.SupplierEntity = withAccountTransition(expectedAccountKey) {
+        val request = SupplierCreateRequest(
+            name = name.trim(),
+            mobile = mobile?.trim()?.takeIf { it.isNotBlank() },
+            phone = phone?.trim()?.takeIf { it.isNotBlank() }
+        )
+        val raw = api.createSupplier(request)
+        val entity = EntityMapper.supplier(raw)
+        check(entity.id.isNotBlank() && entity.name.isNotBlank()) {
+            "پاسخ ایجاد تأمین‌کننده شامل شناسه یا نام نبود."
+        }
+        catalogDao.upsertSuppliers(listOf(entity))
+        entity
+    }
+
     /** آمار کل انبار (برای کارت بالای تب محصولات) */
     suspend fun fetchInventorySummary(): InventorySummary? = try {
         EntityMapper.inventorySummary(api.inventorySummary())
@@ -2693,6 +2733,10 @@ class SyncRepository(
             cached
         }
     }
+
+    /** خواندن لینک فعال با GET؛ این مسیر لینک قبلی را باطل نمی‌کند. */
+    suspend fun getInvoicePublicLink(invoiceId: String): InvoicePublicLink? =
+        api.getInvoicePublicLink(invoiceId)
 
     /**
      * صدور لینک عمومی فاکتور یک درخواست فوری و آنلاین است، نه یک Sync operation.

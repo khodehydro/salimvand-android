@@ -387,6 +387,14 @@ class ApiService(private val store: SecureStore) {
     suspend fun createCategory(request: CategoryCreateRequest): JsonObject =
         post<JsonObject, CategoryCreateRequest>(ApiConfig.CATEGORIES, request)
 
+    /** ایجاد آنلاین برند؛ پاسخ data همان آبجکت برند سروری است. */
+    suspend fun createBrand(request: BrandCreateRequest): JsonObject =
+        post<JsonObject, BrandCreateRequest>(ApiConfig.BRANDS, request)
+
+    /** ایجاد آنلاین تأمین‌کننده؛ فیلدهای خالی optional حذف می‌شوند. */
+    suspend fun createSupplier(request: SupplierCreateRequest): JsonObject =
+        post<JsonObject, SupplierCreateRequest>(ApiConfig.SUPPLIERS, request)
+
     /** انتشار محصول در کانال‌های تلگرام و بله؛ endpoint مطابق پنل وب است. */
     suspend fun publishProduct(productId: String): ProductPublishResult {
         val raw = responseBodyOrThrow(
@@ -539,24 +547,35 @@ class ApiService(private val store: SecureStore) {
     }
 
     /**
-     * لینک کوتاهِ قابل ارسال به مشتری را از سرور می‌گیرد.
-     * پاسخ‌های فاکتور عمداً token/link را برنمی‌گردانند؛ این endpoint تنها راه
-     * رسمی گرفتن short code است و فراخوانی مجددش لینک قبلی را باطل می‌کند.
+     * فقط لینک فعالِ قبلی را می‌خواند. GET هرگز لینک را rotate نمی‌کند و در
+     * صورت نبود لینک فعال null برمی‌گرداند؛ caller باید صدور صریح را جدا کند.
+     */
+    suspend fun getInvoicePublicLink(invoiceId: String): InvoicePublicLink? {
+        val raw = responseBodyOrThrow(
+            call(ApiConfig.url(ApiConfig.invoiceLink(invoiceId)), "GET", null)
+        )
+        return InvoicePublicLinkMapper.fromResponse(
+            invoiceId,
+            json.parseToJsonElement(raw.ifBlank { "{}" })
+        )
+    }
+
+    /**
+     * صدور/چرخش صریح لینک عمومی. POST لینک قبلی را باطل می‌کند؛ بنابراین این
+     * متد فقط از مسیر «ساخت/لینک جدید» با تأیید کاربر صدا زده می‌شود.
      */
     suspend fun createInvoicePublicLink(invoiceId: String): InvoicePublicLink {
         val raw = responseBodyOrThrow(
             call(ApiConfig.url(ApiConfig.invoiceLink(invoiceId)), "POST", "{}")
         )
-        val node = dataNode(json.parseToJsonElement(raw.ifBlank { "{}" })) as? JsonObject
-        val shortCode = node?.let { JsonPick.text(it, "publicShortCode") }?.trim()
-        if (shortCode.isNullOrBlank()) {
+        val link = InvoicePublicLinkMapper.fromResponse(
+            invoiceId,
+            json.parseToJsonElement(raw.ifBlank { "{}" })
+        )
+        if (link == null) {
             throw ApiException(200, "پاسخ سرور شامل لینک عمومی فاکتور نبود")
         }
-        return InvoicePublicLink(
-            invoiceId = invoiceId,
-            url = ApiConfig.publicInvoiceUrl(shortCode),
-            expiresAt = node.let { JsonPick.text(it, "linkExpiresAt") }
-        )
+        return link
     }
 
     /**

@@ -36,6 +36,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.hydro.salimvand.data.LocationOrder
 import com.hydro.salimvand.data.ProductSort
 import com.hydro.salimvand.data.Shelf
 import com.hydro.salimvand.data.StockFilter
@@ -124,7 +125,7 @@ fun ProductFilterDialog(
 
     val shelfChoices = buildList {
         add(FilterChoice("all", "همهٔ قفسه‌ها"))
-        shelves.filter { it.isTransferTarget }.forEach { shelf ->
+        LocationOrder.sortFlat(shelves).filter { it.isTransferTarget }.forEach { shelf ->
             // مقدار انتخابی برای سرور شناسهٔ مکان است؛ demo بدون id با key می‌ماند.
             val value = shelf.id.ifBlank { shelf.key }
             if (value.isNotBlank()) {

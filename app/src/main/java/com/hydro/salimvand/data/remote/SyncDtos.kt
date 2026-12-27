@@ -110,6 +110,16 @@ data class CategoryCreateRequest(
 )
 
 @Serializable
+data class BrandCreateRequest(val name: String)
+
+@Serializable
+data class SupplierCreateRequest(
+    val name: String,
+    val mobile: String? = null,
+    val phone: String? = null
+)
+
+@Serializable
 data class CategoryDto(
     val id: String = "",
     val name: String = "",

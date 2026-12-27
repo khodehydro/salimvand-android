@@ -55,7 +55,18 @@ object ApiConfig {
     const val LOCATIONS = "/locations"
     const val PRODUCTS = "/products"
     const val CATEGORIES = "/categories"
+    const val BRANDS = "/brands"
     const val SUPPLIERS = "/suppliers"
+
+    /** ایجاد مرجع داده آنلاین؛ update/delete همچنان فقط برای مدیر است. */
+    val BRAND_CREATE_ROLES = setOf("super_admin", "manager", "warehouse", "accountant", "seller")
+    val SUPPLIER_CREATE_ROLES = setOf("super_admin", "manager", "accountant", "warehouse")
+
+    fun isBrandCreateRoleAllowed(role: String?): Boolean =
+        role.isNullOrBlank() || role.trim().lowercase() in BRAND_CREATE_ROLES
+
+    fun isSupplierCreateRoleAllowed(role: String?): Boolean =
+        role.isNullOrBlank() || role.trim().lowercase() in SUPPLIER_CREATE_ROLES
 
     /** انتشار محصول در تلگرام و بله: POST /products/{id}/publish */
     fun productPublish(productId: String): String = "/products/$productId/publish"

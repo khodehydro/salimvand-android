@@ -14,6 +14,8 @@ import com.hydro.salimvand.data.CategoryIcon
 import com.hydro.salimvand.data.InvoiceDraftView
 import com.hydro.salimvand.data.InvoicePublicLink
 import com.hydro.salimvand.data.InventorySummary
+import com.hydro.salimvand.data.LocationOrder
+import com.hydro.salimvand.data.ReferenceCreateRules
 import com.hydro.salimvand.data.PendingLocalWork
 import com.hydro.salimvand.data.AccountSwitchBlockedException
 import com.hydro.salimvand.data.ProductStatus
@@ -173,6 +175,14 @@ class AppState(
         private set
     var categoryError by mutableStateOf<String?>(null)
         private set
+    var brandCreating by mutableStateOf(false)
+        private set
+    var brandError by mutableStateOf<String?>(null)
+        private set
+    var supplierCreating by mutableStateOf(false)
+        private set
+    var supplierError by mutableStateOf<String?>(null)
+        private set
     var shelvesFromServer by mutableStateOf(fastDemo)
         private set
 
@@ -217,13 +227,23 @@ class AppState(
     var invoiceReturnSubmitting by mutableStateOf(false)
         private set
 
+    // ---------- احراز هویت ----------
+    private val storeOrNull: SecureStore?
+        get() = if (!fastDemo && ServiceLocator.isReady()) ServiceLocator.store() else null
+
     /** برای نمایش action مرجوعی فقط به نقش‌های مجاز؛ نقش ناشناخته تا GET /me قفل نمی‌شود. */
     val canReturnInvoices: Boolean
         get() = ApiConfig.isInvoiceReturnRoleAllowed(storeOrNull?.userRole)
 
+    val canCreateBrand: Boolean
+        get() = ApiConfig.isBrandCreateRoleAllowed(storeOrNull?.userRole)
+
+    val canCreateSupplier: Boolean
+        get() = ApiConfig.isSupplierCreateRoleAllowed(storeOrNull?.userRole)
+
     /**
-     * لینک‌های عمومی فقط در RAM نگه داشته می‌شوند. endpoint سرور هر بار لینک قبلی
-     * را باطل می‌کند، پس یک بار ساختن برای هر فاکتور در طول نشست کافی است.
+     * لینک‌های عمومی فقط در RAM نگه داشته می‌شوند. خواندن با GET امن است؛
+     * فقط صدور/چرخش صریح با POST لینک قبلی را باطل می‌کند.
      */
     private val invoicePublicLinks = mutableStateMapOf<String, InvoicePublicLink>()
     private val invoicePublicLinkLoadingIds = mutableStateListOf<String>()
@@ -399,9 +419,6 @@ class AppState(
         private set
 
     // ---------- احراز هویت ----------
-    private val storeOrNull: SecureStore?
-        get() = if (!fastDemo && ServiceLocator.isReady()) ServiceLocator.store() else null
-
     private val repositoryOrNull: SyncRepository?
         get() = if (!fastDemo && ServiceLocator.isReady()) ServiceLocator.repository() else null
 
@@ -690,6 +707,114 @@ class AppState(
             } finally {
                 // این flag حالتِ UI است و نباید با تغییر حساب در حالت in-flight بماند.
                 categoryCreating = false
+            }
+        }
+    }
+
+    fun clearBrandError() {
+        brandError = null
+    }
+
+    fun clearSupplierError() {
+        supplierError = null
+    }
+
+    /**
+     * ایجاد آنلاین برند، مشابه دسته. نتیجهٔ سرور در state و Room می‌نشیند و
+     * هیچ Command یا آیتمی به صف آفلاین اضافه نمی‌شود.
+     */
+    fun createBrand(name: String, onSuccess: (Brand) -> Unit = {}) {
+        val validationError = ReferenceCreateRules.validateBrand(name)
+        if (validationError != null) {
+            brandError = validationError
+            return
+        }
+        if (!canCreateBrand) {
+            brandError = "نقش کاربری شما اجازهٔ ایجاد برند ندارد."
+            return
+        }
+        val repository = repositoryOrNull
+        if (repository == null) {
+            brandError = ReferenceCreateRules.OFFLINE_MESSAGE
+            return
+        }
+        if (brandCreating) return
+        brandCreating = true
+        brandError = null
+        val expectedAccountKey = repository.accountKeySnapshot
+        scope.launch {
+            try {
+                val entity = repository.createBrand(
+                    name = name,
+                    expectedAccountKey = expectedAccountKey
+                )
+                if (repository.accountKeySnapshot != expectedAccountKey) return@launch
+                val created = Brand(id = entity.id, name = entity.name)
+                val index = brands.indexOfFirst { it.id == created.id }
+                if (index >= 0) brands[index] = created else brands.add(created)
+                onSuccess(created)
+                showToast("برند «${created.name}» ایجاد شد.", ToastKind.Success)
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                if (repository.accountKeySnapshot == expectedAccountKey) {
+                    brandError = referenceError(e, "ایجاد برند ناموفق بود؛ دوباره تلاش کنید.")
+                }
+            } finally {
+                brandCreating = false
+            }
+        }
+    }
+
+    /**
+     * ایجاد آنلاین تأمین‌کننده. seller مجاز نیست و در حالت آفلاین نیز هیچ
+     * عملیات همگام‌سازی ساخته نمی‌شود.
+     */
+    fun createSupplier(
+        name: String,
+        mobile: String? = null,
+        phone: String? = null,
+        onSuccess: (Supplier) -> Unit = {}
+    ) {
+        val normalizedMobile = ReferenceCreateRules.normalizeMobile(mobile)
+        val validationError = ReferenceCreateRules.validateSupplier(name, normalizedMobile, phone)
+        if (validationError != null) {
+            supplierError = validationError
+            return
+        }
+        if (!canCreateSupplier) {
+            supplierError = ReferenceCreateRules.SUPPLIER_ROLE_MESSAGE
+            return
+        }
+        val repository = repositoryOrNull
+        if (repository == null) {
+            supplierError = ReferenceCreateRules.OFFLINE_MESSAGE
+            return
+        }
+        if (supplierCreating) return
+        supplierCreating = true
+        supplierError = null
+        val expectedAccountKey = repository.accountKeySnapshot
+        scope.launch {
+            try {
+                val entity = repository.createSupplier(
+                    name = name,
+                    mobile = normalizedMobile.ifBlank { null },
+                    phone = phone?.trim()?.ifBlank { null },
+                    expectedAccountKey = expectedAccountKey
+                )
+                if (repository.accountKeySnapshot != expectedAccountKey) return@launch
+                val created = Supplier(id = entity.id, name = entity.name)
+                val index = suppliers.indexOfFirst { it.id == created.id }
+                if (index >= 0) suppliers[index] = created else suppliers.add(created)
+                onSuccess(created)
+                showToast("تأمین‌کنندهٔ «${created.name}» ایجاد شد.", ToastKind.Success)
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                if (repository.accountKeySnapshot == expectedAccountKey) {
+                    supplierError = referenceError(e, "ایجاد تأمین‌کننده ناموفق بود؛ دوباره تلاش کنید.")
+                }
+            } finally {
+                supplierCreating = false
             }
         }
     }
@@ -2370,38 +2495,60 @@ class AppState(
         return true
     }
 
-    /** لینک ساخته‌شده برای این نشست؛ برای جلوگیری از invalidate شدن لینک قبلی دوباره POST نمی‌شود. */
+    private enum class InvoiceLinkRequest { READ, ISSUE, ROTATE }
+
+    /** لینک ساخته/خوانده‌شده برای این نشست؛ کپی و اشتراک هرگز POST نمی‌زنند. */
     fun publicInvoiceLink(invoiceId: String): InvoicePublicLink? = invoicePublicLinks[invoiceId]
 
     fun isInvoicePublicLinkLoading(invoiceId: String): Boolean =
         invoiceId in invoicePublicLinkLoadingIds
 
     /**
-     * دریافت/ساخت لینک کوتاه عمومی. در صورت وجود کشِ حافظه همان لینک برگردانده
-     * می‌شود؛ بنابراین یک لمس تکراری هیچ لینک مشتری را باطل نمی‌کند.
+     * فقط لینک فعالِ قبلی را با GET می‌خواند. اگر سرور لینک ذخیره‌شده ندارد،
+     * onUnavailable فراخوانده می‌شود و هیچ POST یا چرخشی انجام نمی‌شود.
      */
     fun loadInvoicePublicLink(
         invoiceId: String,
+        onUnavailable: () -> Unit = {},
         onReady: (InvoicePublicLink) -> Unit = {}
-    ) = requestInvoicePublicLink(invoiceId, replaceExisting = false, onReady = onReady)
+    ) = requestInvoicePublicLink(
+        invoiceId,
+        InvoiceLinkRequest.READ,
+        onUnavailable,
+        onReady
+    )
 
-    /**
-     * ساخت لینک تازه. طبق قرارداد Backend، POST مجدد لینک قبلی را revoke می‌کند؛
-     * UI فقط پس از تأیید آگاهانهٔ کاربر این متد را صدا می‌زند.
-     */
+    /** صدور اولیهٔ لینک؛ caller فقط پس از تأیید صریح کاربر این متد را صدا می‌زند. */
+    fun issueInvoicePublicLink(
+        invoiceId: String,
+        onReady: (InvoicePublicLink) -> Unit = {}
+    ) = requestInvoicePublicLink(
+        invoiceId,
+        InvoiceLinkRequest.ISSUE,
+        onUnavailable = {},
+        onReady = onReady
+    )
+
+    /** چرخش صریح؛ POST مجدد لینک قبلی را revoke می‌کند. */
     fun regenerateInvoicePublicLink(
         invoiceId: String,
         onReady: (InvoicePublicLink) -> Unit = {}
-    ) = requestInvoicePublicLink(invoiceId, replaceExisting = true, onReady = onReady)
+    ) = requestInvoicePublicLink(
+        invoiceId,
+        InvoiceLinkRequest.ROTATE,
+        onUnavailable = {},
+        onReady = onReady
+    )
 
     private fun requestInvoicePublicLink(
         invoiceId: String,
-        replaceExisting: Boolean,
+        operation: InvoiceLinkRequest,
+        onUnavailable: () -> Unit,
         onReady: (InvoicePublicLink) -> Unit
     ) {
         val id = invoiceId.trim()
         if (id.isBlank()) return
-        if (!replaceExisting) {
+        if (operation == InvoiceLinkRequest.READ) {
             invoicePublicLinks[id]?.let {
                 onReady(it)
                 return
@@ -2409,7 +2556,8 @@ class AppState(
         }
         val repository = repositoryOrNull
         if (repository == null) {
-            showToast("برای ساخت لینک عمومی، اتصال به سرور لازم است.", ToastKind.Error)
+            val action = if (operation == InvoiceLinkRequest.READ) "خواندن" else "ساخت"
+            showToast("برای $action لینک عمومی، اتصال به سرور لازم است.", ToastKind.Error)
             return
         }
         val expectedAccountKey = repository.accountKeySnapshot
@@ -2419,18 +2567,39 @@ class AppState(
         scope.launch {
             try {
                 repository.withAccountTransition(expectedAccountKey) {
-                    val link = createInvoicePublicLink(id)
-                    invoicePublicLinks[id] = link
-                    showToast(
-                        if (replaceExisting) "لینک جدید آماده شد؛ لینک قبلی باطل شد."
-                        else "لینک عمومی فاکتور آماده شد.",
-                        ToastKind.Success
-                    )
-                    onReady(link)
+                    val link = when (operation) {
+                        InvoiceLinkRequest.READ -> getInvoicePublicLink(id)
+                        InvoiceLinkRequest.ISSUE, InvoiceLinkRequest.ROTATE ->
+                            createInvoicePublicLink(id)
+                    }
+                    if (link == null) {
+                        if (operation == InvoiceLinkRequest.READ) {
+                            showToast(
+                                "لینک فعال ذخیره‌شده‌ای پیدا نشد؛ برای صدور لینک جدید از جزئیات فاکتور استفاده کنید.",
+                                ToastKind.Info
+                            )
+                            onUnavailable()
+                        }
+                    } else {
+                        invoicePublicLinks[id] = link
+                        showToast(
+                            when (operation) {
+                                InvoiceLinkRequest.READ -> "لینک عمومی فاکتور خوانده شد."
+                                InvoiceLinkRequest.ISSUE -> "لینک عمومی فاکتور صادر شد."
+                                InvoiceLinkRequest.ROTATE -> "لینک جدید آماده شد؛ لینک قبلی باطل شد."
+                            },
+                            ToastKind.Success
+                        )
+                        onReady(link)
+                    }
                 }
             } catch (e: Exception) {
                 if (repository.accountKeySnapshot == expectedAccountKey) {
-                    val action = if (replaceExisting) "ساخت لینک جدید" else "ساخت لینک"
+                    val action = when (operation) {
+                        InvoiceLinkRequest.READ -> "دریافت لینک"
+                        InvoiceLinkRequest.ISSUE -> "صدور لینک"
+                        InvoiceLinkRequest.ROTATE -> "ساخت لینک جدید"
+                    }
                     showToast("$action فاکتور ناموفق بود: ${errorMessage(e)}", ToastKind.Error)
                 }
             } finally {
@@ -3149,7 +3318,7 @@ class AppState(
         categories.clear()
         categories.addAll(DemoData.categories)
         shelves.clear()
-        shelves.addAll(DemoData.shelves)
+        shelves.addAll(LocationOrder.sortFlat(DemoData.shelves))
         customers.clear()
         customers.addAll(DemoData.customers)
         brands.clear()
@@ -3314,15 +3483,17 @@ class AppState(
                 if (list.isNotEmpty()) {
                     shelves.clear()
                     shelves.addAll(
-                        list.map {
-                            Shelf(
-                                code = it.code.ifBlank { it.name },
-                                name = it.name,
-                                id = it.id,
-                                parentId = it.parentId,
-                                type = it.type
-                            )
-                        }
+                        LocationOrder.sortFlat(
+                            list.map {
+                                Shelf(
+                                    code = it.code,
+                                    name = it.name,
+                                    id = it.id,
+                                    parentId = it.parentId,
+                                    type = it.type
+                                )
+                            }
+                        )
                     )
                     // فقط مکان‌های نوع «قفسه» با شناسهٔ سرور مقصد انتقال‌اند
                     shelvesFromServer = ShelfTargets.hasSelectableShelves(shelves)
@@ -3591,6 +3762,19 @@ class AppState(
             else -> e.serverMessage().ifBlank { e.message.takeIf { it.isNotBlank() } ?: "ورود ناموفق بود." }
         }
         else -> "ارتباط با سرور برقرار نشد؛ اتصال اینترنت را بررسی کنید."
+    }
+
+    private fun referenceError(e: Exception, fallback: String): String = when (e) {
+        is java.io.IOException -> ReferenceCreateRules.OFFLINE_MESSAGE
+        is ApiException -> when (e.statusCode) {
+            401 -> {
+                handleUnauthorized()
+                "نشست منقضی شده؛ دوباره وارد شوید."
+            }
+            400, 403, 409 -> e.serverMessage().ifBlank { errorMessage(e) }
+            else -> errorMessage(e)
+        }
+        else -> e.message?.takeIf { it.isNotBlank() } ?: fallback
     }
 
     private fun errorMessage(e: Exception): String = when (e) {

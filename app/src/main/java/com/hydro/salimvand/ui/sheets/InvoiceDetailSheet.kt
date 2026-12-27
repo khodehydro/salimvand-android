@@ -411,7 +411,8 @@ fun InvoiceDetailContent(state: AppState, invoiceId: String) {
         InvoicePublicLinkCard(
             url = state.publicInvoiceLink(invoice.id)?.url,
             loading = state.isInvoicePublicLinkLoading(invoice.id),
-            onCreate = { state.loadInvoicePublicLink(invoice.id) },
+            onCheck = { state.loadInvoicePublicLink(invoice.id) },
+            onCreate = { state.issueInvoicePublicLink(invoice.id) },
             onRegenerate = { state.regenerateInvoicePublicLink(invoice.id) },
             onCopy = { url ->
                 copyTextToClipboard(context, "لینک فاکتور ${invoice.number}", url)
@@ -498,12 +499,14 @@ fun InvoiceDetailContent(state: AppState, invoiceId: String) {
 private fun InvoicePublicLinkCard(
     url: String?,
     loading: Boolean,
+    onCheck: () -> Unit,
     onCreate: () -> Unit,
     onRegenerate: () -> Unit,
     onCopy: (String) -> Unit
 ) {
     val colors = LocalAppColors.current
     var regenerateConfirmationVisible by remember(url) { mutableStateOf(false) }
+    var createConfirmationVisible by remember(url) { mutableStateOf(false) }
     if (regenerateConfirmationVisible) {
         AlertDialog(
             onDismissRequest = { regenerateConfirmationVisible = false },
@@ -524,6 +527,26 @@ private fun InvoicePublicLinkCard(
             }
         )
     }
+    if (createConfirmationVisible) {
+        AlertDialog(
+            onDismissRequest = { createConfirmationVisible = false },
+            title = { Text("لینک عمومی ساخته شود؟") },
+            text = {
+                Text("این درخواست لینک تازه صادر می‌کند. اگر لینک فعال دیگری وجود داشته باشد، ممکن است باطل شود.")
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        createConfirmationVisible = false
+                        onCreate()
+                    }
+                ) { Text("بله، ساخت لینک") }
+            },
+            dismissButton = {
+                TextButton(onClick = { createConfirmationVisible = false }) { Text("انصراف") }
+            }
+        )
+    }
     AppCard(
         modifier = Modifier.fillMaxWidth(),
         containerColor = colors.softBg,
@@ -541,14 +564,23 @@ private fun InvoicePublicLinkCard(
         Spacer(modifier = Modifier.height(6.dp))
         if (url == null) {
             Text(
-                text = "برای ارسال فاکتور به مشتری، یک لینک کوتاه و امن بسازید.",
+                text = "لینک فعال را با GET بخوانید یا برای صدور صریح لینک جدید اقدام کنید.",
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.text2
             )
             Spacer(modifier = Modifier.height(10.dp))
             AppButton(
+                text = if (loading) "در حال بررسی…" else "بررسی لینک موجود",
+                onClick = onCheck,
+                icon = DropIcons.Search,
+                enabled = !loading,
+                variant = com.hydro.salimvand.ui.components.AppButtonVariant.Soft,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            AppButton(
                 text = if (loading) "در حال ساخت لینک…" else "ساخت لینک برای مشتری",
-                onClick = onCreate,
+                onClick = { createConfirmationVisible = true },
                 icon = DropIcons.Link,
                 enabled = !loading,
                 modifier = Modifier.fillMaxWidth()

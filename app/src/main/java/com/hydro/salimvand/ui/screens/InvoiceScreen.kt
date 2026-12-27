@@ -1214,12 +1214,16 @@ private fun IssuedInvoiceRow(state: AppState, invoice: ServerInvoice, onClick: (
         Spacer(modifier = Modifier.height(8.dp))
         if (publicLink == null) {
             AppButton(
-                text = if (linkLoading) "در حال ساخت لینک مشتری…" else "ساخت و کپی لینک مشتری",
+                text = if (linkLoading) "در حال دریافت لینک مشتری…" else "دریافت و کپی لینک مشتری",
                 onClick = {
-                    state.loadInvoicePublicLink(invoice.id) { link ->
-                        copyTextToClipboard(context, "لینک فاکتور ${invoice.number}", link.url)
-                        state.showToast("لینک فاکتور کپی شد.", ToastKind.Success)
-                    }
+                    state.loadInvoicePublicLink(
+                        invoiceId = invoice.id,
+                        onUnavailable = { state.openInvoiceDetail(invoice.id) },
+                        onReady = { link ->
+                            copyTextToClipboard(context, "لینک فاکتور ${invoice.number}", link.url)
+                            state.showToast("لینک فاکتور کپی شد.", ToastKind.Success)
+                        }
+                    )
                 },
                 icon = DropIcons.Link,
                 enabled = !linkLoading,

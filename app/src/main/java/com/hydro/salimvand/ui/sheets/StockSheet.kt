@@ -460,7 +460,8 @@ private fun ShelfDestinationPicker(
 
     // انبار خودش مقصد انتقال نیست؛ بقیهٔ انواع مکان (قفسه/راهرو/طبقه/جعبه) مقصدند.
     // هیچ سقف/فیلتر دیگری اعمال نمی‌شود تا فهرست با فرم ایجاد محصول یکی باشد.
-    val locations = state.shelves.filter { it.isTransferTarget }
+    val locations = com.hydro.salimvand.data.LocationOrder.sortFlat(state.shelves)
+        .filter { it.isTransferTarget }
     val warehouseNames = state.shelves
         .filter { it.isWarehouse }
         .associate { it.id to it.name.ifBlank { it.code } }
