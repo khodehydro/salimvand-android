@@ -183,6 +183,9 @@ class AppState(
     /** آمار کل انبار از GET /inventory/summary */
     var inventorySummary by mutableStateOf<InventorySummary?>(null)
         private set
+    /** آیا دریافت خلاصهٔ سرور settle شده است؛ پیش از آن fallback محلی نمایش داده نمی‌شود. */
+    var inventorySummarySettled by mutableStateOf(fastDemo)
+        private set
     var invoicesLoading by mutableStateOf(false)
         private set
 
@@ -2335,17 +2338,30 @@ class AppState(
     }
 
     fun loadSummary() {
-        val repository = repositoryOrNull ?: return
+        if (isRefreshing) return
+        val repository = repositoryOrNull
+        if (repository == null) {
+            inventorySummarySettled = true
+            return
+        }
         val expectedAccountKey = repository.accountKeySnapshot
+        inventorySummarySettled = false
         scope.launch {
             try {
                 repository.withAccountTransition(expectedAccountKey) {
                     fetchInventorySummary()?.let { inventorySummary = it }
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 if (repository.accountKeySnapshot == expectedAccountKey) {
                     showToast("دریافت آمار انبار ناموفق: ${errorMessage(e)}", ToastKind.Error)
                 }
+            }
+            if (repository.accountKeySnapshot == expectedAccountKey) {
+                // fetchInventorySummary خطا را به null برمی‌گرداند؛ در هر دو حالت
+                // درخواست settle شده و fallback محلی مجاز است.
+                inventorySummarySettled = true
             }
         }
     }
@@ -2853,6 +2869,7 @@ class AppState(
             return
         }
         authError = null
+        inventorySummarySettled = false
         authState = AuthState.LOGGING_IN
         scope.launch {
             try {
@@ -3039,6 +3056,7 @@ class AppState(
         invoicePublicLinks.clear()
         invoicePublicLinkLoadingIds.clear()
         inventorySummary = null
+        inventorySummarySettled = fastDemo
         selectedInvoice = null
         invoiceReturnSubmitting = false
         invoiceDetailLoading = false
@@ -3543,6 +3561,7 @@ class AppState(
      */
     fun refreshProducts(silent: Boolean = false) {
         if (fastDemo) {
+            inventorySummarySettled = true
             dataLoaded = true
             if (!silent) showToast("نمای سریع: دادهٔ نمونهٔ آفلاین آماده است.")
             return
@@ -3554,24 +3573,30 @@ class AppState(
                 isRefreshing = true
                 delay(650)
                 isRefreshing = false
+                inventorySummarySettled = true
                 dataLoaded = true
                 if (!silent) showToast("فهرست به‌روز شد (دادهٔ نمونه).")
             }
             return
         }
         val expectedAccountKey = repository.accountKeySnapshot
+        inventorySummarySettled = false
         scope.launch {
             if (repository.accountKeySnapshot != expectedAccountKey) return@launch
             isRefreshing = true
             try {
                 repository.syncForUi(expectedAccountKey) { summary ->
                     summary?.let { inventorySummary = it }
+                    inventorySummarySettled = true
                     dataLoaded = true
                     if (!silent) showToast("موجودی و قیمت‌ها از سرور به‌روزرسانی شد.")
                 }
                 if (authState == AuthState.LOGGED_IN && repository.isLoggedIn()) observeLocalData()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 if (repository.accountKeySnapshot == expectedAccountKey) {
+                    inventorySummarySettled = true
                     when {
                         e is AccountSwitchBlockedException -> {
                             stopRealtimePolling()

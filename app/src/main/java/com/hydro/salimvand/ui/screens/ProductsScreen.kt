@@ -240,8 +240,9 @@ fun ProductsScreen(
         voiceQuery != null
 
     // آمار انبار یک بار پس از آماده شدن داده گرفته می‌شود
-    LaunchedEffect(state.dataLoaded) {
+    LaunchedEffect(state.dataLoaded, state.isRefreshing, state.inventorySummarySettled, state.inventorySummary) {
         if (state.dataLoaded && state.inventorySummary == null &&
+            !state.inventorySummarySettled && !state.isRefreshing &&
             state.authState == AuthState.LOGGED_IN
         ) {
             state.loadSummary()
@@ -505,6 +506,7 @@ fun ProductsScreen(
         )
     }
     val effectiveSummary = state.inventorySummary ?: derivedSummary
+    val fallbackReady = state.dataLoaded && state.inventorySummarySettled
 
     // بدون پس‌زمینهٔ مات: سطح واحدِ هدر+پوسته در AppRoot کشیده می‌شود و
     // پس‌زمینهٔ بدنه هم در ریشهٔ AppRoot است؛ رنگِ اینجا پوسته را می‌پوشاند
@@ -667,7 +669,8 @@ fun ProductsScreen(
                                 ) {
                                     InventorySummaryCard(
                                         summary = summary,
-                                        serverReady = state.inventorySummary != null,
+                                        exactSaleValue = state.inventorySummary?.saleValue,
+                                        fallbackReady = fallbackReady,
                                         moneyHidden = moneyHidden,
                                         expanded = heroExpanded,
                                         onToggleHidden = { moneyHidden = !moneyHidden },
@@ -1594,7 +1597,8 @@ private fun ProductThumb(product: Product, category: Category?) {
 @Composable
 private fun InventorySummaryCard(
     summary: InventorySummary,
-    serverReady: Boolean,
+    exactSaleValue: Long?,
+    fallbackReady: Boolean,
     moneyHidden: Boolean,
     expanded: Boolean,
     onToggleHidden: () -> Unit,
@@ -1612,63 +1616,68 @@ private fun InventorySummaryCard(
         bottomEnd = Dimens.RadiusCardBottom
     )
 
-    // قبل از آماده‌شدن سرور فقط fallback محلی را مستقیم نشان می‌دهیم. claim
-    // وقتی سرور آماده شد انجام می‌شود تا اولین خلاصهٔ سرور در هر session یک بار
-    // از صفر صعودی به عدد دقیق سرور برود؛ مقدار کش مبنای شمارش نیست.
+    // عدد بزرگ فقط وقتی از سرور exact می‌شود انیمیت می‌شود. animatable با
+    // countKey و مقدار صفر ساخته می‌شود؛ fallback محلی جداگانه و مستقیم است.
     val countKey = "products:inventory-summary:value"
     val fastDemo = LocalFastDemo.current
-    val animateServerArrival = remember(countKey, fastDemo, serverReady) {
-        !fastDemo && serverReady && OneShotEntranceRegistry.claim(countKey)
-    }
-    val countAnimatable = remember(countKey, animateServerArrival) {
+    val countAnimatable = remember(countKey) {
         // Animatable استاندارد بردار داخلی را Float نگه می‌دارد؛ نوع عمومی و
         // هدف انیمیشن را Double نگه می‌داریم و پایان را با snapTo دقیق می‌کنیم.
         Animatable<Double, AnimationVector1D>(
-            initialValue = if (animateServerArrival) 0.0 else summary.saleValue.toDouble(),
+            initialValue = 0.0,
             typeConverter = TwoWayConverter<Double, AnimationVector1D>(
                 convertToVector = { AnimationVector1D(it.toFloat()) },
                 convertFromVector = { it.value.toDouble() }
             )
         )
     }
-    val countAnimationStarted = remember(countKey, animateServerArrival) {
-        mutableStateOf(!animateServerArrival)
+    val countAnimationStarted = remember(countKey) {
+        mutableStateOf(false)
     }
-    LaunchedEffect(summary.saleValue, serverReady, countKey, animateServerArrival, fastDemo) {
-        val targetValue = summary.saleValue.toDouble()
-        if (fastDemo || !serverReady) {
-            // آفلاین/خطا و fastDemo: مقدار کش مستقیم و بدون count-up.
-            countAnimatable.snapTo(targetValue)
-        } else {
-            if (animateServerArrival && !countAnimationStarted.value) {
+    LaunchedEffect(exactSaleValue, countKey, fastDemo) {
+        val exactValue = exactSaleValue
+        if (exactValue != null) {
+            val targetValue = exactValue.toDouble()
+            if (fastDemo) {
+                countAnimatable.snapTo(targetValue)
+            } else if (!countAnimationStarted.value) {
                 countAnimationStarted.value = true
-                // اولین سرور: صعودی از صفر به موجودی واقعی؛ نه نزولی از کش محلی.
-                countAnimatable.snapTo(0.0)
-                countAnimatable.animateTo(
-                    targetValue = targetValue,
-                    animationSpec = tween(durationMillis = 1600, easing = Motion.QuartOut)
-                )
+                if (OneShotEntranceRegistry.claim(countKey)) {
+                    // اولین سرور: از صفرِ اولیه صعودی به مقدار دقیق، بدون delay.
+                    countAnimatable.animateTo(
+                        targetValue = targetValue,
+                        animationSpec = tween(durationMillis = 1600, easing = Motion.QuartOut)
+                    )
+                } else {
+                    // composition دیگری قبلاً claim کرده؛ انیمیشن را تکرار نمی‌کنیم.
+                    countAnimatable.snapTo(targetValue)
+                }
             } else if (countAnimatable.value == targetValue) {
                 countAnimatable.snapTo(targetValue)
             } else {
-                // به‌روزرسانی‌های بعدی سرور کوتاه‌اند و هرگز از صفر شمارش نمی‌شوند.
+                // به‌روزرسانی‌های بعدی از مقدار فعلی به هدف جدید؛ هرگز صفر نیست.
                 countAnimatable.animateTo(
                     targetValue = targetValue,
                     animationSpec = tween(durationMillis = 400, easing = Motion.QuartOut)
                 )
             }
-            // snapTo مقدار هدف Double را دقیق اعمال می‌کند؛ نمایش نهایی نیز از
-            // مقدار اصلی Long گرفته می‌شود تا مبالغ بزرگ جابه‌جا نشوند.
+            // فرود دقیق روی target و حفظ precision مبلغ بزرگ.
             countAnimatable.snapTo(targetValue)
         }
+        // وقتی exactSaleValue null است هیچ snap یا claim انجام نمی‌شود؛ نمایش
+        // صفر/ fallback محلی در بدنهٔ composable جداگانه تعیین می‌شود.
     }
-    val targetSaleValue = summary.saleValue
-    val targetSaleDouble = targetSaleValue.toDouble()
-    // در حالت آفلاین و در پایان انیمیشن مقدار دقیق Long هدف نمایش داده می‌شود.
-    val displayedSaleValue = if (!serverReady || fastDemo || countAnimatable.value == targetSaleDouble) {
-        targetSaleValue
+    val displayedSaleValue = if (fastDemo) {
+        exactSaleValue ?: summary.saleValue
+    } else if (exactSaleValue == null) {
+        if (fallbackReady) summary.saleValue else 0L
     } else {
-        countAnimatable.value.roundToLong()
+        val exactValue = exactSaleValue
+        if (countAnimatable.value == exactValue.toDouble()) {
+            exactValue
+        } else {
+            countAnimatable.value.roundToLong()
+        }
     }
     val displayedSale = displayedSaleValue.moneyRial()
 
