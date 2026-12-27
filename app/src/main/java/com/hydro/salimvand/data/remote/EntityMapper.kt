@@ -208,24 +208,33 @@ object EntityMapper {
      * نگاشت ردیف جست‌وجوی هوشمند موبایل (GET /mobile/products/search و
      * /mobile/products/barcode/{barcode}) به موجودیت کش.
      *
-     * این ردیف‌ها محصول‌محورند و اطلاعات قفسه/مکان/تأمین‌کننده ندارند؛ در مخزن
-     * فقط وقتی در کش نیستند insert می‌شوند (CatalogDao.insertProductsIfAbsent)
-     * تا ردیف کاملِ همگام‌شده از /inventory/items بازنویسی نشود.
+     * `matchedItems` قلم مرتبط با فیلتر فعلی است؛ اگر خالی باشد از اولین قلم
+     * `items` استفاده می‌کنیم. قیمت نمایش محصول از `price` سرور (ارزان‌ترین
+     * قیمت فعال) گرفته می‌شود، نه لزوماً قیمت همان قلم نمایشی.
      *
-     * مبالغ طبق قرارداد سرور رشتهٔ عددی ریال‌اند (مقادیر BigInt) و با
-     * toLongOrNull خوانده می‌شوند؛ واحد پول ریال است و تبدیل به تومان فقط در UI.
+     * در مخزن فقط وقتی در کش نیستند insert می‌شوند
+     * (CatalogDao.insertProductsIfAbsent) تا ردیف کاملِ همگام‌شده از
+     * /inventory/items بازنویسی نشود. مبالغ رشتهٔ عددی ریال‌اند و با
+     * toLongOrNull خوانده می‌شوند؛ تبدیل به تومان فقط در UI انجام می‌شود.
      */
     fun mobileProduct(raw: MobileProduct, now: Long): ProductEntity {
-        val item = raw.items.firstOrNull()
+        val item = raw.matchedItems.firstOrNull() ?: raw.items.firstOrNull()
         val primaryImage = raw.images.firstOrNull { it.isPrimary } ?: raw.images.firstOrNull()
         // imageUrl مطلق است، اما path نسبی هم می‌آید؛ هر دو با absImageUrl به URL کامل تبدیل می‌شوند
         val directImage = primaryImage?.imageUrl?.takeIf { it.isNotBlank() } ?: primaryImage?.path
         val imageUrl = absImageUrl(directImage)
         val thumb = absImageUrl(primaryImage?.thumbUrl)
-        val sellPrice = item?.salePrice?.toLongOrNull() ?: raw.price?.toLongOrNull() ?: 0L
+        val sellPrice = raw.price?.toLongOrNull() ?: item?.salePrice?.toLongOrNull() ?: 0L
         val buyPrice = item?.purchasePrice?.toLongOrNull() ?: 0L
-        val brand = raw.brands.firstOrNull()?.name?.takeIf { it.isNotBlank() }
-            ?: item?.brand?.name.orEmpty()
+        val brand = item?.brand?.name?.takeIf { it.isNotBlank() }
+            ?: raw.brands.firstOrNull()?.name?.takeIf { it.isNotBlank() }
+            .orEmpty()
+        val location = item?.location
+        val basket = item?.basket
+        val shelf = location?.name?.takeIf { it.isNotBlank() }
+            ?: location?.code.orEmpty()
+        val basketName = basket?.name?.takeIf { it.isNotBlank() }
+            ?: basket?.code.orEmpty()
         return ProductEntity(
             id = raw.id,
             name = raw.name,
@@ -234,11 +243,12 @@ object EntityMapper {
             barcode = item?.barcode.orEmpty(),
             categoryId = raw.category?.id.orEmpty(),
             brand = brand,
-            // جست‌وجوی موبایل قفسه/مکان/تأمین‌کننده نمی‌دهد؛ خالی می‌ماند تا cache واقعی حفظ شود
-            shelf = "",
+            shelf = shelf,
+            // پاسخ mobile فقط نام مکان والد را ندارد؛ warehouse را حدس نمی‌زنیم.
             warehouse = "",
-            basket = "",
-            basketId = "",
+            basket = basketName,
+            basketId = item?.basketId?.takeIf { it.isNotBlank() }
+                ?: basket?.id.orEmpty(),
             supplierId = "",
             supplierName = "",
             buyPrice = buyPrice,
@@ -249,7 +259,8 @@ object EntityMapper {
             unit = "عدد",
             status = raw.status.ifBlank { "active" },
             itemId = item?.id.orEmpty(),
-            locationId = "",
+            locationId = item?.locationId?.takeIf { it.isNotBlank() }
+                ?: location?.id.orEmpty(),
             imageUrl = imageUrl,
             thumbUrl = thumb.ifBlank { thumbFromImageUrl(imageUrl) },
             description = "",
@@ -293,6 +304,7 @@ object EntityMapper {
         thumbUrl = entity.thumbUrl,
         basket = entity.basket,
         basketId = entity.basketId,
+        locationId = entity.locationId,
         pendingImagePath = entity.pendingImagePath,
         description = entity.description,
         priceUpdatedAtJalali = entity.priceUpdatedAtJalali

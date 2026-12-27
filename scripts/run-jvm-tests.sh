@@ -135,7 +135,7 @@ echo "— کامپایل سورس‌های اصلی…"
   "$OUT/stubs/org/junit/Junit.kt" "$OUT/stubs/androidx/room/Room.kt" \
   "$SRC/util/Format.kt" "$SRC/util/Jalali.kt" "$SRC/data/Models.kt" "$SRC/data/CartRules.kt" "$SRC/data/ShelfTargets.kt" "$SRC/data/local/SyncEntities.kt" \
   "$SRC/data/remote/ApiConfig.kt" "$SRC/data/remote/ApiError.kt" "$SRC/data/remote/AckCursorPolicy.kt" "$SRC/data/remote/JsonPick.kt" \
-  "$SRC/data/remote/MobileSearchDtos.kt" \
+  "$SRC/data/remote/MobileSearchDtos.kt" "$SRC/data/remote/MobileProductSearchCriteria.kt" \
   "$SRC/data/remote/OperationPayloads.kt" "$SRC/data/remote/EntityMapper.kt" \
   "$SRC/data/search/FaSearch.kt" \
   "$SRC/data/voice/VoiceOrder.kt" "$SRC/data/voice/VoiceProductMatcher.kt" "$SRC/data/voice/VoiceSearchQuery.kt" \
@@ -146,7 +146,7 @@ mkdir -p "$OUT/testsrc"
 cp "$TESTS/SyncErrorRoutingTest.kt" "$TESTS/AckCursorPolicyTest.kt" "$TESTS/ApiErrorTest.kt" "$TESTS/FormatTest.kt" \
    "$TESTS/JalaliTest.kt" "$TESTS/JsonPickTest.kt" "$TESTS/VoiceParserTest.kt" "$TESTS/OperationPayloadsTest.kt" \
    "$TESTS/EntityMapperTest.kt" "$TESTS/BarcodeScanTest.kt" "$TESTS/ShelfTargetsTest.kt" "$TESTS/CartRulesTest.kt" \
-   "$TESTS/FaSearchTest.kt" "$TESTS/MobileSearchMapperTest.kt" "$OUT/testsrc/"
+   "$TESTS/FaSearchTest.kt" "$TESTS/MobileSearchMapperTest.kt" "$TESTS/MobileProductSearchCriteriaTest.kt" "$OUT/testsrc/"
 sed 's/import org.junit.Assert.\*/import org.junit.Assert.assertEquals/' \
   "$TESTS/ExampleUnitTest.kt" > "$OUT/testsrc/ExampleUnitTest.kt"
 "$KOTLINC" -nowarn -cp "$CP:$OUT/main" -d "$OUT/test" "$OUT/testsrc/"*.kt "$OUT/runner/Runner.kt"
@@ -168,4 +168,5 @@ java -Dfile.encoding=UTF-8 \
   com.hydro.salimvand.EntityMapperTest \
   com.hydro.salimvand.FaSearchTest \
   com.hydro.salimvand.MobileSearchMapperTest \
+  com.hydro.salimvand.MobileProductSearchCriteriaTest \
   com.hydro.salimvand.ExampleUnitTest

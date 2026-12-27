@@ -32,7 +32,9 @@ import com.hydro.salimvand.data.remote.InventoryDto
 import com.hydro.salimvand.data.remote.InvoiceOptions
 import com.hydro.salimvand.data.remote.JsonPick
 import com.hydro.salimvand.data.remote.MobileProduct
+import com.hydro.salimvand.data.remote.MobileProductSearchCriteria
 import com.hydro.salimvand.data.remote.MobileSearchPage
+import com.hydro.salimvand.data.remote.MobileSearchResponse
 import com.hydro.salimvand.data.remote.OperationAck
 import com.hydro.salimvand.data.remote.OperationRequest
 import com.hydro.salimvand.data.remote.ProductDto
@@ -2201,8 +2203,22 @@ class SyncRepository(
      * ردیف‌های موجودِ کش بازنویسی نمی‌شوند. قفل حساب با فراخواننده است
      * (withAccountTransition در AppState) — این تابع قفل دوباره نمی‌گیرد.
      */
-    suspend fun mobileProductSearch(query: String, page: Int = 1): MobileSearchPage {
-        val response = api.mobileProductSearch(q = query.ifBlank { null }, page = page)
+    suspend fun mobileProductSearch(query: String, page: Int = 1): MobileSearchPage =
+        mobileSearchPage(
+            api.mobileProductSearch(q = query.ifBlank { null }, page = page),
+            page
+        )
+
+    /** درخواست کامل فیلتر دیالوگ؛ صفحهٔ بعدی با همین criteria ادامه می‌یابد. */
+    suspend fun mobileProductSearch(
+        criteria: MobileProductSearchCriteria,
+        page: Int = 1
+    ): MobileSearchPage = mobileSearchPage(
+        api.mobileProductSearch(criteria, page = page),
+        page
+    )
+
+    private suspend fun mobileSearchPage(response: MobileSearchResponse, page: Int): MobileSearchPage {
         val entities = response.rows
             .map { EntityMapper.mobileProduct(it, System.currentTimeMillis()) }
             .filter { it.id.isNotBlank() && it.name.isNotBlank() }

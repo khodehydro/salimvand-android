@@ -326,6 +326,9 @@ class ApiService(private val store: SecureStore) {
      * جست‌وجوی هوشمند محصولات: GET /mobile/products/search
      * پاسخ پوشش استاندارد دارد ولی متا (صفحه‌بندی و توکن‌ها) هم‌سطح data است؛
      * پس برخلاف get<T>، بدنه اینجا یک‌جا خوانده و data/meta جداگانه decode می‌شوند.
+     *
+     * این overload قدیمی فقط پارامترهای قبلی را می‌فرستد؛ بنابراین کلاینت‌های
+     * موجود و مسیر legacy سرور بدون تغییر می‌مانند.
      */
     suspend fun mobileProductSearch(
         q: String?,
@@ -346,6 +349,25 @@ class ApiService(private val store: SecureStore) {
             if (!brandId.isNullOrBlank()) put("brandId", brandId)
             if (!status.isNullOrBlank()) put("status", status)
         }
+        return mobileProductSearch(params, page, pageSize)
+    }
+
+    /** نسخهٔ کامل دیالوگ فیلتر؛ همهٔ مقادیر جدید اختیاری‌اند و snapshot را می‌فرستند. */
+    suspend fun mobileProductSearch(
+        criteria: MobileProductSearchCriteria,
+        page: Int = 1,
+        pageSize: Int = 24
+    ): MobileSearchResponse = mobileProductSearch(
+        MobileProductSearchContract.queryParams(criteria, page, pageSize),
+        page,
+        pageSize
+    )
+
+    private suspend fun mobileProductSearch(
+        params: Map<String, String>,
+        page: Int,
+        pageSize: Int
+    ): MobileSearchResponse {
         val raw = responseBodyOrThrow(
             call(buildUrl(ApiConfig.MOBILE_PRODUCTS_SEARCH, params), "GET", null)
         )

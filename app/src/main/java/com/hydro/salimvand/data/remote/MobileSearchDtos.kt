@@ -12,7 +12,7 @@ import kotlinx.serialization.Serializable
    مبالغ طبق قرارداد سرور «رشتهٔ عددی ریال» هستند و با toLongOrNull خوانده می‌شوند.
    ========================================================================== */
 
-/** ردیف محصول در پاسخ جست‌وجوی موبایل (محصول‌محور، بدون اطلاعات قفسه/مکان) */
+/** ردیف محصول در پاسخ جست‌وجوی موبایل (محصول‌محور، با اقلام و جای آن‌ها) */
 @Serializable
 data class MobileProduct(
     val id: String = "",
@@ -33,6 +33,8 @@ data class MobileProduct(
     /** آخرین تغییر قیمت فروش (ISO-8601 UTC) یا null */
     val priceUpdatedAt: String? = null,
     val items: List<MobileInventoryItem> = emptyList(),
+    /** اقلام منطبق با فیلترهای قلمی؛ items همچنان همهٔ اقلام فعال محصول است. */
+    val matchedItems: List<MobileInventoryItem> = emptyList(),
     val images: List<MobileProductImage> = emptyList(),
     val updatedAt: String = "",
     /** امتیاز تطابق — فقط وقتی q ارسال شده باشد می‌آید */
@@ -67,7 +69,22 @@ data class MobileInventoryItem(
     val salePrice: String? = null,
     val purchasePrice: String? = null,
     val brandId: String? = null,
-    val brand: MobileBrandRef? = null
+    val brand: MobileBrandRef? = null,
+    /** فیلدهای additive جای قلم؛ سرور قدیمی آن‌ها را نمی‌فرستد. */
+    val locationId: String? = null,
+    val basketId: String? = null,
+    val location: MobileLocationRef? = null,
+    val basket: MobileLocationRef? = null
+)
+
+/** مرجع مکان/سبد/انبار که همراه قلم جست‌وجوی موبایل برمی‌گردد. */
+@Serializable
+data class MobileLocationRef(
+    val id: String? = null,
+    val code: String? = null,
+    val name: String? = null,
+    val type: String? = null,
+    val parentId: String? = null
 )
 
 @Serializable

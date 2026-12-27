@@ -31,6 +31,7 @@ import com.hydro.salimvand.data.remote.ApiConfig
 import com.hydro.salimvand.data.remote.ApiException
 import com.hydro.salimvand.data.remote.serverMessage
 import com.hydro.salimvand.data.remote.EntityMapper
+import com.hydro.salimvand.data.remote.MobileProductSearchCriteria
 import com.hydro.salimvand.data.remote.OperationPayloads
 import com.hydro.salimvand.data.Category
 import com.hydro.salimvand.data.ConflictDecision
@@ -259,6 +260,12 @@ class AppState(
     /** عبارتی که نتایج فعلی به آن تعلق دارند (نرمال‌شده با ارقام لاتین) */
     var mobileSearchQuery by mutableStateOf("")
         private set
+    /** snapshot کامل فیلترهای نتیجهٔ فعلی؛ pagination با همین مقدار ادامه می‌یابد. */
+    var mobileSearchCriteria by mutableStateOf(MobileProductSearchCriteria())
+        private set
+    /** true فقط بعد از پاسخ موفق/ناموفق برای criteria جاری؛ برای تشخیص نتیجهٔ خالی لازم است. */
+    var mobileSearchReady by mutableStateOf(false)
+        private set
     var mobileSearchLoading by mutableStateOf(false)
         private set
     /** دریافت صفحهٔ بعدی نتایج در پس‌زمینه (footer «نتایج بیشتر») */
@@ -279,7 +286,9 @@ class AppState(
         private set
 
     private var mobileSearchJob: Job? = null
-    /** شناسهٔ درخواست برای دور ریختن پاسخ دیرهنگام یک عبارت قدیمی */
+    /** criteria درخواستی فعلی؛ برای دور ریختن پاسخ دیرهنگام استفاده می‌شود. */
+    private var mobileSearchRequestedCriteria: MobileProductSearchCriteria? = null
+    /** شناسهٔ درخواست برای دور ریختن پاسخ دیرهنگام یک عبارت/فیلتر قدیمی */
     private var mobileSearchRequestId = 0L
 
     // ---------- فاکتور ----------
@@ -2490,19 +2499,17 @@ class AppState(
     }
 
     /**
-     * جست‌وجوی هوشمند محصول (قرارداد docs/android-product-search-guide):
-     * آنلاین → GET /mobile/products/search با debounce ۳۰۰ms؛ صفحهٔ ۱ کش می‌شود
-     * (insert-if-absent) تا شیت جزئیات/عملیات موجودی برای محصولاتی که در کش نیستند
-     * هم کار کند. آفلاین یا خطا → نمایش از کش محلی با همان نرمال‌سازی سرور
-     * (FaSearch). وقتی آنلاین، ترتیب ردیف‌ها همان رتبه‌بندی سرور است.
+     * جست‌وجوی هوشمند محصول (قرارداد docs/android-product-search-guide).
+     * overload رشته‌ای برای سازگاری باقی مانده؛ UI دیالوگ از overload criteria
+     * استفاده می‌کند تا همهٔ فیلترها در هر صفحه یکسان بمانند.
      */
     fun searchMobileProducts(query: String) {
-        val q = query.normalizeDigits().trim().take(ApiConfig.MOBILE_SEARCH_QUERY_LIMIT)
-        if (q.isEmpty()) {
-            mobileSearchJob?.cancel()
-            resetMobileSearchState()
-            return
-        }
+        searchMobileProducts(MobileProductSearchCriteria(query = query))
+    }
+
+    /** صفحهٔ اول را با snapshot کامل فیلترها می‌گیرد؛ q خالی هم لیستِ فیلترشدهٔ سرور است. */
+    fun searchMobileProducts(criteria: MobileProductSearchCriteria) {
+        val normalized = criteria.normalized()
         val repository = repositoryOrNull
         if (repository == null || authState != AuthState.LOGGED_IN) {
             // خارج از نشست: هیچ درخواستی نمی‌رود؛ UI روی فیلتر محلی می‌ماند
@@ -2510,97 +2517,130 @@ class AppState(
             resetMobileSearchState()
             return
         }
-        if (mobileSearchQuery == q && (serverProducts.isNotEmpty() || mobileSearchLoading)) return
+        if (mobileSearchRequestedCriteria == normalized && mobileSearchJob?.isActive == true) return
         mobileSearchJob?.cancel()
+        val requestId = ++mobileSearchRequestId
+        mobileSearchRequestedCriteria = normalized
+        mobileSearchReady = false
+        mobileSearchFromCache = false
+        mobileSearchError = null
         // debounce ۳۰۰ms طبق قرارداد endpoint (سقف نرخ ۳۰۰ درخواست در دقیقه)
         mobileSearchJob = scope.launch {
             delay(MOBILE_SEARCH_DEBOUNCE_MS)
-            runMobileSearch(q, page = 1)
+            runMobileSearch(normalized, page = 1, requestId = requestId)
         }
     }
 
-    /** دریافت صفحهٔ بعدی نتایج (footer فهرست)؛ ردیف‌های فعلی حفظ می‌شوند */
+    /** پاک‌کردن نتایج آنلاین؛ UI سپس می‌تواند با فیلتر محلی/کش ادامه دهد. */
+    fun clearMobileSearch() {
+        mobileSearchJob?.cancel()
+        resetMobileSearchState()
+    }
+
+    /** دریافت صفحهٔ بعدی نتایج با همان snapshot فیلتر؛ ردیف‌های فعلی حفظ می‌شوند. */
     fun loadMoreMobileSearch() {
         val repository = repositoryOrNull ?: return
         if (authState != AuthState.LOGGED_IN) return
         if (mobileSearchLoading || mobileSearchLoadingMore) return
-        if (mobileSearchFromCache || serverProducts.isEmpty()) return
+        if (!mobileSearchReady || mobileSearchFromCache) return
         if (mobileSearchPage >= mobileSearchTotalPages) return
-        val query = mobileSearchQuery
-        if (query.isBlank()) return
+        val criteria = mobileSearchCriteria
+        val nextPage = mobileSearchPage + 1
+        val requestId = mobileSearchRequestId
         val expectedAccountKey = repository.accountKeySnapshot
         scope.launch {
             if (repository.accountKeySnapshot != expectedAccountKey) return@launch
             mobileSearchLoadingMore = true
             try {
                 repository.withAccountTransition(expectedAccountKey) {
-                    val result = this.mobileProductSearch(query, mobileSearchPage + 1)
-                    // اگر عبارت meanwhile عوض شده، صفحهٔ قدیمی دور ریخته می‌شود
+                    val result = this.mobileProductSearch(criteria, nextPage)
+                    // اگر criteria/حساب/درخواست meanwhile عوض شده، صفحهٔ قدیمی دور ریخته می‌شود
                     if (repository.accountKeySnapshot != expectedAccountKey) return@withAccountTransition
-                    if (mobileSearchQuery != query) return@withAccountTransition
+                    if (requestId != mobileSearchRequestId ||
+                        mobileSearchRequestedCriteria != criteria || mobileSearchCriteria != criteria
+                    ) return@withAccountTransition
                     mobileSearchError = null
                     serverProducts = serverProducts + result.products.map { EntityMapper.productView(it) }
+                    mobileSearchTotal = result.total
                     mobileSearchPage = result.page
                     mobileSearchTotalPages = result.totalPages.coerceAtLeast(1)
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (repository.accountKeySnapshot == expectedAccountKey) {
+                if (repository.accountKeySnapshot == expectedAccountKey &&
+                    requestId == mobileSearchRequestId
+                ) {
+                    // صفحهٔ بعدی ناموفق: ردیف‌های فعلی حفظ می‌شوند و پیام خطا کنارشان می‌آید
                     mobileSearchError = errorMessage(e)
                 }
             } finally {
-                if (repository.accountKeySnapshot == expectedAccountKey) {
+                if (repository.accountKeySnapshot == expectedAccountKey &&
+                    requestId == mobileSearchRequestId
+                ) {
                     mobileSearchLoadingMore = false
                 }
             }
         }
     }
 
-    private suspend fun runMobileSearch(query: String, page: Int) {
+    private suspend fun runMobileSearch(
+        criteria: MobileProductSearchCriteria,
+        page: Int,
+        requestId: Long
+    ) {
         val repository = repositoryOrNull ?: return
         val expectedAccountKey = repository.accountKeySnapshot
-        val requestId = ++mobileSearchRequestId
         if (page == 1) mobileSearchLoading = true else mobileSearchLoadingMore = true
         try {
             repository.withAccountTransition(expectedAccountKey) {
-                val result = this.mobileProductSearch(query, page)
-                // پاسخ عبارت/حساب قدیمی دور ریخته می‌شود
+                val result = this.mobileProductSearch(criteria, page)
+                // پاسخ عبارت/فیلتر/حساب قدیمی دور ریخته می‌شود
                 if (repository.accountKeySnapshot != expectedAccountKey) return@withAccountTransition
-                if (page == 1 && requestId != mobileSearchRequestId) return@withAccountTransition
+                if (requestId != mobileSearchRequestId ||
+                    mobileSearchRequestedCriteria != criteria
+                ) return@withAccountTransition
+                if (page > 1 && mobileSearchCriteria != criteria) return@withAccountTransition
                 mobileSearchError = null
                 mobileSearchFromCache = false
-                mobileSearchQuery = query
+                mobileSearchCriteria = criteria
+                mobileSearchQuery = criteria.query
+                mobileSearchReady = true
                 val rows = result.products.map { EntityMapper.productView(it) }
                 if (page == 1) {
                     serverProducts = rows
-                    mobileSearchTotal = result.total
                 } else {
                     serverProducts = serverProducts + rows
                 }
+                mobileSearchTotal = result.total
                 mobileSearchPage = result.page
                 mobileSearchTotalPages = result.totalPages.coerceAtLeast(1)
             }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            if (repository.accountKeySnapshot == expectedAccountKey && requestId == mobileSearchRequestId) {
+            if (repository.accountKeySnapshot == expectedAccountKey &&
+                requestId == mobileSearchRequestId && mobileSearchRequestedCriteria == criteria
+            ) {
                 if (page == 1) {
                     // آفلاین/خطا: از کش محلی استفاده می‌شود (فیلتر محلی در UI می‌ماند)
                     mobileSearchError = errorMessage(e)
                     mobileSearchFromCache = true
-                    mobileSearchQuery = query
+                    mobileSearchCriteria = criteria
+                    mobileSearchQuery = criteria.query
+                    mobileSearchReady = true
                     serverProducts = emptyList()
                     mobileSearchTotal = 0
                     mobileSearchTotalPages = 1
                     mobileSearchPage = 1
                 } else {
-                    // صفحهٔ بعدی ناموفق: ردیف‌های فعلی حفظ می‌شوند و پیام خطا کنارشان می‌آید
                     mobileSearchError = errorMessage(e)
                 }
             }
         } finally {
-            if (repository.accountKeySnapshot == expectedAccountKey) {
+            if (repository.accountKeySnapshot == expectedAccountKey &&
+                requestId == mobileSearchRequestId
+            ) {
                 if (page == 1) mobileSearchLoading = false else mobileSearchLoadingMore = false
             }
         }
@@ -2610,7 +2650,11 @@ class AppState(
     private fun resetMobileSearchState() {
         mobileSearchJob?.cancel()
         mobileSearchJob = null
+        mobileSearchRequestedCriteria = null
+        mobileSearchRequestId++
         mobileSearchQuery = ""
+        mobileSearchCriteria = MobileProductSearchCriteria()
+        mobileSearchReady = false
         serverProducts = emptyList()
         mobileSearchLoading = false
         mobileSearchLoadingMore = false

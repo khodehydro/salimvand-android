@@ -193,7 +193,9 @@ data class Product(
     val priceUpdatedAtJalali: String = "",
     /** شناسه/نام تأمین‌کنندهٔ قلم نمایندهٔ این محصول؛ خالی یعنی ثبت نشده است. */
     val supplierId: String = "",
-    val supplierName: String = ""
+    val supplierName: String = "",
+    /** شناسهٔ مکان/قفسهٔ قلم نماینده؛ برای fallback با locationId لازم است. */
+    val locationId: String = ""
 ) {
     /**
      * آدرس کامل مکان کالا طبق قرارداد سرور: «انبار · قفسه · سبد»

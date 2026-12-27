@@ -84,12 +84,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import coil.compose.AsyncImage
+import com.hydro.salimvand.data.Brand
 import com.hydro.salimvand.data.Category
 import com.hydro.salimvand.data.InventorySummary
 import com.hydro.salimvand.data.Product
+import com.hydro.salimvand.data.Shelf
 import com.hydro.salimvand.data.ProductSort
 import com.hydro.salimvand.data.StockFilter
 import com.hydro.salimvand.data.StockMode
+import com.hydro.salimvand.data.remote.MobileProductSearchCriteria
+import com.hydro.salimvand.data.remote.MobileProductSearchContract
 import com.hydro.salimvand.data.search.FaSearch
 import com.hydro.salimvand.data.voice.VoiceProductMatcher
 import com.hydro.salimvand.data.voice.VoiceSearchQuery
@@ -103,6 +107,7 @@ import com.hydro.salimvand.ui.components.AppDivider
 import com.hydro.salimvand.ui.components.AppSearchField
 import com.hydro.salimvand.ui.components.ProductFilterBar
 import com.hydro.salimvand.ui.components.ProductFilterDialog
+import com.hydro.salimvand.ui.components.ProductFilterOption
 import com.hydro.salimvand.ui.components.ProductFilterSelection
 import com.hydro.salimvand.ui.components.ContactChip
 import com.hydro.salimvand.ui.components.DashedAddButton
@@ -259,32 +264,70 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
         }
     }
 
-    // جست‌وجوی هوشمند سرور (قرارداد docs/android-product-search-guide): مکث
-    // تایپ ۳۰۰ms داخل خود state مدیریت می‌شود؛ آفلاین/خطا → فیلتر محلی روی کش.
-    LaunchedEffect(query) {
-        val q = query.normalizeDigits().trim()
-        // دست‌کاری دستی عبارت (نه نتیجهٔ صوتی) حالت جست‌وجوی صوتی را تمام می‌کند
-        if (voiceQuery != null && q != voiceQuery) voiceQuery = null
-        state.searchMobileProducts(q)
-    }
-
-    // بخش فیلتر روی Main thread اجرا می‌شود. نسخهٔ قبلی در حلقهٔ تک‌تک محصول‌ها
-    // کل فهرست قفسه‌ها را filter می‌کرد؛ برای کاتالوگ بزرگ، لود و اسکرول را سنگین
-    // می‌کرد. lookup قفسه یک‌بار ساخته می‌شود و سپس membership آن O(1) است.
-    val q = query.normalizeDigits().trim()
-    // نتایج آنلاین فقط وقتی نمایش داده می‌شوند که به همین عبارت تعلق داشته باشند؛
-    // در غیر این صورت (مکث debounce، خطا یا آفلاین) کش محلی فیلتر می‌شود.
-    val serverActive = q.isNotEmpty() &&
-        state.mobileSearchQuery == q &&
-        !state.mobileSearchFromCache
-
+    val q = query.normalizeDigits().trim().take(100)
     val shelvesSnapshot = state.shelves.toList()
+    val brandsSnapshot = state.brands.toList()
     val categoriesSnapshot = state.categories.toList()
     val categoriesById = remember(categoriesSnapshot) { categoriesSnapshot.associateBy(Category::id) }
+
+    // انتخابِ سرور با id است؛ مقدار demo/قدیمی (کد یا نام) فقط fallback محلی دارد.
+    val selectedShelf = shelvesSnapshot.firstOrNull { shelf ->
+        shelfFilter != "all" &&
+            (shelf.id == shelfFilter || shelf.key == shelfFilter ||
+                shelf.code == shelfFilter || shelf.name == shelfFilter)
+    }
+    val selectedBrand: Brand? = brandsSnapshot.firstOrNull { brand ->
+        brandFilter != "all" && (brand.id == brandFilter || brand.name == brandFilter)
+    }
+    val minPriceRial = MobileProductSearchContract.tomanToRial(minPriceToman)
+    val maxPriceRial = MobileProductSearchContract.tomanToRial(maxPriceToman)
+    val invalidPriceInput = (minPriceToman.isNotBlank() && minPriceRial == null) ||
+        (maxPriceToman.isNotBlank() && maxPriceRial == null)
+    val minPriceValue = minPriceRial?.toLongOrNull()
+    val maxPriceValue = maxPriceRial?.toLongOrNull()
+    val invalidPriceRange = minPriceValue != null && maxPriceValue != null &&
+        minPriceValue > maxPriceValue
+    val serverEligible = categoryId == "all" ||
+        (state.categoriesFromServer && MobileProductSearchContract.isServerId(categoryId))
+    val shelfEligible = shelfFilter == "all" ||
+        MobileProductSearchContract.isServerId(selectedShelf?.id)
+    val brandEligible = brandFilter == "all" ||
+        MobileProductSearchContract.isServerId(selectedBrand?.id)
+    val canSearchServer = serverEligible && shelfEligible && brandEligible &&
+        !invalidPriceInput && !invalidPriceRange
+    val searchCriteria = MobileProductSearchCriteria(
+        query = q,
+        categoryId = categoryId.takeIf { it != "all" && state.categoriesFromServer },
+        brandId = selectedBrand?.id?.takeIf { it.isNotBlank() },
+        locationId = selectedShelf?.id?.takeIf { it.isNotBlank() },
+        stock = stockFilter,
+        nameQuery = nameFilter,
+        minPriceRial = minPriceRial,
+        maxPriceRial = maxPriceRial,
+        sort = sort
+    ).normalized()
+
+    LaunchedEffect(query) {
+        // دست‌کاری دستی عبارت (نه نتیجهٔ صوتی) حالت جست‌وجوی صوتی را تمام می‌کند
+        if (voiceQuery != null && q != voiceQuery) voiceQuery = null
+    }
+    LaunchedEffect(searchCriteria, canSearchServer) {
+        if (canSearchServer) state.searchMobileProducts(searchCriteria)
+        else state.clearMobileSearch()
+    }
+
+    // پاسخ آنلاین فقط برای همین criteria و بعد از پاسخ واقعی معتبر است؛ q خالی
+    // هم می‌تواند نتیجهٔ فیلترشده و صفحه‌بندی‌شدهٔ سرور باشد.
+    val serverActive = canSearchServer &&
+        state.mobileSearchReady &&
+        state.mobileSearchCriteria == searchCriteria &&
+        !state.mobileSearchFromCache
     val filterResult = remember(
         state.products,
         state.serverProducts,
         shelvesSnapshot,
+        brandsSnapshot,
+        canSearchServer,
         serverActive,
         q,
         categoryId,
@@ -297,15 +340,55 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
         sort,
         voiceQuery
     ) {
+        // نتایج سرور از قبل فیلتر و مرتب‌سازی سراسری شده‌اند؛ اعمال دوبارهٔ فیلتر
+        // محلی روی صفحات بارگذاری‌شده، total و ترتیب را خراب می‌کند.
+        if (serverActive) {
+            return@remember VoiceFilterProducts(state.serverProducts, relaxed = false)
+        }
         val spoken = voiceQuery
-        val matchingShelfValues = if (shelfFilter == "all") {
-            emptySet()
+        val matchingLocations = if (shelfFilter == "all") {
+            emptyList()
         } else {
-            shelvesSnapshot.asSequence()
-                .filter { it.code == shelfFilter || it.name == shelfFilter }
-                .flatMap { sequenceOf(it.code, it.name) }
-                .filter { it.isNotBlank() }
-                .toSet()
+            val root = selectedShelf
+            if (root == null) {
+                emptyList()
+            } else {
+                val locations = mutableListOf(root)
+                if (root.id.isNotBlank() && !root.isBasket) {
+                    val ids = mutableSetOf(root.id)
+                    var changed = true
+                    while (changed) {
+                        changed = false
+                        shelvesSnapshot.forEach { candidate ->
+                            if (candidate !in locations && candidate.id.isNotBlank() &&
+                                candidate.parentId in ids
+                            ) {
+                                locations += candidate
+                                ids += candidate.id
+                                changed = true
+                            }
+                        }
+                    }
+                }
+                locations
+            }
+        }
+        val matchingLocationIds = buildSet {
+            if (selectedShelf == null) add(shelfFilter)
+            matchingLocations.map { it.id }.filter { it.isNotBlank() }.forEach { add(it) }
+        }
+        val matchingShelfValues = buildSet {
+            if (selectedShelf == null) add(shelfFilter)
+            matchingLocations.forEach { location ->
+                listOf(location.code, location.name, location.key)
+                    .filter { it.isNotBlank() }.forEach { add(it) }
+            }
+        }
+        val matchingBrandValues = buildSet {
+            if (brandFilter != "all") {
+                add(brandFilter)
+                selectedBrand?.name?.takeIf { it.isNotBlank() }?.let { add(it) }
+            }
         }
         // جست‌وجوی صوتی مثل جست‌وجوی دستی است: **همهٔ** واژه‌های گفته‌شده باید در
         // کالا باشند («شمع پژو» یعنی شمع‌های پژو، نه هر کالای پژو). فقط اگر با
@@ -342,13 +425,8 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
             }
         }
         val voiceList = voiceMatch?.products
-        val baseList = voiceList ?: if (serverActive) {
-            // نتایج آنلاین موتور جست‌وجوی سرور. فیلترهای تکمیلی بعد از این بلوک
-            // روی همین نتایج نیز اعمال می‌شوند.
-            state.serverProducts
-        } else {
-            // حالت آفلاین/خطا: همان قرارداد توکنی سرور روی کش محلی اجرا می‌شود
-            // (هر توکن باید جایی در نام/کد/شماره فنی/بارکد/برند باشد).
+        val baseList = voiceList ?: run {
+            // حالت آفلاین/خطا یا انتخاب صرفاً محلی: همان قرارداد توکنی سرور روی کش.
             state.products.filter { product ->
                 q.isEmpty() || FaSearch.matchesAllTokens(
                     q, product.name, product.code, product.partNumber, product.barcode,
@@ -358,33 +436,32 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
         }
         // ورودی dialog به تومان است؛ دامین محصول ریال است و تبدیل فقط در این
         // مقایسه انجام می‌شود. ورودی خالی یعنی آن حد اعمال نشده است.
-        val minPriceRial = minPriceToman.normalizeDigits()
-            .filter { it in '0'..'9' }.toLongOrNull()?.times(10L)
-        val maxPriceRial = maxPriceToman.normalizeDigits()
-            .filter { it in '0'..'9' }.toLongOrNull()?.times(10L)
+        val localMinPriceRial = MobileProductSearchContract.tomanToRial(minPriceToman)
+            ?.toLongOrNull()
+        val localMaxPriceRial = MobileProductSearchContract.tomanToRial(maxPriceToman)
+            ?.toLongOrNull()
         val list = baseList.filter { product ->
             val matchesCategory = categoryId == "all" || product.categoryId == categoryId
-            val matchesBrand = brandFilter == "all" || product.brand == brandFilter
+            val matchesBrand = brandFilter == "all" || product.brand in matchingBrandValues
             val matchesStock = when (stockFilter) {
                 StockFilter.ALL -> true
                 StockFilter.LOW -> product.stock > 0 && product.stock <= product.minStock
                 StockFilter.OUT -> product.stock <= 0
             }
             val matchesShelf = shelfFilter == "all" ||
-                product.shelf == shelfFilter || product.shelf in matchingShelfValues
+                product.locationId in matchingLocationIds ||
+                product.shelf in matchingShelfValues || product.basket in matchingShelfValues ||
+                product.warehouse in matchingShelfValues
             val matchesName = nameFilter.isBlank() ||
                 FaSearch.matchesAllTokens(nameFilter, product.name)
-            val matchesPrice = (minPriceRial == null || product.sellPrice >= minPriceRial) &&
-                (maxPriceRial == null || product.sellPrice <= maxPriceRial)
+            val matchesPrice = (localMinPriceRial == null || product.sellPrice >= localMinPriceRial) &&
+                (localMaxPriceRial == null || product.sellPrice <= localMaxPriceRial)
             matchesCategory && matchesBrand && matchesStock && matchesShelf &&
                 matchesName && matchesPrice
         }
-        // در جست‌وجوی آنلاینِ بدون مرتب‌سازی دلخواه، رتبه‌بندی سرور حفظ می‌شود.
-        // در حالت صوتی نیز تا وقتی کاربر مرتب‌سازی دیگری انتخاب نکرده، ترتیب
-        // میزان تطبیق با گفتهٔ کاربر باقی می‌ماند.
-        val ordered = if ((spoken != null && !serverActive && sort == ProductSort.NAME) ||
-            (serverActive && sort == ProductSort.NAME)
-        ) {
+        // در حالت صوتی تا وقتی کاربر مرتب‌سازی دیگری انتخاب نکرده، ترتیب
+        // میزان تطبیق با گفتهٔ کاربر باقی می‌ماند. نتایج آنلاین زودتر برگشته‌اند.
+        val ordered = if (spoken != null && sort == ProductSort.NAME) {
             list
         } else when (sort) {
             ProductSort.NAME -> list.sortedBy { it.name }
@@ -398,8 +475,7 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
     }
 
     val filtered = filterResult.products
-    // فیلترهای تکمیلی روی صفحات بارگذاری‌شدهٔ سرور اعمال می‌شوند؛ بنابراین
-    // مجموع سرور، تعداد نتایج filtered را نشان نمی‌دهد.
+    // در مسیر سرور، total از خود سرور است؛ این پرچم فقط برای پیام حالت خالی است.
     val serverFiltersActive = categoryId != "all" ||
         stockFilter != StockFilter.ALL ||
         shelfFilter != "all" ||
@@ -853,7 +929,7 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
                 }
 
                 // جست‌وجوی آنلاین در جریان است (نتیجهٔ سرور هنوز برای این عبارت نیامده)
-                if (q.isNotEmpty() && state.mobileSearchLoading) {
+                if (state.mobileSearchLoading) {
                     item(key = "mobile-search-loading") {
                         Row(
                             modifier = Modifier
@@ -902,14 +978,11 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
                                     text = buildString {
                                         append(
                                             when {
-                                                serverActive && !serverFiltersActive ->
-                                                    "${state.mobileSearchTotal.num()} کالا"
-                                                serverActive ->
-                                                    "${filtered.size.num()} کالا از صفحات بارگذاری‌شده"
+                                                serverActive -> "${state.mobileSearchTotal.num()} کالا"
                                                 else -> "${filtered.size.num()} کالا"
                                             }
                                         )
-                                        if (q.isNotEmpty()) {
+                                        if (q.isNotEmpty() || serverActive || state.mobileSearchFromCache) {
                                             append(" • ")
                                             append(if (serverActive) "نتایج سرور" else "از کش محلی")
                                         }
@@ -953,8 +1026,10 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
                                 icon = DropIcons.Search,
                                 message = when {
                                     serverActive && serverFiltersActive ->
-                                        "کالایی با این فیلترها در صفحات بارگذاری‌شده پیدا نشد."
-                                    serverActive -> "کالایی با این عبارت در سرور پیدا نشد."
+                                        "کالایی با این فیلترها در سرور پیدا نشد."
+                                    serverActive && q.isNotEmpty() ->
+                                        "کالایی با این عبارت در سرور پیدا نشد."
+                                    serverActive -> "کالایی در سرور پیدا نشد."
                                     q.isNotEmpty() -> "کالایی با این عبارت در کش محلی پیدا نشد."
                                     else -> "کالایی با این فیلترها پیدا نشد."
                                 },
@@ -962,7 +1037,7 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
                                     voiceQuery != null ->
                                         "با میکروفون دوباره و شمرده‌تر بگویید، یا فیلترها را تغییر دهید."
                                     serverActive && serverFiltersActive ->
-                                        "فیلترها را تغییر دهید یا صفحات بیشتری از نتایج سرور دریافت کنید."
+                                        "فیلترها را تغییر دهید."
                                     serverActive ->
                                         "عبارت کوتاه‌تر یا واژه‌های دیگری از نام/کد/بارکد کالا را امتحان کنید."
                                     else -> "فیلترها را تغییر دهید یا عبارت جست‌وجو را پاک کنید."
@@ -1026,11 +1101,8 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
                     }
                 }
 
-                // صفحه‌بندی نتایج آنلاین: حتی اگر صفحهٔ فعلی بعد از فیلتر محلی
-                // خالی باشد، صفحهٔ بعد باید قابل دریافت بماند.
-                if (serverActive && state.serverProducts.isNotEmpty() &&
-                    state.mobileSearchPage < state.mobileSearchTotalPages
-                ) {
+                // صفحه‌بندی نتایج آنلاین با همان criteria صفحهٔ اول ادامه می‌یابد.
+                if (serverActive && state.mobileSearchPage < state.mobileSearchTotalPages) {
                     item(key = "mobile-search-load-more-${state.mobileSearchPage}") {
                         Box(modifier = Modifier.padding(horizontal = Dimens.ScreenPadding)) {
                             LaunchedEffect(Unit) { state.loadMoreMobileSearch() }
@@ -1047,18 +1119,23 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
     }
 
     if (filterDialogVisible) {
-        val brandOptions = (
-            state.brands.map { it.name } +
-                state.products.map { it.brand } +
-                state.serverProducts.map { it.brand }
-            )
-            .filter { it.isNotBlank() }
-            .distinct()
+        val brandOptions = buildList {
+            val labels = mutableSetOf<String>()
+            brandsSnapshot.filter { it.id.isNotBlank() && it.name.isNotBlank() }.forEach { brand ->
+                labels += brand.name
+                add(ProductFilterOption(value = brand.id, label = brand.name))
+            }
+            (state.products.map { it.brand } + state.serverProducts.map { it.brand })
+                .filter { it.isNotBlank() }
+                .forEach { name ->
+                    if (labels.add(name)) add(ProductFilterOption(value = name, label = name))
+                }
+        }.distinctBy { it.value to it.label }
         ProductFilterDialog(
             initial = ProductFilterSelection(
                 stockFilter = stockFilter,
-                shelfFilter = shelfFilter,
-                brandFilter = brandFilter,
+                shelfFilter = selectedShelf?.let { shelf -> shelf.id.ifBlank { shelf.key } } ?: shelfFilter,
+                brandFilter = selectedBrand?.id?.takeIf { it.isNotBlank() } ?: brandFilter,
                 nameFilter = nameFilter,
                 minPriceToman = minPriceToman,
                 maxPriceToman = maxPriceToman,

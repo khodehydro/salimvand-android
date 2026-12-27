@@ -45,6 +45,9 @@ import com.hydro.salimvand.ui.theme.LocalAppColors
 import com.hydro.salimvand.util.fa
 import com.hydro.salimvand.util.normalizeDigits
 
+/** گزینهٔ برند با مقدار ارسالی جدا از برچسب نمایشی؛ مقدار سرور معمولاً id است. */
+data class ProductFilterOption(val value: String, val label: String)
+
 /** مقدارهای اعمال‌شدهٔ فیلتر محصولات؛ ورودی قیمت به تومان است. */
 data class ProductFilterSelection(
     val stockFilter: StockFilter = StockFilter.ALL,
@@ -116,7 +119,7 @@ fun ProductFilterBar(
 fun ProductFilterDialog(
     initial: ProductFilterSelection,
     shelves: List<Shelf>,
-    brands: List<String>,
+    brands: List<ProductFilterOption>,
     onDismiss: () -> Unit,
     onApply: (ProductFilterSelection) -> Unit
 ) {
@@ -129,7 +132,8 @@ fun ProductFilterDialog(
     val shelfChoices = buildList {
         add(FilterChoice("all", "همهٔ قفسه‌ها"))
         shelves.filter { it.isTransferTarget }.forEach { shelf ->
-            val value = shelf.key
+            // مقدار انتخابی برای سرور شناسهٔ مکان است؛ demo بدون id با key می‌ماند.
+            val value = shelf.id.ifBlank { shelf.key }
             if (value.isNotBlank()) {
                 add(
                     FilterChoice(
@@ -142,9 +146,10 @@ fun ProductFilterDialog(
     }.distinctBy { it.value }
     val brandChoices = buildList {
         add(FilterChoice("all", "همهٔ برندها"))
-        brands.filter { it.isNotBlank() }.distinct().forEach { brand ->
-            add(FilterChoice(brand, brand))
-        }
+        brands.filter { it.value.isNotBlank() && it.label.isNotBlank() }
+            .distinctBy { it.value }.forEach { brand ->
+                add(FilterChoice(brand.value, brand.label))
+            }
     }
 
     AlertDialog(
