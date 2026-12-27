@@ -26,6 +26,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.foundation.layout.Arrangement
@@ -139,6 +140,7 @@ private data class VoiceFilterProducts(
 )
 
 /** تب ۱: محصولات و موجودی */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ProductsScreen(
     state: AppState,
@@ -769,8 +771,15 @@ fun ProductsScreen(
                 }
 
                 // ============ جست‌وجو روی بدنهٔ روشن ============
-                item(key = "search") {
-                    Column(modifier = Modifier.padding(horizontal = Dimens.ScreenPadding)) {
+                // تا رسیدن به بالای لیست مثل بقیهٔ آیتم‌ها اسکرول می‌شود؛ سپس sticky
+                // می‌ماند و ردیف محصولات زیر آن ادامه می‌یابد.
+                stickyHeader(key = "search") {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(colors.background)
+                            .padding(horizontal = Dimens.ScreenPadding)
+                    ) {
                         // سرچ یکپارچه: تایپ دستی، جست‌وجوی صوتی و اسکن بارکد در یک پیل واحد
                         AppSearchField(
                             value = query,
