@@ -76,7 +76,6 @@ fun CreateProductScreen(state: AppState, listState: LazyListState) {
 
     var name by rememberSaveable { mutableStateOf("") }
     var categoryId by rememberSaveable { mutableStateOf("") }
-    var supplierId by rememberSaveable { mutableStateOf("") }
     var partNumber by rememberSaveable { mutableStateOf("") }
     var description by rememberSaveable { mutableStateOf("") }
     var imagePath by rememberSaveable { mutableStateOf("") }
@@ -133,7 +132,6 @@ fun CreateProductScreen(state: AppState, listState: LazyListState) {
     var showCategoryDialog by rememberSaveable { mutableStateOf(false) }
     var brandDialogIndex by remember { mutableStateOf<Int?>(null) }
     var lineSupplierDialogIndex by remember { mutableStateOf<Int?>(null) }
-    var defaultSupplierDialogVisible by remember { mutableStateOf(false) }
 
     val categoryOptions = state.categories.filter { it.id != "all" }
     fun updateLine(index: Int, transform: (InventoryLineDraft) -> InventoryLineDraft) {
@@ -160,7 +158,6 @@ fun CreateProductScreen(state: AppState, listState: LazyListState) {
 
     fun resetForm() {
         name = ""
-        supplierId = ""
         partNumber = ""
         description = ""
         imagePath = ""
@@ -251,48 +248,6 @@ fun CreateProductScreen(state: AppState, listState: LazyListState) {
                 }
 
                 Spacer(modifier = Modifier.height(12.dp))
-                Label("تأمین‌کنندهٔ پیش‌فرض (اختیاری)")
-                PickerField(
-                    value = state.suppliers.firstOrNull { it.id == supplierId }?.name
-                        ?: if (supplierId.isBlank()) "انتخاب تأمین‌کننده" else "تأمین‌کنندهٔ انتخاب‌شده",
-                    placeholder = supplierId.isBlank()
-                ) { dismiss ->
-                    val options = buildList {
-                        add(ProductFilterOption("", "بدون تأمین‌کننده"))
-                        state.suppliers.forEach { supplier ->
-                            add(ProductFilterOption(supplier.id, supplier.name))
-                        }
-                    }
-                    ProductOptionPickerDialog(
-                        title = "انتخاب تأمین‌کننده",
-                        options = options,
-                        selectedValue = supplierId,
-                        onDismiss = dismiss,
-                        onSelect = {
-                            supplierId = it
-                            dismiss()
-                        }
-                    )
-                }
-                Spacer(modifier = Modifier.height(6.dp))
-                if (state.canCreateSupplier) {
-                    AppFilterChip(
-                        text = "＋ تأمین‌کنندهٔ جدید",
-                        selected = false,
-                        onClick = {
-                            state.clearSupplierError()
-                            defaultSupplierDialogVisible = true
-                        }
-                    )
-                } else {
-                    Text(
-                        text = "نقش شما اجازهٔ ایجاد تأمین‌کننده ندارد.",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colors.text3
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(12.dp))
                 Label("وضعیت نمایش")
                 AppSegmented(
                     items = listOf(ProductStatus.ACTIVE to "فعال", ProductStatus.HIDDEN to "مخفی"),
@@ -347,11 +302,8 @@ fun CreateProductScreen(state: AppState, listState: LazyListState) {
 
             // هر خط، کنترل‌های ساده دارد؛ کارت مستقل و بخش‌های تزئینی حذف شده‌اند.
             itemsIndexed(lines, key = { index, _ -> index }) { index, line ->
-                val defaultSupplier = state.suppliers.firstOrNull { it.id == supplierId }
                 val supplierOverride = state.suppliers.firstOrNull { it.id == line.supplierId }
-                val supplierLabel = supplierOverride?.name
-                    ?: defaultSupplier?.let { "${it.name} (پیش‌فرض)" }
-                    ?: "بدون تأمین‌کننده"
+                val supplierLabel = supplierOverride?.name ?: "بدون تأمین‌کننده"
                 val currentShelf = state.shelves.firstOrNull { it.id == line.shelfId }
                 val lineBaskets = ShelfTargets.basketsOf(state.shelves, line.shelfId)
 
@@ -429,16 +381,10 @@ fun CreateProductScreen(state: AppState, listState: LazyListState) {
                     Label("تأمین‌کنندهٔ این قلم")
                     PickerField(
                         value = supplierLabel,
-                        placeholder = supplierOverride == null && defaultSupplier == null
+                        placeholder = supplierOverride == null
                     ) { dismiss ->
                         val options = buildList {
-                            add(
-                                ProductFilterOption(
-                                    "",
-                                    defaultSupplier?.let { "پیش‌فرض: ${it.name}" }
-                                        ?: "بدون تأمین‌کننده"
-                                )
-                            )
+                            add(ProductFilterOption("", "بدون تأمین‌کننده"))
                             state.suppliers.forEach { supplier ->
                                 add(ProductFilterOption(supplier.id, supplier.name))
                             }
@@ -694,7 +640,6 @@ fun CreateProductScreen(state: AppState, listState: LazyListState) {
                             ProductDraft(
                                 name = name,
                                 categoryId = categoryId,
-                                supplierId = supplierId,
                                 partNumber = partNumber,
                                 status = status,
                                 description = description,
@@ -756,24 +701,6 @@ fun CreateProductScreen(state: AppState, listState: LazyListState) {
                         }
                         brandDialogIndex = null
                         state.clearBrandError()
-                    }
-                }
-            )
-        }
-
-        if (defaultSupplierDialogVisible) {
-            SupplierCreateDialog(
-                creating = state.supplierCreating,
-                error = state.supplierError,
-                onDismiss = {
-                    defaultSupplierDialogVisible = false
-                    state.clearSupplierError()
-                },
-                onCreate = { newName, mobile, phone ->
-                    state.createSupplier(newName, mobile, phone) { created ->
-                        supplierId = created.id
-                        defaultSupplierDialogVisible = false
-                        state.clearSupplierError()
                     }
                 }
             )
