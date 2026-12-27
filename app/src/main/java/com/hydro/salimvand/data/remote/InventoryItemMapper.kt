@@ -110,8 +110,10 @@ object InventoryItemMapper {
     }
 
     /**
-     * supplier محصول از assignments جاری و state محلی حل می‌شود. payload واقعی
-     * /inventory/items supplier ندارد؛ بنابراین خالی‌بودن آن به معنی حذف تأمین‌کننده نیست.
+     * supplier محصول از relation پاسخ، assignments جاری و state محلی حل می‌شود.
+     * نسخه‌های مختلف /inventory/items یا supplier را با id/name می‌فرستند یا فقط
+     * supplierId می‌دهند؛ در payloadهای قدیمی هم ممکن است این فیلد غایب باشد.
+     * بنابراین خالی‌بودن آن به‌تنهایی به معنی حذف تأمین‌کننده نیست.
      */
     fun resolveSupplier(
         remote: ProductEntity,
