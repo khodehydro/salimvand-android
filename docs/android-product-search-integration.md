@@ -21,9 +21,10 @@
 - **صفحه‌بندی:** `pageSize=24`؛ رسیدن اسکرول به انتهای فهرست، صفحهٔ بعد را با
   `AppState.loadMoreMobileSearch` می‌گیرد (ردیف‌های قبلی حفظ می‌شوند و خطای
   صفحهٔ بعدی نتیجهٔ فعلی را پاک نمی‌کند).
-- **ترتیب:** snapshot دیالوگ `sort` را به `name`، `stock-desc`، `stock-asc`،
-  `price-desc` یا `price-asc` تبدیل می‌کند. سرور قبل از pagination روی همهٔ
-  نتایج مرتب می‌کند؛ اندروید روی صفحات بارگذاری‌شده دوباره مرتب نمی‌کند.
+- **ترتیب:** سرچ ساده `sort` را نمی‌فرستد تا relevance/newest-first سرور حفظ
+  شود. بعد از Apply دیالوگ، snapshot صریح `sort` به `name`، `stock-desc`،
+  `stock-asc`، `price-desc` یا `price-asc` تبدیل می‌شود. سرور قبل از pagination
+  روی همهٔ نتایج مرتب می‌کند؛ اندروید روی صفحات بارگذاری‌شده دوباره مرتب نمی‌کند.
 - **فیلتر dialog:** موجودی (`all/low/out`)، مکان (`locationId`)، برند
   (`brandId`)، دسته، نام-only (`nameQuery`) و بازهٔ قیمت ارسال می‌شود. قیمت
   ورودی دیالوگ تومان است و به رشتهٔ ریال (`×10`) تبدیل می‌شود. انتخاب‌های
@@ -32,7 +33,8 @@
 - **آفلاین/خطا:** صفحهٔ اول ناموفق → نتیجه از کش Room با همان قرارداد توکنی
   سرور فیلتر می‌شود (`data/search/FaSearch.kt`، آینهٔ `normalizeFa`) و یک برچسب
   «از کش محلی» با پیام خطا دیده می‌شود. غلط یک‌حرفی و مترادف‌ها فقط سمت سرور
-  حل می‌شوند؛ آفلاین تطابق لفظی توکنی است.
+  حل می‌شوند؛ آفلاین تطابق لفظی توکنی است. اگر `nameFilter` فقط علامت باشد و
+  توکن نداشته باشد، fallback محلی نتیجهٔ خالی می‌دهد، مثل `nameQuery` سرور.
 - **کش نتیجهٔ جست‌وجو:** فقط صفحهٔ اول با `insertProductsIfAbsent` به کش اضافه
   می‌شود — ردیف‌های موجودِ همگام‌شده از `/inventory/items` بازنویسی نمی‌شوند تا
   اطلاعات قفسه/سبد/تأمین‌کننده از بین نرود؛ ولی محصولاتی که هنوز در کش نیستند
@@ -54,8 +56,9 @@
 
 - `stock=all|low|out` و `locationId` (UUID مکان از bootstrap)؛
 - `nameQuery` جدا از `q`، `minPrice` و `maxPrice` به‌صورت رشتهٔ ریال؛
-- `sort=server|name|stock-desc|stock-asc|price-desc|price-asc` (این کلاینت
-  گزینهٔ `name` را به‌عنوان مرتب‌سازی صریح استفاده می‌کند).
+- `sort=server|name|stock-desc|stock-asc|price-desc|price-asc`؛ پیش‌فرض کلاینت
+  `null` است و پارامتر ارسال نمی‌شود تا relevance سرور حفظ شود. گزینهٔ `name`
+  فقط پس از Apply دیالوگ به‌صورت صریح `name` فرستاده می‌شود.
 
 فیلترها قبل از pagination و `meta.total/totalPages` روی سرور اعمال می‌شوند.
 پاسخ additive است: `matchedItems` و `locationId/basketId/location/basket` روی

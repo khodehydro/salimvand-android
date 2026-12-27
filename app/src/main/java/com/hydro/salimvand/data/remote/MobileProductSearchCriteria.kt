@@ -20,7 +20,7 @@ data class MobileProductSearchCriteria(
     val nameQuery: String = "",
     val minPriceRial: String? = null,
     val maxPriceRial: String? = null,
-    val sort: ProductSort = ProductSort.NAME,
+    val sort: ProductSort? = null,
     val inStock: Boolean? = null,
     val status: String? = null
 ) {
@@ -53,7 +53,8 @@ object MobileProductSearchContract {
         StockFilter.OUT -> "out"
     }
 
-    fun sortValue(sort: ProductSort): String = when (sort) {
+    fun sortValue(sort: ProductSort?): String? = when (sort) {
+        null -> null
         ProductSort.NAME -> "name"
         ProductSort.STOCK -> "stock-desc"
         ProductSort.STOCK_ASC -> "stock-asc"
@@ -62,12 +63,12 @@ object MobileProductSearchContract {
     }
 
     /**
-     * ورودی دیالوگ تومان است و قرارداد سرور ریال. سقف ۱۲ رقم دیالوگ، ضرب در
-     * ۱۰ را در محدودهٔ Long نگه می‌دارد؛ نتیجه همچنان رشتهٔ عددی ریال است.
+     * ورودی دیالوگ تومان است و قرارداد سرور ریال. بیش از ۱۲ رقم ورودی معتبر
+     * نیست و null برمی‌گردد؛ نتیجهٔ معتبر همچنان رشتهٔ عددی ریال است.
      */
     fun tomanToRial(value: String): String? {
-        val digits = value.normalizeDigits().filter { it in '0'..'9' }.take(12)
-        if (digits.isEmpty()) return null
+        val digits = value.normalizeDigits().filter { it in '0'..'9' }
+        if (digits.isEmpty() || digits.length > 12) return null
         val toman = digits.toLongOrNull() ?: return null
         return (toman * 10L).toString()
     }
@@ -91,13 +92,14 @@ object MobileProductSearchContract {
             c.brandId?.let { put("brandId", it) }
             c.locationId?.let { put("locationId", it) }
             if (c.status != null) put("status", c.status)
-            // مقدار پیش‌فرض هم صریح فرستاده می‌شود تا رفتار دیالوگ با مرتب‌سازی
-            // صریح NAME یکسان و snapshot pagination غیرقابل‌ابهام بماند.
+            // stock=all صریح می‌ماند تا snapshot و total سرور بدون ابهام باشد.
+            // sort فقط وقتی کاربر آن را در دیالوگ Apply کرده ارسال می‌شود؛ نبودن
+            // آن یعنی حفظ relevance/newest-first پیش‌فرض سرور.
             put("stock", stockValue(c.stock))
             if (c.nameQuery.isNotBlank()) put("nameQuery", c.nameQuery)
             c.minPriceRial?.let { put("minPrice", it) }
             c.maxPriceRial?.let { put("maxPrice", it) }
-            put("sort", sortValue(c.sort))
+            sortValue(c.sort)?.let { put("sort", it) }
         }
     }
 }

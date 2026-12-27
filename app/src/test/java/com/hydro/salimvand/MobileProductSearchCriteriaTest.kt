@@ -47,17 +47,22 @@ class MobileProductSearchCriteriaTest {
     }
 
     @Test
-    fun `blank query still has an explicit filter and sort snapshot`() {
-        val params = MobileProductSearchContract.queryParams(MobileProductSearchCriteria())
+    fun `blank query omits sort until sorting is explicit`() {
+        val defaultParams = MobileProductSearchContract.queryParams(MobileProductSearchCriteria())
+        val explicitParams = MobileProductSearchContract.queryParams(
+            MobileProductSearchCriteria(sort = ProductSort.NAME)
+        )
 
-        assertFalse(params.containsKey("q"))
-        assertEquals("1", params["page"])
-        assertEquals("24", params["pageSize"])
-        assertEquals("all", params["stock"])
-        assertEquals("name", params["sort"])
-        assertFalse(params.containsKey("nameQuery"))
-        assertFalse(params.containsKey("minPrice"))
-        assertFalse(params.containsKey("maxPrice"))
+        assertFalse(defaultParams.containsKey("q"))
+        assertEquals("1", defaultParams["page"])
+        assertEquals("24", defaultParams["pageSize"])
+        assertEquals("all", defaultParams["stock"])
+        assertFalse(defaultParams.containsKey("sort"))
+        assertFalse(defaultParams.containsKey("nameQuery"))
+        assertFalse(defaultParams.containsKey("minPrice"))
+        assertFalse(defaultParams.containsKey("maxPrice"))
+        assertEquals("name", explicitParams["sort"])
+        assertNull(MobileProductSearchContract.sortValue(null))
     }
 
     @Test
@@ -65,6 +70,7 @@ class MobileProductSearchCriteriaTest {
         assertEquals("10", MobileProductSearchContract.tomanToRial("1"))
         assertEquals("2500000", MobileProductSearchContract.tomanToRial("۲۵۰٬۰۰۰"))
         assertEquals("9999999999990", MobileProductSearchContract.tomanToRial("999999999999"))
+        assertNull(MobileProductSearchContract.tomanToRial("1234567890123"))
         assertNull(MobileProductSearchContract.tomanToRial(" "))
     }
 
@@ -97,5 +103,16 @@ class MobileProductSearchCriteriaTest {
         assertTrue(first == same)
         assertFalse(first == changed)
         assertEquals("لنت", first.query)
+        assertEquals(
+            MobileProductSearchContract.queryParams(first) + ("page" to "2"),
+            MobileProductSearchContract.queryParams(first, page = 2)
+        )
+
+        val explicitName = first.copy(sort = ProductSort.NAME)
+        assertEquals(
+            MobileProductSearchContract.queryParams(explicitName) + ("page" to "2"),
+            MobileProductSearchContract.queryParams(explicitName, page = 2)
+        )
+        assertEquals("name", MobileProductSearchContract.queryParams(explicitName, page = 2)["sort"])
     }
 }

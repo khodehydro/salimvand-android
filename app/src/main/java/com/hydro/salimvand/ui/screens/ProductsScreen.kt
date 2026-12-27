@@ -156,6 +156,8 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
     var minPriceToman by rememberSaveable { mutableStateOf("") }
     var maxPriceToman by rememberSaveable { mutableStateOf("") }
     var sort by rememberSaveable { mutableStateOf(ProductSort.NAME) }
+    /** sort فقط بعد از Apply دیالوگ صریح می‌شود؛ سرچ ساده relevance سرور را نگه می‌دارد. */
+    var sortExplicit by rememberSaveable { mutableStateOf(false) }
     var filterDialogVisible by rememberSaveable { mutableStateOf(false) }
     /** عبارت جست‌وجوی صوتی (پاک‌شده با پارسر فارسی)؛ null یعنی جست‌وجوی صوتی فعال نیست */
     var voiceQuery by rememberSaveable { mutableStateOf<String?>(null) }
@@ -239,6 +241,7 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
         minPriceToman = ""
         maxPriceToman = ""
         sort = ProductSort.NAME
+        sortExplicit = false
         voiceQuery = null
         query = ""
         filterDialogVisible = false
@@ -251,7 +254,7 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
         nameFilter.isNotBlank() ||
         minPriceToman.isNotBlank() ||
         maxPriceToman.isNotBlank() ||
-        sort != ProductSort.NAME ||
+        sortExplicit || sort != ProductSort.NAME ||
         query.isNotBlank() ||
         voiceQuery != null
 
@@ -304,7 +307,7 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
         nameQuery = nameFilter,
         minPriceRial = minPriceRial,
         maxPriceRial = maxPriceRial,
-        sort = sort
+        sort = if (sortExplicit) sort else null
     ).normalized()
 
     LaunchedEffect(query) {
@@ -440,6 +443,7 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
             ?.toLongOrNull()
         val localMaxPriceRial = MobileProductSearchContract.tomanToRial(maxPriceToman)
             ?.toLongOrNull()
+        val nameTokens = FaSearch.tokens(nameFilter)
         val list = baseList.filter { product ->
             val matchesCategory = categoryId == "all" || product.categoryId == categoryId
             val matchesBrand = brandFilter == "all" || product.brand in matchingBrandValues
@@ -453,7 +457,7 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
                 product.shelf in matchingShelfValues || product.basket in matchingShelfValues ||
                 product.warehouse in matchingShelfValues
             val matchesName = nameFilter.isBlank() ||
-                FaSearch.matchesAllTokens(nameFilter, product.name)
+                (nameTokens.isNotEmpty() && FaSearch.matchesAllTokens(nameTokens, product.name))
             val matchesPrice = (localMinPriceRial == null || product.sellPrice >= localMinPriceRial) &&
                 (localMaxPriceRial == null || product.sellPrice <= localMaxPriceRial)
             matchesCategory && matchesBrand && matchesStock && matchesShelf &&
@@ -1152,6 +1156,7 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
                 minPriceToman = selection.minPriceToman
                 maxPriceToman = selection.maxPriceToman
                 sort = selection.sort
+                sortExplicit = true
                 filterDialogVisible = false
             }
         )
