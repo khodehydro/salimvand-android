@@ -51,6 +51,7 @@ import com.hydro.salimvand.ui.sheets.PriceHistoryContent
 import com.hydro.salimvand.ui.sheets.ProductPickerContent
 import com.hydro.salimvand.ui.sheets.StockSheetContent
 import com.hydro.salimvand.ui.sheets.SyncQueueContent
+import com.hydro.salimvand.ui.sheets.SettingsSheetContent
 import com.hydro.salimvand.ui.sheets.TransactionsContent
 import com.hydro.salimvand.ui.sheets.BarcodeContent
 import com.hydro.salimvand.ui.sheets.BarcodeScanContent
@@ -294,6 +295,7 @@ private fun MainShell(state: AppState) {
                     subtitle = headerSubtitle,
                     pendingCount = state.pendingCount + state.openConflictCount,
                     onPendingClick = { state.openSheet(AppSheetState.Queue) },
+                    onSettingsClick = { state.openSheet(AppSheetState.Settings) },
                     onLogout = { state.logout() },
                     elevated = headerElevated,
                     shellBackground = true,
@@ -372,6 +374,7 @@ private fun MainShell(state: AppState) {
                 is AppSheetState.InvoiceReturn -> InvoiceReturnContent(state, sheet.invoiceId)
                 AppSheetState.VoiceOrder -> VoiceOrderContent(state)
                 AppSheetState.BarcodeScan -> BarcodeScanContent(state)
+                AppSheetState.Settings -> SettingsSheetContent(state)
                 null -> Unit
             }
         }

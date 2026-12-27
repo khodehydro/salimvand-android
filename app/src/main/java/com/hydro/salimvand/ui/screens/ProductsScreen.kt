@@ -653,6 +653,7 @@ fun ProductsScreen(
                                     subtitle = "موجودی و کاتالوگ کالا",
                                     pendingCount = state.pendingCount + state.openConflictCount,
                                     onPendingClick = { state.openSheet(AppSheetState.Queue) },
+                                    onSettingsClick = { state.openSheet(AppSheetState.Settings) },
                                     onLogout = { state.logout() },
                                     fastDemo = state.fastDemo,
                                     entranceKey = "products:header"
@@ -904,18 +905,6 @@ fun ProductsScreen(
                             )
                         }
                     }
-                    // محوِ لبهٔ انتهای نوار — .fade مرجع (گرادیان به رنگ بدنه)
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.CenterEnd)
-                            .width(35.dp)
-                            .height(45.dp)
-                            .background(
-                                Brush.horizontalGradient(
-                                    listOf(Color.Transparent, colors.background)
-                                )
-                            )
-                    )
                     }
                 }
 

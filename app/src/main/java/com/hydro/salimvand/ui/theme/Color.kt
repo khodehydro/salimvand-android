@@ -24,17 +24,14 @@ object Zeynx {
     val PaleCard = Color(0xFFEDF1F5)
     /** نام قدیمی کارت روشن — همان سطح روشن (سازگاری فراخوان‌ها) */
     val LimeCard = Color(0xFFEDF1F5)
-    /**
-     * زمینهٔ کارت داخلی روی پوسته — آبیِ روشنِ نزدیک به گرادیان پوسته،
-     * مثل نسبت کارت ‎#DFF26F‎ به پوستهٔ لایم در مرجع (نه سفیدِ جدا از پوسته).
-     */
-    val CardOnShell = Color(0xFF35648C)
+    /** سرمه‌ای برند کمی روشن‌تر از ‎#071C30‎ برای کارت‌های داخلی روی پوسته. */
+    val CardOnShell = Color(0xFF0D273D)
 
-    /** گرادیان عمیق آبی-فیروزه‌ای برای کارت موجودی؛ تضاد متن روشن حفظ شده است. */
-    val CardGradientTop = Color(0xFF2C7A8C)
-    val CardGradientMiddle = Color(0xFF1B5573)
-    val CardGradientBottom = Color(0xFF102F4B)
-    val CardGradientGlow = Color(0x59A8E6FF)
+    /** گرادیان بسیار نزدیک به سرمه‌ای برند برای کارت موجودی؛ متن روشن حفظ شده است. */
+    val CardGradientTop = Color(0xFF0D273D)
+    val CardGradientMiddle = Color(0xFF0B2438)
+    val CardGradientBottom = Color(0xFF091F32)
+    val CardGradientGlow = Color(0x26FFFFFF)
 
     /** توقف‌های گرادیان پوسته — معادل ‎linear-gradient(160deg,…)‎ مرجع با سرمه‌ای */
     val LimeHeroTop = Color(0xFF0E2E49)
@@ -84,8 +81,8 @@ object Zeynx {
     val CardLabel = Color(0xFFD7E5F2)
     val CardAmount = Color(0xFFFFFFFF)
     val ActionLabel = Color(0xFFEAF2F8)
-    /** باکس‌های گسترش‌یافتهٔ کارت — آبی تیره‌تر از کارت به‌جای ‎#C9E542‎ مرجع */
-    val ExpandedBox = Color(0xFF274B68)
+    /** باکس‌های گسترش‌یافتهٔ کارت — سرمه‌ای کمی روشن‌تر از زمینهٔ کارت */
+    val ExpandedBox = Color(0xFF102C44)
 
     /** حاشیه‌ها و خط‌چین‌ها (کاربردهای بدنه از رنگ تم می‌گیرند؛ این‌ها جایگزین ثابت‌اند) */
     val ViewAllBorder = Color(0xFFA9BCCD)

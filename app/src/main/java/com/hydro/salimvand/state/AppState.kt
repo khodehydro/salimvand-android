@@ -47,6 +47,7 @@ import com.hydro.salimvand.data.Shelf
 import com.hydro.salimvand.data.StockMode
 import com.hydro.salimvand.data.StockReason
 import com.hydro.salimvand.data.SyncStatus
+import com.hydro.salimvand.util.AppTextScale
 import com.hydro.salimvand.util.money
 import com.hydro.salimvand.util.moneyRial
 import com.hydro.salimvand.util.normalizeDigits
@@ -101,6 +102,8 @@ sealed class AppSheetState {
     object VoiceOrder : AppSheetState()
     /** اسکن بارکد کالا و افزودن به فاکتور (بارکدخوان فروشگاهی) */
     object BarcodeScan : AppSheetState()
+    /** تنظیمات نمایش و اندازهٔ متن اپلیکیشن */
+    object Settings : AppSheetState()
 }
 
 /**
@@ -120,11 +123,16 @@ private const val MOBILE_SEARCH_DEBOUNCE_MS = 300L
 @Stable
 class AppState(
     private val scope: CoroutineScope,
-    val fastDemo: Boolean = false
+    val fastDemo: Boolean = false,
+    initialTextScale: Float = AppTextScale.DEFAULT,
+    private val onTextScaleSaved: (Float) -> Unit = {}
 ) {
 
     // ---------- ناوبری ----------
     var tab by mutableStateOf(AppTab.PRODUCTS)
+    /** مقیاس متن اپ؛ سیستم‌عامل و تنظیم فونت گوشی روی آن اثر نمی‌گذارند. */
+    var textScale by mutableStateOf(AppTextScale.coerce(initialTextScale))
+        private set
     var activeSheet by mutableStateOf<AppSheetState?>(null)
         private set
     var toast by mutableStateOf<String?>(null)
@@ -578,11 +586,27 @@ class AppState(
         toast = null
     }
 
+    /** تغییر اسلایدر بلافاصله روی رابط اثر می‌گذارد؛ ذخیره فقط هنگام بستن شیت انجام می‌شود. */
+    fun updateTextScale(value: Float) {
+        textScale = AppTextScale.coerce(value)
+    }
+
+    private fun saveTextScaleIfSettingsIsOpen() {
+        if (activeSheet is AppSheetState.Settings) {
+            onTextScaleSaved(textScale)
+        }
+    }
+
     fun openSheet(sheet: AppSheetState) {
+        // اگر شیت دیگری به‌جای تنظیمات باز شود، آن هم به معنی بستن شیت تنظیمات است.
+        if (activeSheet is AppSheetState.Settings && sheet !is AppSheetState.Settings) {
+            saveTextScaleIfSettingsIsOpen()
+        }
         activeSheet = sheet
     }
 
     fun closeSheet() {
+        saveTextScaleIfSettingsIsOpen()
         activeSheet = null
     }
 
@@ -3089,7 +3113,7 @@ class AppState(
         shelvesError = null
         shelvesReport = null
         dismissedDraftIds.clear()
-        activeSheet = null
+        closeSheet()
         tab = AppTab.PRODUCTS
         dataLoaded = fastDemo
         products = DemoData.products

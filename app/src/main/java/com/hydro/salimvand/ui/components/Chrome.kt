@@ -91,6 +91,7 @@ fun AppHeader(
     subtitle: String,
     pendingCount: Int,
     onPendingClick: () -> Unit,
+    onSettingsClick: () -> Unit,
     onLogout: (() -> Unit)? = null,
     /** در پوستهٔ لایم ارتفاع هدر ثابت است؛ پارامتر برای سازگاری فراخوانده نگه داشته شده */
     elevated: Boolean = false,
@@ -178,6 +179,12 @@ fun AppHeader(
                 )
             }
             FastDemoSwitch(enabled = fastDemo, compact = true)
+            Spacer(modifier = Modifier.width(7.dp))
+            HeaderIconButton(
+                icon = DropIcons.Settings,
+                onClick = onSettingsClick,
+                contentDescription = "تنظیمات"
+            )
             Spacer(modifier = Modifier.width(7.dp))
             // دکمهٔ وضعیت همگام‌سازی — زنگ مرجع با نقطهٔ قرمز پالس‌دار
             HeaderIconButton(

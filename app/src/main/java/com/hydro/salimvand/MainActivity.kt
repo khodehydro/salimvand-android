@@ -9,8 +9,11 @@ import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
+import com.hydro.salimvand.data.AppTextScalePreferences
 import com.hydro.salimvand.data.FastDemo
 import com.hydro.salimvand.data.ServiceLocator
 import com.hydro.salimvand.state.AppForeground
@@ -36,6 +39,7 @@ class MainActivity : ComponentActivity() {
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         )
+        val textScalePreferences = AppTextScalePreferences(applicationContext)
         setContent {
             // اپلیکیشن کاملاً راست‌چین و فارسی است
             CompositionLocalProvider(
@@ -46,11 +50,22 @@ class MainActivity : ComponentActivity() {
                 val state = remember(scope) {
                     AppState(
                         scope = scope,
-                        fastDemo = fastDemo
+                        fastDemo = fastDemo,
+                        initialTextScale = textScalePreferences.textScale,
+                        onTextScaleSaved = { textScalePreferences.textScale = it }
                     )
                 }
-                SalimvandTheme {
-                    AppRoot(state = state)
+                // چگالی صفحه را حفظ می‌کنیم اما fontScale سیستم را با مقیاس
+                // اختصاصی اپ جایگزین می‌کنیم؛ همهٔ سبک‌های sp یکجا به‌روز می‌شوند.
+                CompositionLocalProvider(
+                    LocalDensity provides Density(
+                        density = LocalDensity.current.density,
+                        fontScale = state.textScale
+                    )
+                ) {
+                    SalimvandTheme {
+                        AppRoot(state = state)
+                    }
                 }
             }
         }

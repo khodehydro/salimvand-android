@@ -138,7 +138,7 @@ fi
 echo "— کامپایل سورس‌های اصلی…"
 "$KOTLINC" -nowarn -cp "$CP" -d "$OUT/main" \
   "$OUT/stubs/org/junit/Junit.kt" "$OUT/stubs/androidx/room/Room.kt" \
-  "$SRC/util/Format.kt" "$SRC/util/Jalali.kt" "$SRC/data/Models.kt" "$SRC/data/CartRules.kt" "$SRC/data/ShelfTargets.kt" "$SRC/data/SyncConcurrency.kt" "$SRC/data/SyncRecovery.kt" "$SRC/data/InventorySnapshot.kt" "$SRC/data/SyncMetrics.kt" "$SRC/data/local/SyncEntities.kt" "$SRC/data/local/InventorySupplierSummary.kt" \
+  "$SRC/util/Format.kt" "$SRC/util/Jalali.kt" "$SRC/util/AppTextScale.kt" "$SRC/data/Models.kt" "$SRC/data/CartRules.kt" "$SRC/data/ShelfTargets.kt" "$SRC/data/SyncConcurrency.kt" "$SRC/data/SyncRecovery.kt" "$SRC/data/InventorySnapshot.kt" "$SRC/data/SyncMetrics.kt" "$SRC/data/local/SyncEntities.kt" "$SRC/data/local/InventorySupplierSummary.kt" \
   "$SRC/data/remote/ApiConfig.kt" "$SRC/data/remote/ApiError.kt" "$SRC/data/remote/AckCursorPolicy.kt" "$SRC/data/remote/JsonPick.kt" \
   "$SRC/data/remote/CursorPagination.kt" "$SRC/data/remote/SyncDtos.kt" \
   "$SRC/data/remote/InventoryDtos.kt" "$SRC/data/remote/InventoryItemMapper.kt" \
@@ -154,7 +154,7 @@ cp "$TESTS/SyncErrorRoutingTest.kt" "$TESTS/AckCursorPolicyTest.kt" "$TESTS/ApiE
    "$TESTS/JalaliTest.kt" "$TESTS/JsonPickTest.kt" "$TESTS/VoiceParserTest.kt" "$TESTS/OperationPayloadsTest.kt" \
    "$TESTS/EntityMapperTest.kt" "$TESTS/BarcodeScanTest.kt" "$TESTS/ShelfTargetsTest.kt" "$TESTS/CartRulesTest.kt" \
    "$TESTS/FaSearchTest.kt" "$TESTS/MobileSearchMapperTest.kt" "$TESTS/MobileProductSearchCriteriaTest.kt" \
-   "$TESTS/CursorPaginationTest.kt" "$TESTS/InventoryItemMapperTest.kt" "$TESTS/InventoryMapperParityTest.kt" "$TESTS/InventorySupplierSummaryTest.kt" "$TESTS/SyncConcurrencyTest.kt" "$TESTS/SyncRecoveryTest.kt" "$TESTS/SyncMetricsTest.kt" "$OUT/testsrc/"
+   "$TESTS/CursorPaginationTest.kt" "$TESTS/InventoryItemMapperTest.kt" "$TESTS/InventoryMapperParityTest.kt" "$TESTS/InventorySupplierSummaryTest.kt" "$TESTS/SyncConcurrencyTest.kt" "$TESTS/SyncRecoveryTest.kt" "$TESTS/SyncMetricsTest.kt" "$TESTS/AppTextScaleTest.kt" "$OUT/testsrc/"
 sed 's/import org.junit.Assert.\*/import org.junit.Assert.assertEquals/' \
   "$TESTS/ExampleUnitTest.kt" > "$OUT/testsrc/ExampleUnitTest.kt"
 "$KOTLINC" -nowarn -cp "$CP:$OUT/main" -d "$OUT/test" "$OUT/testsrc/"*.kt "$OUT/runner/Runner.kt"
@@ -184,4 +184,5 @@ java -Dfile.encoding=UTF-8 \
   com.hydro.salimvand.SyncConcurrencyTest \
   com.hydro.salimvand.SyncRecoveryTest \
   com.hydro.salimvand.SyncMetricsTest \
+  com.hydro.salimvand.AppTextScaleTest \
   com.hydro.salimvand.ExampleUnitTest

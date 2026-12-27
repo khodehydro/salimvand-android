@@ -58,7 +58,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -240,8 +239,7 @@ fun AppSheet(
                 } else {
                     Modifier
                 }
-            )
-            .shadow(elevation = 24.dp, shape = sheetShape, clip = false),
+            ),
         sheetState = sheetState,
         sheetMaxWidth = Dp.Unspecified,
         shape = sheetShape,
