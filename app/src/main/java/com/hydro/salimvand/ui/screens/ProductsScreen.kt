@@ -1614,17 +1614,17 @@ private fun InventorySummaryCard(
 
     // قبل از آماده‌شدن سرور فقط fallback محلی را مستقیم نشان می‌دهیم. claim
     // وقتی سرور آماده شد انجام می‌شود تا اولین خلاصهٔ سرور در هر session یک بار
-    // از مقدار نمایشی فعلی به عدد دقیق انیمیشن بگیرد؛ شمارش از صفر وجود ندارد.
+    // از صفر صعودی به عدد دقیق سرور برود؛ مقدار کش مبنای شمارش نیست.
     val countKey = "products:inventory-summary:value"
     val fastDemo = LocalFastDemo.current
     val animateServerArrival = remember(countKey, fastDemo, serverReady) {
         !fastDemo && serverReady && OneShotEntranceRegistry.claim(countKey)
     }
-    val countAnimatable = remember(countKey) {
+    val countAnimatable = remember(countKey, animateServerArrival) {
         // Animatable استاندارد بردار داخلی را Float نگه می‌دارد؛ نوع عمومی و
         // هدف انیمیشن را Double نگه می‌داریم و پایان را با snapTo دقیق می‌کنیم.
         Animatable<Double, AnimationVector1D>(
-            initialValue = summary.saleValue.toDouble(),
+            initialValue = if (animateServerArrival) 0.0 else summary.saleValue.toDouble(),
             typeConverter = TwoWayConverter<Double, AnimationVector1D>(
                 convertToVector = { AnimationVector1D(it.toFloat()) },
                 convertFromVector = { it.value.toDouble() }
@@ -1642,6 +1642,8 @@ private fun InventorySummaryCard(
         } else {
             if (animateServerArrival && !countAnimationStarted.value) {
                 countAnimationStarted.value = true
+                // اولین سرور: صعودی از صفر به موجودی واقعی؛ نه نزولی از کش محلی.
+                countAnimatable.snapTo(0.0)
                 countAnimatable.animateTo(
                     targetValue = targetValue,
                     animationSpec = tween(durationMillis = 1600, easing = Motion.QuartOut)
