@@ -74,17 +74,6 @@ data class PendingLocalWork(
         get() = operations + invoiceDrafts + productDrafts + pendingImages + conflicts > 0
 }
 
-/** فقط شناسه‌ها در طول صفحه‌بندی نگه داشته می‌شوند، نه کل ردیف‌های JSON. */
-private data class InventoryRowIds(
-    val productIds: MutableSet<String> = mutableSetOf(),
-    val itemIds: MutableSet<String> = mutableSetOf()
-) {
-    fun add(other: InventoryRowIds) {
-        productIds.addAll(other.productIds)
-        itemIds.addAll(other.itemIds)
-    }
-}
-
 class AccountSwitchBlockedException(
     val pendingWork: PendingLocalWork,
     /** false یعنی پس از بازیابی/نصب قدیمی، مالک قبلی از روی دادهٔ امن قابل تشخیص نیست. */
@@ -467,10 +456,14 @@ class SyncRepository(
                 // شناسه‌ها برای finalize بعد از آخرین صفحه نگه داشته می‌شوند.
                 snapshotIds.add(upsertFetchedInventory(rows))
             }
-            if (isFullSnapshot) {
-                // این خط فقط بعد از اتمام موفق همهٔ صفحات اجرا می‌شود؛ در خطای میانی
-                // هیچ محصول کش‌شده‌ای به دلیل snapshot ناقص نرم‌حذف نمی‌شود.
+            // اگر هر صفحه خطا بدهد، کنترل به catch می‌رود و markComplete اجرا نمی‌شود.
+            snapshotIds.markComplete()
+            if (isFullSnapshot && snapshotIds.canFinalizeSnapshot()) {
+                // این خط فقط بعد از اتمام موفق همهٔ صفحات و با شناسهٔ معتبر اجرا می‌شود؛
+                // در خطای میانی یا data:[] هیچ محصولی نرم‌حذف نمی‌شود.
                 finalizeInventorySnapshot(snapshotIds, System.currentTimeMillis())
+            } else if (isFullSnapshot) {
+                Log.w(TAG, "snapshot موجودی خالی یا بدون شناسه بود؛ finalize انجام نشد")
             }
             true
         } catch (e: kotlinx.coroutines.CancellationException) {
@@ -494,9 +487,8 @@ class SyncRepository(
         }
     }
 
-    private suspend fun markServerProductsMissing(remoteProductIds: List<String>, deletedAt: Long) {
-        val remoteIds = remoteProductIds.toHashSet()
-        val missingIds = catalogDao.activeServerProductIds().filterNot { it in remoteIds }
+    private suspend fun markServerProductsMissing(ids: InventoryRowIds, deletedAt: Long) {
+        val missingIds = ids.missingProductIds(catalogDao.activeServerProductIds())
         // Avoid SQLite's bind-parameter limit for large product catalogs.
         missingIds.chunked(500).forEach { catalogDao.softDeleteServerProducts(it, deletedAt) }
     }
@@ -541,7 +533,8 @@ class SyncRepository(
         val ids = InventoryRowIds(
             // شناسهٔ خام ردیف حتی اگر mapping نامعتبر باشد هم از finalize حذف نمی‌شود.
             productIds = rows.mapNotNullTo(mutableSetOf()) { it.cacheProductId() },
-            itemIds = rows.mapNotNullTo(mutableSetOf()) { it.cacheItemId() }
+            itemIds = rows.mapNotNullTo(mutableSetOf()) { it.cacheItemId() },
+            rowCount = rows.size
         )
         db.withTransaction {
             val changedAssignments = mutableMapOf<String, InventorySupplierEntity>()
@@ -643,9 +636,15 @@ class SyncRepository(
 
     /** حذف نرم و بازسازی supplier فقط با snapshot واقعاً کامل و یکپارچه. */
     private suspend fun finalizeInventorySnapshot(ids: InventoryRowIds, deletedAt: Long) {
+        if (!ids.canFinalizeSnapshot()) {
+            Log.w(TAG, "شناسهٔ snapshot موجودی کافی نیست؛ soft-delete انجام نشد")
+            return
+        }
         db.withTransaction {
-            markServerProductsMissing(ids.productIds.toList(), deletedAt)
-            reconcileInventorySuppliersByItemIds(ids.itemIds.toList())
+            markServerProductsMissing(ids, deletedAt)
+            if (ids.itemIds.isNotEmpty()) {
+                reconcileInventorySuppliersByItemIds(ids.itemIds.toList())
+            }
         }
     }
 

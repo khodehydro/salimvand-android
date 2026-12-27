@@ -138,7 +138,7 @@ fi
 echo "— کامپایل سورس‌های اصلی…"
 "$KOTLINC" -nowarn -cp "$CP" -d "$OUT/main" \
   "$OUT/stubs/org/junit/Junit.kt" "$OUT/stubs/androidx/room/Room.kt" \
-  "$SRC/util/Format.kt" "$SRC/util/Jalali.kt" "$SRC/data/Models.kt" "$SRC/data/CartRules.kt" "$SRC/data/ShelfTargets.kt" "$SRC/data/SyncConcurrency.kt" "$SRC/data/SyncRecovery.kt" "$SRC/data/SyncMetrics.kt" "$SRC/data/local/SyncEntities.kt" "$SRC/data/local/InventorySupplierSummary.kt" \
+  "$SRC/util/Format.kt" "$SRC/util/Jalali.kt" "$SRC/data/Models.kt" "$SRC/data/CartRules.kt" "$SRC/data/ShelfTargets.kt" "$SRC/data/SyncConcurrency.kt" "$SRC/data/SyncRecovery.kt" "$SRC/data/InventorySnapshot.kt" "$SRC/data/SyncMetrics.kt" "$SRC/data/local/SyncEntities.kt" "$SRC/data/local/InventorySupplierSummary.kt" \
   "$SRC/data/remote/ApiConfig.kt" "$SRC/data/remote/ApiError.kt" "$SRC/data/remote/AckCursorPolicy.kt" "$SRC/data/remote/JsonPick.kt" \
   "$SRC/data/remote/CursorPagination.kt" "$SRC/data/remote/SyncDtos.kt" \
   "$SRC/data/remote/InventoryDtos.kt" "$SRC/data/remote/InventoryItemMapper.kt" \

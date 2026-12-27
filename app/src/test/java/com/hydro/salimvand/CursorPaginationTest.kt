@@ -1,5 +1,6 @@
 package com.hydro.salimvand
 
+import com.hydro.salimvand.data.InventoryRowIds
 import com.hydro.salimvand.data.remote.CursorPage
 import com.hydro.salimvand.data.remote.decodeCursorPage
 import com.hydro.salimvand.data.remote.forEachCursorPage
@@ -117,5 +118,60 @@ class CursorPaginationTest {
         )
         assertEquals(listOf("p1"), page.rows)
         assertFalse(page.hasMore)
+    }
+
+    @Test
+    fun `دو صفحه با بیش از ۲۰۰ قلم قبل و بعد از تکمیل snapshot امن می‌مانند`() = runBlocking {
+        val allIds = (1..201).map { "product-$it" }
+        val snapshot = InventoryRowIds()
+        val requests = mutableListOf<Map<String, String>>()
+
+        forEachCursorPage(
+            pageSize = 200,
+            fetchPage = { params ->
+                requests += params
+                when (params["cursor"]) {
+                    null -> CursorPage(
+                        rows = allIds.take(200),
+                        hasMore = true,
+                        nextCursor = "page-2"
+                    )
+                    "page-2" -> CursorPage(rows = allIds.drop(200), hasMore = false)
+                    else -> error("Unexpected cursor")
+                }
+            },
+            onPage = { page ->
+                snapshot.add(
+                    InventoryRowIds(
+                        productIds = page.toMutableSet(),
+                        rowCount = page.size
+                    )
+                )
+            }
+        )
+
+        // حتی با ۲۰۰ شناسه، قبل از بازگشت موفق صفحهٔ دوم soft-delete مجاز نیست.
+        assertTrue(snapshot.missingProductIds(allIds).isEmpty())
+        snapshot.markComplete()
+        assertEquals(2, requests.size)
+        assertEquals(201, snapshot.rowCount)
+        assertTrue(snapshot.canFinalizeSnapshot())
+        assertTrue(snapshot.missingProductIds(allIds).isEmpty())
+    }
+
+    @Test
+    fun `empty snapshot و cursor ناقص soft-delete تولید نمی‌کنند`() {
+        val cachedIds = (1..201).map { "product-$it" }
+        val empty = InventoryRowIds()
+        empty.markComplete()
+        assertTrue(empty.missingProductIds(cachedIds).isEmpty())
+
+        val incomplete = InventoryRowIds(
+            productIds = cachedIds.take(200).toMutableSet(),
+            rowCount = 200
+        )
+        assertTrue(incomplete.missingProductIds(cachedIds).isEmpty())
+        incomplete.markComplete()
+        assertEquals(listOf("product-201"), incomplete.missingProductIds(cachedIds))
     }
 }
