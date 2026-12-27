@@ -380,20 +380,6 @@ class ApiService(private val store: SecureStore) {
         onPage = onPage
     )
 
-    /**
-     * نسخهٔ سازگار برای فراخوان‌های قدیمی JSON. مسیر sync از overload تایپ‌دار استفاده
-     * می‌کند تا هر صفحه جدا upsert شود؛ این متد فقط برای مصرف‌کنندهٔ legacy جمع می‌کند.
-     */
-    suspend fun inventoryItems(query: Map<String, String> = emptyMap()): List<JsonElement> {
-        val allRows = mutableListOf<JsonElement>()
-        inventoryItemPages(
-            query = query,
-            decodePage = { raw -> decodeCursorPage<JsonElement>(json, raw) },
-            onPage = { page -> allRows.addAll(page) }
-        )
-        return allRows
-    }
-
     /** مشخصات کامل یک محصول: GET /products/{id}. */
     suspend fun productDetail(productId: String): JsonObject = get(ApiConfig.productDetail(productId))
 
