@@ -105,7 +105,7 @@ import com.hydro.salimvand.ui.components.AppHeader
 import com.hydro.salimvand.ui.components.AppCard
 import com.hydro.salimvand.ui.components.AppDivider
 import com.hydro.salimvand.ui.components.AppSearchField
-import com.hydro.salimvand.ui.components.ProductFilterBar
+import com.hydro.salimvand.ui.components.ClearFiltersBar
 import com.hydro.salimvand.ui.components.ProductFilterDialog
 import com.hydro.salimvand.ui.components.ProductFilterOption
 import com.hydro.salimvand.ui.components.ProductFilterSelection
@@ -668,8 +668,6 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
                                 AppHeader(
                                     title = "سلیم‌وند",
                                     subtitle = "موجودی و کاتالوگ کالا",
-                                    darkTheme = state.darkTheme,
-                                    onToggleTheme = { state.toggleTheme() },
                                     pendingCount = state.pendingCount + state.openConflictCount,
                                     onPendingClick = { state.openSheet(AppSheetState.Queue) },
                                     onLogout = { state.logout() },
@@ -781,7 +779,7 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
                     }
                 }
 
-                // ============ جست‌وجو روی بدنهٔ تیره ============
+                // ============ جست‌وجو روی بدنهٔ روشن ============
                 item(key = "search") {
                     Column(modifier = Modifier.padding(horizontal = Dimens.ScreenPadding)) {
                         // سرچ یکپارچه: تایپ دستی، جست‌وجوی صوتی و اسکن بارکد در یک پیل واحد
@@ -811,6 +809,16 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
                                         iconSize = 19.dp,
                                         tint = Zeynx.LimeCard,
                                         background = Zeynx.Black
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    SquareIconButton(
+                                        icon = DropIcons.Filter,
+                                        onClick = { filterDialogVisible = true },
+                                        contentDescription = "فیلتر و مرتب‌سازی",
+                                        size = 38.dp,
+                                        iconSize = 19.dp,
+                                        tint = if (hasActiveFilters) Color.White else Zeynx.LimeCard,
+                                        background = if (hasActiveFilters) colors.primary else Zeynx.Black
                                     )
                                 }
                             }
@@ -922,14 +930,12 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
                     }
                 }
 
-                // یک ورودی فشرده؛ قفسه/برند و همهٔ گزینه‌های دیگر داخل dialog
-                // انتخاب می‌شوند و gridای داخل فهرست محصولات اضافه نمی‌شود.
-                item(key = "product-filter-bar") {
-                    ProductFilterBar(
-                        hasActiveFilters = hasActiveFilters,
-                        onOpen = { filterDialogVisible = true },
-                        onClear = { clearProductFilters() }
-                    )
+                // دکمهٔ حذف فقط وقتی فیلتر فعال است دیده می‌شود؛ فیلتر و مرتب‌سازی
+                // از آیکون قیف داخل سرچ‌باکس باز می‌شود.
+                if (hasActiveFilters) {
+                    item(key = "clear-filters-bar") {
+                        ClearFiltersBar(onClear = { clearProductFilters() })
+                    }
                 }
 
                 // جست‌وجوی آنلاین در جریان است (نتیجهٔ سرور هنوز برای این عبارت نیامده)
@@ -1354,7 +1360,7 @@ private fun CategoryContactCard(
 }
 
 /**
- * ردیف کالا روی بدنهٔ تیره — هم‌ابعاد ردیف تراکنش مرجع (.tx):
+ * ردیف کالا روی بدنهٔ روشن — هم‌ابعاد ردیف تراکنش مرجع (.tx):
  * کاشی ۳۳→۳۶ با شعاع ۱۰، فاصلهٔ ۱۳ تا متن، نام و کد در دو خط (‏۱۰٫۸/‏۹٫۸)،
  * مبلغ و موجودی راست‌چین در انتها. دکمه‌های ‎+/−‎ موجودی و بج‌های کالا
  * اقتباس انباری‌اند و در یک ردیف فشرده زیر خط دوم می‌نشینند تا ارتفاع

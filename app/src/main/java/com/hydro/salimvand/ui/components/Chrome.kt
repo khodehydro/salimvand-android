@@ -1,12 +1,5 @@
 package com.hydro.salimvand.ui.components
 import com.hydro.salimvand.ui.icons.DropIcons
-import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.foundation.selection.toggleable
-import androidx.compose.animation.core.animateFloatAsState
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -81,14 +74,12 @@ import com.hydro.salimvand.ui.theme.Zeynx
 import kotlinx.coroutines.delay
 
 /** هدر اپلیکیشن — پورت هدر مرجع (WalletApp.renderHeader):
- * آواتار ۳۵ در ‎x=16‎، نام ۱۱٫۵/۵۰۰ و هندل ۹٫۵، دو دکمهٔ تیرهٔ ۳۳×۳۳ با فاصلهٔ ۷
+ * آواتار ۳۵ در ‎x=16‎، نام ۱۱٫۵/۵۰۰ و هندل ۹٫۵ و دکمه‌های هدر با فاصلهٔ ۷
  * در انتهای ردیف؛ ورود با anim-down (از ‎-18px‎، ‌‏.۷s). */
 @Composable
 fun AppHeader(
     title: String,
     subtitle: String,
-    darkTheme: Boolean,
-    onToggleTheme: () -> Unit,
     pendingCount: Int,
     onPendingClick: () -> Unit,
     onLogout: (() -> Unit)? = null,
@@ -100,8 +91,7 @@ fun AppHeader(
     entranceKey: String,
     fastDemo: Boolean = false
 ) {
-    // هدر در هر دو تم ثابت و سرمه‌ای است؛ سوییچ فقط بدنه (سفید/خاکستری روشن) را جابه‌جا می‌کند.
-    // این کامپوزبل فقط محتوای هدر است و پس‌زمینه ندارد؛ در تب محصولات بخش بالاییِ
+    // هدر همیشه سرمه‌ای و ثابت است؛ این کامپوزبل فقط محتوای هدر است و پس‌زمینه ندارد؛ در تب محصولات بخش بالاییِ
     // والدِ واحدِ پوسته است (هدر+کارت+فلاشر روی یک Canvas) و در دو تب دیگر مستقل روی بدنه می‌نشیند.
     Box(
         modifier = modifier
@@ -179,9 +169,6 @@ fun AppHeader(
                 )
             }
             FastDemoSwitch(enabled = fastDemo, compact = true)
-            Spacer(modifier = Modifier.width(4.dp))
-            // سوییچ پوسته — پیل خورشید/ماه از پک مرجع (جای دکمهٔ جام تصویر مرجع)
-            ThemeSwitch(darkTheme = darkTheme, onToggle = onToggleTheme)
             Spacer(modifier = Modifier.width(7.dp))
             // دکمهٔ وضعیت همگام‌سازی — زنگ مرجع با نقطهٔ قرمز پالس‌دار
             HeaderIconButton(
@@ -190,73 +177,6 @@ fun AppHeader(
                 contentDescription = "وضعیت همگام‌سازی" +
                     if (pendingCount > 0) " — $pendingCount مورد در انتظار" else "",
                 badgeCount = pendingCount
-            )
-        }
-    }
-}
-
-
-/**
- * سوییچ واقعی روشن/تیره در هدر — پیل ‎۵۴×۲۸‎ با شستِ لغزان و آیکون‌های
- * Sun/Moon از پک مرجع ([DropIcons]). روشن: شست سمت آغاز (راست در RTL) با
- * خورشید سرمه‌ای روی سفید؛ تیره: شست به سمت انتها می‌لغزد و ماه دیده می‌شود.
- * نقش Switch برای دسترسی‌پذیری دارد و انتخاب در [AppState] ذخیره می‌شود
- * (ماندگار در اجرای بعدی برنامه از طریق MainActivity).
- */
-@Composable
-private fun ThemeSwitch(darkTheme: Boolean, onToggle: () -> Unit) {
-    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    val thumbProgress by animateFloatAsState(
-        targetValue = if (darkTheme) 1f else 0f,
-        animationSpec = tween(durationMillis = 300, easing = Motion.WebEaseInOut),
-        label = "themeThumb"
-    )
-    val thumbShift = (if (rtl) (-26).dp else 26.dp) * thumbProgress
-    Box(
-        modifier = Modifier
-            .size(width = 54.dp, height = 28.dp)
-            .clip(RoundedCornerShape(99.dp))
-            .background(Zeynx.Black)
-            .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(99.dp))
-            .semantics {
-                contentDescription =
-                    if (darkTheme) "پوستهٔ تیره فعال است" else "پوستهٔ روشن فعال است"
-            }
-            .toggleable(value = darkTheme, onValueChange = { onToggle() }, role = Role.Switch)
-    ) {
-        Icon(
-            imageVector = DropIcons.Sun,
-            contentDescription = null,
-            tint = Zeynx.HeaderMuted.copy(alpha = 0.85f),
-            modifier = Modifier
-                .align(Alignment.CenterStart)
-                .padding(start = 6.dp)
-                .size(15.dp)
-        )
-        Icon(
-            imageVector = DropIcons.Moon,
-            contentDescription = null,
-            tint = Zeynx.HeaderMuted.copy(alpha = 0.85f),
-            modifier = Modifier
-                .align(Alignment.CenterEnd)
-                .padding(end = 6.dp)
-                .size(15.dp)
-        )
-        Box(
-            modifier = Modifier
-                .align(Alignment.CenterStart)
-                .padding(start = 3.dp)
-                .offset(x = thumbShift)
-                .size(22.dp)
-                .clip(CircleShape)
-                .background(Color.White),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = if (darkTheme) DropIcons.Moon else DropIcons.Sun,
-                contentDescription = null,
-                tint = Zeynx.Accent,
-                modifier = Modifier.size(13.dp)
             )
         }
     }

@@ -31,13 +31,11 @@ class MainActivity : ComponentActivity() {
         if (!fastDemo) {
             ServiceLocator.init(this)
         }
-        // هدر و داک در هر دو تم ثابت و سرمه‌ای‌اند؛ پس آیکون‌های نوار سیستم همیشه روشن می‌مانند
+        // هدر و داک ثابت و سرمه‌ای‌اند؛ پس آیکون‌های نوار سیستم همیشه روشن می‌مانند
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         )
-        // انتخاب پوستهٔ کاربر (روشن/تیره) بین اجراها ماندگار می‌شود
-        val uiPrefs = getSharedPreferences("salimvand_ui", MODE_PRIVATE)
         setContent {
             // اپلیکیشن کاملاً راست‌چین و فارسی است
             CompositionLocalProvider(
@@ -48,14 +46,10 @@ class MainActivity : ComponentActivity() {
                 val state = remember(scope) {
                     AppState(
                         scope = scope,
-                        initialDarkTheme = uiPrefs.getBoolean("dark_theme", false),
-                        onDarkThemeChanged = { dark ->
-                            uiPrefs.edit().putBoolean("dark_theme", dark).apply()
-                        },
                         fastDemo = fastDemo
                     )
                 }
-                SalimvandTheme(darkTheme = state.darkTheme) {
+                SalimvandTheme {
                     AppRoot(state = state)
                 }
             }

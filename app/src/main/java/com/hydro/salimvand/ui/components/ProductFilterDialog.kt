@@ -60,13 +60,11 @@ data class ProductFilterSelection(
 )
 
 /**
- * ورودی فشردهٔ فیلتر و عمل پاک‌کردن کنار آن. انتخاب قفسه/برند و مرتب‌سازی
- * داخل dialog باز می‌شود و هیچ gridای داخل فهرست محصولات اضافه نمی‌کند.
+ * نوار حذف فیلترها؛ caller فقط وقتی آن را نمایش می‌دهد که فیلتر فعال باشد.
+ * دکمهٔ بازکردن فیلتر به سرچ‌باکس منتقل شده است.
  */
 @Composable
-fun ProductFilterBar(
-    hasActiveFilters: Boolean,
-    onOpen: () -> Unit,
+fun ClearFiltersBar(
     onClear: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -77,20 +75,13 @@ fun ProductFilterBar(
             .padding(horizontal = Dimens.ScreenPadding, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        AppFilterChip(
-            text = "فیلتر و مرتب‌سازی",
-            icon = DropIcons.Filter,
-            selected = hasActiveFilters,
-            onClick = onOpen
-        )
-        Spacer(modifier = Modifier.width(8.dp))
         Surface(
             modifier = Modifier
                 .height(32.dp)
-                .clickable(enabled = hasActiveFilters, onClick = onClear),
+                .clickable(onClick = onClear),
             shape = RoundedCornerShape(8.dp),
             color = Color.Transparent,
-            contentColor = if (hasActiveFilters) colors.primary else colors.text3
+            contentColor = colors.primary
         ) {
             Box(
                 modifier = Modifier.padding(horizontal = 6.dp),

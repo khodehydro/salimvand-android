@@ -219,8 +219,6 @@ private fun MainShell(state: AppState) {
                 AppHeader(
                     title = "سلیم‌وند",
                     subtitle = headerSubtitle,
-                    darkTheme = state.darkTheme,
-                    onToggleTheme = { state.toggleTheme() },
                     pendingCount = state.pendingCount + state.openConflictCount,
                     onPendingClick = { state.openSheet(AppSheetState.Queue) },
                     onLogout = { state.logout() },
