@@ -100,8 +100,10 @@ import com.hydro.salimvand.state.AuthState
 import com.hydro.salimvand.ui.components.AppHeader
 import com.hydro.salimvand.ui.components.AppCard
 import com.hydro.salimvand.ui.components.AppDivider
-import com.hydro.salimvand.ui.components.AppFilterChip
 import com.hydro.salimvand.ui.components.AppSearchField
+import com.hydro.salimvand.ui.components.ProductFilterBar
+import com.hydro.salimvand.ui.components.ProductFilterDialog
+import com.hydro.salimvand.ui.components.ProductFilterSelection
 import com.hydro.salimvand.ui.components.ContactChip
 import com.hydro.salimvand.ui.components.DashedAddButton
 import com.hydro.salimvand.ui.components.ShineOverlay
@@ -144,10 +146,12 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
     var categoryId by rememberSaveable { mutableStateOf("all") }
     var stockFilter by rememberSaveable { mutableStateOf(StockFilter.ALL) }
     var shelfFilter by rememberSaveable { mutableStateOf("all") }
-    var shelfFilterVisible by rememberSaveable { mutableStateOf(false) }
     var brandFilter by rememberSaveable { mutableStateOf("all") }
-    var brandFilterVisible by rememberSaveable { mutableStateOf(false) }
+    var nameFilter by rememberSaveable { mutableStateOf("") }
+    var minPriceToman by rememberSaveable { mutableStateOf("") }
+    var maxPriceToman by rememberSaveable { mutableStateOf("") }
     var sort by rememberSaveable { mutableStateOf(ProductSort.NAME) }
+    var filterDialogVisible by rememberSaveable { mutableStateOf(false) }
     /** عبارت جست‌وجوی صوتی (پاک‌شده با پارسر فارسی)؛ null یعنی جست‌وجوی صوتی فعال نیست */
     var voiceQuery by rememberSaveable { mutableStateOf<String?>(null) }
     var voiceListening by remember { mutableStateOf(false) }
@@ -220,6 +224,32 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
         if (granted) voiceController.start() else micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
     }
 
+    /** پاک‌کردن همهٔ محدودیت‌ها؛ همین عمل از ردیف فیلتر و dialog در دسترس است. */
+    fun clearProductFilters() {
+        categoryId = "all"
+        stockFilter = StockFilter.ALL
+        shelfFilter = "all"
+        brandFilter = "all"
+        nameFilter = ""
+        minPriceToman = ""
+        maxPriceToman = ""
+        sort = ProductSort.NAME
+        voiceQuery = null
+        query = ""
+        filterDialogVisible = false
+    }
+
+    val hasActiveFilters = categoryId != "all" ||
+        stockFilter != StockFilter.ALL ||
+        shelfFilter != "all" ||
+        brandFilter != "all" ||
+        nameFilter.isNotBlank() ||
+        minPriceToman.isNotBlank() ||
+        maxPriceToman.isNotBlank() ||
+        sort != ProductSort.NAME ||
+        query.isNotBlank() ||
+        voiceQuery != null
+
     // آمار انبار یک بار پس از آماده شدن داده گرفته می‌شود
     LaunchedEffect(state.dataLoaded) {
         if (state.dataLoaded && state.inventorySummary == null &&
@@ -261,6 +291,9 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
         stockFilter,
         shelfFilter,
         brandFilter,
+        nameFilter,
+        minPriceToman,
+        maxPriceToman,
         sort,
         voiceQuery
     ) {
@@ -309,43 +342,71 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
             }
         }
         val voiceList = voiceMatch?.products
-        val list = voiceList ?: if (serverActive) {
-            // نتایج آنلاین موتور جست‌وجوی سرور — در بخش ۳ راهنما ترتیب همان رتبه‌بندی است
+        val baseList = voiceList ?: if (serverActive) {
+            // نتایج آنلاین موتور جست‌وجوی سرور. فیلترهای تکمیلی بعد از این بلوک
+            // روی همین نتایج نیز اعمال می‌شوند.
             state.serverProducts
         } else {
             // حالت آفلاین/خطا: همان قرارداد توکنی سرور روی کش محلی اجرا می‌شود
             // (هر توکن باید جایی در نام/کد/شماره فنی/بارکد/برند باشد).
             state.products.filter { product ->
-                val matchesQuery = q.isEmpty() || FaSearch.matchesAllTokens(
+                q.isEmpty() || FaSearch.matchesAllTokens(
                     q, product.name, product.code, product.partNumber, product.barcode,
                     product.brand, product.shelf, product.basket
                 )
-                val matchesCategory = categoryId == "all" || product.categoryId == categoryId
-                val matchesBrand = brandFilter == "all" || product.brand == brandFilter
-                val matchesStock = when (stockFilter) {
-                    StockFilter.ALL -> true
-                    StockFilter.LOW -> product.stock > 0 && product.stock <= product.minStock
-                    StockFilter.OUT -> product.stock <= 0
-                }
-                val matchesShelf = shelfFilter == "all" ||
-                    product.shelf == shelfFilter || product.shelf in matchingShelfValues
-                matchesQuery && matchesCategory && matchesBrand && matchesStock && matchesShelf
             }
         }
-        // وقتی نتایج آنلاین است، ترتیب همان رتبه‌بندی مرتبط‌سازی سرور می‌ماند؛
-        // در حالت صوتی ترتیب بر اساس میزان تطبیق با گفتهٔ کاربر است.
-        val ordered = if (spoken != null && !serverActive) {
+        // ورودی dialog به تومان است؛ دامین محصول ریال است و تبدیل فقط در این
+        // مقایسه انجام می‌شود. ورودی خالی یعنی آن حد اعمال نشده است.
+        val minPriceRial = minPriceToman.normalizeDigits()
+            .filter { it in '0'..'9' }.toLongOrNull()?.times(10L)
+        val maxPriceRial = maxPriceToman.normalizeDigits()
+            .filter { it in '0'..'9' }.toLongOrNull()?.times(10L)
+        val list = baseList.filter { product ->
+            val matchesCategory = categoryId == "all" || product.categoryId == categoryId
+            val matchesBrand = brandFilter == "all" || product.brand == brandFilter
+            val matchesStock = when (stockFilter) {
+                StockFilter.ALL -> true
+                StockFilter.LOW -> product.stock > 0 && product.stock <= product.minStock
+                StockFilter.OUT -> product.stock <= 0
+            }
+            val matchesShelf = shelfFilter == "all" ||
+                product.shelf == shelfFilter || product.shelf in matchingShelfValues
+            val matchesName = nameFilter.isBlank() ||
+                FaSearch.matchesAllTokens(nameFilter, product.name)
+            val matchesPrice = (minPriceRial == null || product.sellPrice >= minPriceRial) &&
+                (maxPriceRial == null || product.sellPrice <= maxPriceRial)
+            matchesCategory && matchesBrand && matchesStock && matchesShelf &&
+                matchesName && matchesPrice
+        }
+        // در جست‌وجوی آنلاینِ بدون مرتب‌سازی دلخواه، رتبه‌بندی سرور حفظ می‌شود.
+        // در حالت صوتی نیز تا وقتی کاربر مرتب‌سازی دیگری انتخاب نکرده، ترتیب
+        // میزان تطبیق با گفتهٔ کاربر باقی می‌ماند.
+        val ordered = if ((spoken != null && !serverActive && sort == ProductSort.NAME) ||
+            (serverActive && sort == ProductSort.NAME)
+        ) {
             list
         } else when (sort) {
-            ProductSort.NAME -> if (serverActive) list else list.sortedBy { it.name }
+            ProductSort.NAME -> list.sortedBy { it.name }
             ProductSort.STOCK -> list.sortedByDescending { it.stock }
+            ProductSort.STOCK_ASC -> list.sortedBy { it.stock }
             ProductSort.PRICE -> list.sortedByDescending { it.sellPrice }
+            ProductSort.PRICE_ASC -> list.sortedBy { it.sellPrice }
         }
         // relaxed بیرون از این بلوک لازم است، پس همراه نتیجه برگردانده می‌شود
         VoiceFilterProducts(products = ordered, relaxed = voiceMatch?.relaxed == true)
     }
 
     val filtered = filterResult.products
+    // فیلترهای تکمیلی روی صفحات بارگذاری‌شدهٔ سرور اعمال می‌شوند؛ بنابراین
+    // مجموع سرور، تعداد نتایج filtered را نشان نمی‌دهد.
+    val serverFiltersActive = categoryId != "all" ||
+        stockFilter != StockFilter.ALL ||
+        shelfFilter != "all" ||
+        brandFilter != "all" ||
+        nameFilter.isNotBlank() ||
+        minPriceToman.isNotBlank() ||
+        maxPriceToman.isNotBlank()
 
     /** نتیجهٔ صوتی با اشتراک کامل واژه‌ها نبود و نزدیک‌ترین‌ها نشان داده می‌شوند */
     val voiceRelaxed = filterResult.relaxed
@@ -781,99 +842,14 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
                     }
                 }
 
-                // فیلترهای موجودی/قفسه/برند/مرتب‌سازی همراه فهرست حرکت می‌کنند
-                item(key = "stock-filters") {
-                    LazyRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(7.dp),
-                        contentPadding = PaddingValues(horizontal = Dimens.ScreenPadding, vertical = 4.dp)
-                    ) {
-                        item {
-                            AppFilterChip(
-                                text = "همه",
-                                selected = stockFilter == StockFilter.ALL,
-                                onClick = { stockFilter = StockFilter.ALL }
-                            )
-                        }
-                        item {
-                            AppFilterChip(
-                                text = "کمبود موجودی",
-                                icon = DropIcons.TrendingDown,
-                                selected = stockFilter == StockFilter.LOW,
-                                onClick = { stockFilter = StockFilter.LOW }
-                            )
-                        }
-                        item {
-                            AppFilterChip(
-                                text = "ناموجود",
-                                icon = DropIcons.Error,
-                                selected = stockFilter == StockFilter.OUT,
-                                onClick = { stockFilter = StockFilter.OUT }
-                            )
-                        }
-                        item {
-                            AppFilterChip(
-                                text = if (shelfFilter == "all") "قفسه" else "قفسهٔ ${shelfFilter.fa()}",
-                                icon = DropIcons.Box,
-                                selected = shelfFilter != "all",
-                                onClick = {
-                                    shelfFilterVisible = !shelfFilterVisible
-                                    if (!shelfFilterVisible) shelfFilter = "all"
-                                }
-                            )
-                        }
-                        if (state.brands.isNotEmpty()) {
-                            item {
-                                AppFilterChip(
-                                    text = if (brandFilter == "all") "برند" else brandFilter,
-                                    selected = brandFilter != "all",
-                                    onClick = {
-                                        brandFilterVisible = !brandFilterVisible
-                                        if (!brandFilterVisible) brandFilter = "all"
-                                    }
-                                )
-                            }
-                        }
-                        item {
-                            AppFilterChip(
-                                text = "مرتب: ${sort.label}",
-                                selected = false,
-                                onClick = {
-                                    sort = when (sort) {
-                                        ProductSort.NAME -> ProductSort.STOCK
-                                        ProductSort.STOCK -> ProductSort.PRICE
-                                        ProductSort.PRICE -> ProductSort.NAME
-                                    }
-                                }
-                            )
-                        }
-                    }
-                }
-
-                if (shelfFilterVisible) {
-                    item(key = "shelf-grid") {
-                        Box(modifier = Modifier.padding(horizontal = Dimens.ScreenPadding)) {
-                            ShelfFilterGrid(
-                                shelves = state.shelves.filter { it.isTransferTarget }.map { it.code },
-                                selected = shelfFilter,
-                                onSelect = { shelfFilter = it },
-                                onClear = { shelfFilter = "all" }
-                            )
-                        }
-                    }
-                }
-
-                if (brandFilterVisible && state.brands.isNotEmpty()) {
-                    item(key = "brand-grid") {
-                        Box(modifier = Modifier.padding(horizontal = Dimens.ScreenPadding)) {
-                            ShelfFilterGrid(
-                                shelves = state.brands.map { it.name },
-                                selected = brandFilter,
-                                onSelect = { brandFilter = it },
-                                onClear = { brandFilter = "all" }
-                            )
-                        }
-                    }
+                // یک ورودی فشرده؛ قفسه/برند و همهٔ گزینه‌های دیگر داخل dialog
+                // انتخاب می‌شوند و gridای داخل فهرست محصولات اضافه نمی‌شود.
+                item(key = "product-filter-bar") {
+                    ProductFilterBar(
+                        hasActiveFilters = hasActiveFilters,
+                        onOpen = { filterDialogVisible = true },
+                        onClear = { clearProductFilters() }
+                    )
                 }
 
                 // جست‌وجوی آنلاین در جریان است (نتیجهٔ سرور هنوز برای این عبارت نیامده)
@@ -926,7 +902,10 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
                                     text = buildString {
                                         append(
                                             when {
-                                                serverActive -> "${state.mobileSearchTotal.num()} کالا"
+                                                serverActive && !serverFiltersActive ->
+                                                    "${state.mobileSearchTotal.num()} کالا"
+                                                serverActive ->
+                                                    "${filtered.size.num()} کالا از صفحات بارگذاری‌شده"
                                                 else -> "${filtered.size.num()} کالا"
                                             }
                                         )
@@ -943,21 +922,6 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
                                 )
                             }
                             Spacer(modifier = Modifier.width(8.dp))
-                            ViewAllPill(
-                                text = "حذف فیلترها",
-                                onClick = {
-                                    categoryId = "all"
-                                    stockFilter = StockFilter.ALL
-                                    shelfFilter = "all"
-                                    shelfFilterVisible = false
-                                    brandFilter = "all"
-                                    brandFilterVisible = false
-                                    sort = ProductSort.NAME
-                                    voiceQuery = null
-                                    query = ""
-                                }
-                            )
-                            Spacer(modifier = Modifier.width(7.dp))
                             SquareIconButton(
                                 icon = DropIcons.Refresh,
                                 onClick = { state.refreshProducts() },
@@ -988,6 +952,8 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
                                 entranceKey = "products:empty-results",
                                 icon = DropIcons.Search,
                                 message = when {
+                                    serverActive && serverFiltersActive ->
+                                        "کالایی با این فیلترها در صفحات بارگذاری‌شده پیدا نشد."
                                     serverActive -> "کالایی با این عبارت در سرور پیدا نشد."
                                     q.isNotEmpty() -> "کالایی با این عبارت در کش محلی پیدا نشد."
                                     else -> "کالایی با این فیلترها پیدا نشد."
@@ -995,6 +961,8 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
                                 hint = when {
                                     voiceQuery != null ->
                                         "با میکروفون دوباره و شمرده‌تر بگویید، یا فیلترها را تغییر دهید."
+                                    serverActive && serverFiltersActive ->
+                                        "فیلترها را تغییر دهید یا صفحات بیشتری از نتایج سرور دریافت کنید."
                                     serverActive ->
                                         "عبارت کوتاه‌تر یا واژه‌های دیگری از نام/کد/بارکد کالا را امتحان کنید."
                                     else -> "فیلترها را تغییر دهید یا عبارت جست‌وجو را پاک کنید."
@@ -1058,8 +1026,9 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
                     }
                 }
 
-                // صفحه‌بندی نتایج آنلاین: رسیدن به انتهای فهرست، صفحهٔ بعد را می‌گیرد.
-                if (serverActive && filtered.isNotEmpty() &&
+                // صفحه‌بندی نتایج آنلاین: حتی اگر صفحهٔ فعلی بعد از فیلتر محلی
+                // خالی باشد، صفحهٔ بعد باید قابل دریافت بماند.
+                if (serverActive && state.serverProducts.isNotEmpty() &&
                     state.mobileSearchPage < state.mobileSearchTotalPages
                 ) {
                     item(key = "mobile-search-load-more-${state.mobileSearchPage}") {
@@ -1075,6 +1044,40 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
                 }
             }
         }
+    }
+
+    if (filterDialogVisible) {
+        val brandOptions = (
+            state.brands.map { it.name } +
+                state.products.map { it.brand } +
+                state.serverProducts.map { it.brand }
+            )
+            .filter { it.isNotBlank() }
+            .distinct()
+        ProductFilterDialog(
+            initial = ProductFilterSelection(
+                stockFilter = stockFilter,
+                shelfFilter = shelfFilter,
+                brandFilter = brandFilter,
+                nameFilter = nameFilter,
+                minPriceToman = minPriceToman,
+                maxPriceToman = maxPriceToman,
+                sort = sort
+            ),
+            shelves = shelvesSnapshot,
+            brands = brandOptions,
+            onDismiss = { filterDialogVisible = false },
+            onApply = { selection ->
+                stockFilter = selection.stockFilter
+                shelfFilter = selection.shelfFilter
+                brandFilter = selection.brandFilter
+                nameFilter = selection.nameFilter.trim()
+                minPriceToman = selection.minPriceToman
+                maxPriceToman = selection.maxPriceToman
+                sort = selection.sort
+                filterDialogVisible = false
+            }
+        )
     }
 }
 
@@ -1266,47 +1269,6 @@ private fun CategoryContactCard(
         width = 85.5.dp,
         entranceKey = "products:category:${category.id}"
     )
-}
-
-@Composable
-private fun ShelfFilterGrid(
-    shelves: List<String>,
-    selected: String,
-    onSelect: (String) -> Unit,
-    onClear: () -> Unit
-) {
-    val colors = LocalAppColors.current
-    AppCard(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(10.dp)) {
-        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = "انتخاب قفسه",
-                style = MaterialTheme.typography.labelMedium,
-                color = colors.text2,
-                modifier = Modifier.weight(1f)
-            )
-            AppFilterChip(text = "همهٔ قفسه‌ها", selected = selected == "all", onClick = onClear)
-        }
-        Spacer(modifier = Modifier.height(8.dp))
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            shelves.chunked(4).forEach { row ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    row.forEach { shelf ->
-                        Box(modifier = Modifier.weight(1f)) {
-                            AppFilterChip(
-                                text = shelf.fa(),
-                                selected = selected == shelf,
-                                onClick = { onSelect(if (selected == shelf) "all" else shelf) },
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
 }
 
 /**

@@ -58,11 +58,13 @@ data class Supplier(
     val name: String
 )
 
-/** مرتب‌سازی فهرست محصولات */
+/** مرتب‌سازی فهرست محصولات؛ مقادیر قدیمی STOCK و PRICE برای سازگاری با state ذخیره‌شده حفظ شده‌اند. */
 enum class ProductSort(val label: String) {
     NAME("نام"),
-    STOCK("موجودی"),
-    PRICE("قیمت")
+    STOCK("بیشترین موجودی"),
+    STOCK_ASC("کمترین موجودی"),
+    PRICE("بیشترین قیمت"),
+    PRICE_ASC("کمترین قیمت")
 }
 
 /** قفسه/مکان انبار — id برای ارسال عملیات به سرور لازم است */
