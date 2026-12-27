@@ -12,6 +12,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.animation.core.TwoWayConverter
 import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -665,6 +667,7 @@ fun ProductsScreen(
                                 ) {
                                     InventorySummaryCard(
                                         summary = summary,
+                                        serverReady = state.inventorySummary != null,
                                         moneyHidden = moneyHidden,
                                         expanded = heroExpanded,
                                         onToggleHidden = { moneyHidden = !moneyHidden },
@@ -1581,8 +1584,8 @@ private fun ProductThumb(product: Product, category: Category?) {
 
 /**
  * کارت موجودی لایم — پورت مستقیم کارت Total Balance در WalletApp.tsx:
- * برچسب ۱۱ در پدینگ ‎24×17‎، عدد ۳۲٫۳/۶۰۰ با اعشار کوچک‌تر و شمارش صعودی
- * ‎countTo (۱۶۰۰ms، تأخیر ۳۵۰ms، ‎1-(1-t)^4‎)‎، دکمهٔ چشمِ مربع‌گردِ ‎20×20‎
+ * برچسب ۱۱ در پدینگ ‎24×17‎، عدد ۳۲٫۳/۶۰۰ با اعشار کوچک‌تر و انیمیشنِ
+ * ‎QuartOut‎ به سمت خلاصهٔ سرور (بدون تأخیر)، دکمهٔ چشمِ مربع‌گردِ ‎20×20‎
  * شعاع ۶ با پس‌زمینهٔ ‎#c4e23c‎ (نه دایره!)، پیل درصدِ ‎41×14.5‎، چهار اکشن
  * با anim-pop، موج درخشش ::after هر ۶ ثانیه، و باکس‌های درآمد/هزینه هنگام
  * گسترش با شورون. اعداد انبار (خرید/فروش) جای Income/Expense نشسته‌اند.
@@ -1591,6 +1594,7 @@ private fun ProductThumb(product: Product, category: Category?) {
 @Composable
 private fun InventorySummaryCard(
     summary: InventorySummary,
+    serverReady: Boolean,
     moneyHidden: Boolean,
     expanded: Boolean,
     onToggleHidden: () -> Unit,
@@ -1608,34 +1612,63 @@ private fun InventorySummaryCard(
         bottomEnd = Dimens.RadiusCardBottom
     )
 
-    // شمارش فقط در نخستین دیدن کارت انجام می‌شود. پس از navigation یا بستن
-    // شیت، مقدار نهایی مستقیم نمایش داده می‌شود و count-up تکرار نمی‌شود.
+    // قبل از آماده‌شدن سرور فقط fallback محلی را مستقیم نشان می‌دهیم. claim
+    // وقتی سرور آماده شد انجام می‌شود تا اولین خلاصهٔ سرور در هر session یک بار
+    // از مقدار نمایشی فعلی به عدد دقیق انیمیشن بگیرد؛ شمارش از صفر وجود ندارد.
     val countKey = "products:inventory-summary:value"
     val fastDemo = LocalFastDemo.current
-    val countWasSeen = remember(countKey, fastDemo) {
-        !fastDemo && OneShotEntranceRegistry.claim(countKey)
+    val animateServerArrival = remember(countKey, fastDemo, serverReady) {
+        !fastDemo && serverReady && OneShotEntranceRegistry.claim(countKey)
     }
-    val animateCount = countWasSeen
-    val countAnimatable = remember(countKey, animateCount) {
-        Animatable(if (animateCount) 0f else summary.saleValue.toFloat())
-    }
-    // مقدار شروع شمارش فقط یک‌بار مصرف می‌شود. اگر خلاصهٔ سرور در حین یا بعد
-    // از آن تغییر کند، مقدار جدید مستقیم به‌روزرسانی می‌شود و شمارش تکرار نمی‌شود.
-    val countAnimationStarted = remember(countKey, animateCount) {
-        mutableStateOf(!animateCount)
-    }
-    LaunchedEffect(summary.saleValue, countKey, animateCount) {
-        if (animateCount && !countAnimationStarted.value) {
-            countAnimationStarted.value = true
-            countAnimatable.animateTo(
-                targetValue = summary.saleValue.toFloat(),
-                animationSpec = tween(durationMillis = 1600, delayMillis = 350, easing = Motion.QuartOut)
+    val countAnimatable = remember(countKey) {
+        // Animatable استاندارد بردار داخلی را Float نگه می‌دارد؛ نوع عمومی و
+        // هدف انیمیشن را Double نگه می‌داریم و پایان را با snapTo دقیق می‌کنیم.
+        Animatable<Double, AnimationVector1D>(
+            initialValue = summary.saleValue.toDouble(),
+            typeConverter = TwoWayConverter<Double, AnimationVector1D>(
+                convertToVector = { AnimationVector1D(it.toFloat()) },
+                convertFromVector = { it.value.toDouble() }
             )
+        )
+    }
+    val countAnimationStarted = remember(countKey, animateServerArrival) {
+        mutableStateOf(!animateServerArrival)
+    }
+    LaunchedEffect(summary.saleValue, serverReady, countKey, animateServerArrival, fastDemo) {
+        val targetValue = summary.saleValue.toDouble()
+        if (fastDemo || !serverReady) {
+            // آفلاین/خطا و fastDemo: مقدار کش مستقیم و بدون count-up.
+            countAnimatable.snapTo(targetValue)
         } else {
-            countAnimatable.snapTo(summary.saleValue.toFloat())
+            if (animateServerArrival && !countAnimationStarted.value) {
+                countAnimationStarted.value = true
+                countAnimatable.animateTo(
+                    targetValue = targetValue,
+                    animationSpec = tween(durationMillis = 1600, easing = Motion.QuartOut)
+                )
+            } else if (countAnimatable.value == targetValue) {
+                countAnimatable.snapTo(targetValue)
+            } else {
+                // به‌روزرسانی‌های بعدی سرور کوتاه‌اند و هرگز از صفر شمارش نمی‌شوند.
+                countAnimatable.animateTo(
+                    targetValue = targetValue,
+                    animationSpec = tween(durationMillis = 400, easing = Motion.QuartOut)
+                )
+            }
+            // snapTo مقدار هدف Double را دقیق اعمال می‌کند؛ نمایش نهایی نیز از
+            // مقدار اصلی Long گرفته می‌شود تا مبالغ بزرگ جابه‌جا نشوند.
+            countAnimatable.snapTo(targetValue)
         }
     }
-    val displayedSale = countAnimatable.value.roundToLong().moneyRial()
+    val targetSaleValue = summary.saleValue
+    val targetSaleDouble = targetSaleValue.toDouble()
+    // در حالت آفلاین و در پایان انیمیشن مقدار دقیق Long هدف نمایش داده می‌شود.
+    val displayedSaleValue = if (!serverReady || fastDemo || countAnimatable.value == targetSaleDouble) {
+        targetSaleValue
+    } else {
+        countAnimatable.value.roundToLong()
+    }
+    val displayedSale = displayedSaleValue.moneyRial()
 
     Box(
         modifier = Modifier
