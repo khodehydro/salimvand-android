@@ -150,24 +150,44 @@ private fun MainShell(state: AppState) {
     val context = LocalContext.current
     val voiceSession = remember { VoiceSearchSession(context) }
     val navVoiceHeld = remember { mutableStateOf(false) }
+    var navOwnsSession by remember { mutableStateOf(false) }
     DisposableEffect(Unit) {
         onDispose { voiceSession.release() }
     }
+
+    /** فقط جلسه‌ای که خود ناوبری شروع کرده باشد با release ناوبری متوقف می‌شود. */
+    fun startOwnedNavVoiceSession() {
+        if (!navVoiceHeld.value || voiceSession.listening) return
+        if (!voiceSession.available) {
+            navOwnsSession = false
+            navVoiceHeld.value = false
+            voiceSession.showError("تشخیص گفتار روی این دستگاه در دسترس نیست.")
+            return
+        }
+        navOwnsSession = true
+        voiceSession.start()
+    }
+
     val navMicPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
+        if (!navVoiceHeld.value) return@rememberLauncherForActivityResult
         if (granted) {
-            if (navVoiceHeld.value) voiceSession.start()
-        } else if (navVoiceHeld.value) {
-            voiceSession.showError("بدون دسترسی میکروفون، جست‌وجوی صوتی ممکن نیست.")
+            // اگر در فاصلهٔ مجوز، سرچ‌باکس جلسه را شروع کرده باشد ناوبری مالک نمی‌شود.
+            startOwnedNavVoiceSession()
+        } else {
+            navOwnsSession = false
             navVoiceHeld.value = false
+            voiceSession.showError("بدون دسترسی میکروفون، جست‌وجوی صوتی ممکن نیست.")
         }
     }
 
     fun startNavVoiceSearch() {
         if (navVoiceHeld.value) return
         navVoiceHeld.value = true
+        navOwnsSession = false
         state.tab = AppTab.PRODUCTS
+        // جلسهٔ سرچ‌باکس متعلق به ناوبری نیست و release ناوبری نباید آن را متوقف کند.
         if (voiceSession.listening) return
         if (!voiceSession.available) {
             voiceSession.showError("تشخیص گفتار روی این دستگاه در دسترس نیست.")
@@ -177,13 +197,16 @@ private fun MainShell(state: AppState) {
         val granted = ContextCompat.checkSelfPermission(
             context, Manifest.permission.RECORD_AUDIO
         ) == PackageManager.PERMISSION_GRANTED
-        if (granted) voiceSession.start()
+        if (granted) startOwnedNavVoiceSession()
         else navMicPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
     }
 
     fun stopNavVoiceSearch() {
         navVoiceHeld.value = false
-        voiceSession.stop()
+        if (navOwnsSession) {
+            navOwnsSession = false
+            voiceSession.stop()
+        }
     }
 
     // داک پنج‌خانهٔ تصویر مرجع (آینهٔ راست‌چین): محصولات، فاکتور، میکروفون مرکزی، محصول جدید، جست‌وجو.
