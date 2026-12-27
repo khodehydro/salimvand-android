@@ -35,12 +35,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -55,6 +57,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -73,13 +76,16 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import androidx.core.content.ContextCompat
 import coil.compose.AsyncImage
 import com.hydro.salimvand.data.Brand
@@ -513,6 +519,23 @@ fun ProductsScreen(
     val effectiveSummary = state.inventorySummary ?: derivedSummary
     val fallbackReady = state.dataLoaded && state.inventorySummarySettled
 
+    // سرچ sticky در edge-to-edge به بالای viewport می‌چسبد؛ هنگام رسیدن به
+    // status bar، offset فقط ظاهر را پایین می‌برد و height/padding جریان عادی را عوض نمی‌کند.
+    val density = LocalDensity.current
+    val statusBarTopPx = WindowInsets.statusBars.getTop(density)
+    val searchStickyOffset by remember(listState, statusBarTopPx) {
+        derivedStateOf {
+            val searchOffset = listState.layoutInfo.visibleItemsInfo
+                .firstOrNull { item -> item.key == "search" }
+                ?.offset
+            if (searchOffset == null || searchOffset > statusBarTopPx) {
+                0
+            } else {
+                statusBarTopPx - searchOffset
+            }
+        }
+    }
+
     // بدون پس‌زمینهٔ مات: سطح واحدِ هدر+پوسته در AppRoot کشیده می‌شود و
     // پس‌زمینهٔ بدنه هم در ریشهٔ AppRoot است؛ رنگِ اینجا پوسته را می‌پوشاند
     Column(
@@ -776,6 +799,8 @@ fun ProductsScreen(
                 stickyHeader(key = "search") {
                     Column(
                         modifier = Modifier
+                            .offset { IntOffset(x = 0, y = searchStickyOffset) }
+                            .zIndex(1f)
                             .fillMaxWidth()
                             .background(colors.background)
                             .padding(horizontal = Dimens.ScreenPadding)
