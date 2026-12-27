@@ -42,6 +42,8 @@ object ApiConfig {
 
     // ---- کاتالوگ و موجودی (داکیومنت رسمی API) ----
     const val INVENTORY_ITEMS = "/inventory/items"
+    /** سقف رسمی صفحه‌بندی cursor این endpoint؛ ترتیب id desc سمت سرور حفظ می‌شود. */
+    const val INVENTORY_ITEMS_PAGE_LIMIT = 500
     const val INVENTORY_SUMMARY = "/inventory/summary"
     const val INVENTORY_LOW_STOCK = "/inventory/low-stock"
 

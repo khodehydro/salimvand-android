@@ -68,6 +68,17 @@ data class PendingLocalWork(
         get() = operations + invoiceDrafts + productDrafts + pendingImages + conflicts > 0
 }
 
+/** فقط شناسه‌ها در طول صفحه‌بندی نگه داشته می‌شوند، نه کل ردیف‌های JSON. */
+private data class InventoryRowIds(
+    val productIds: MutableSet<String> = mutableSetOf(),
+    val itemIds: MutableSet<String> = mutableSetOf()
+) {
+    fun add(other: InventoryRowIds) {
+        productIds.addAll(other.productIds)
+        itemIds.addAll(other.itemIds)
+    }
+}
+
 class AccountSwitchBlockedException(
     val pendingWork: PendingLocalWork,
     /** false یعنی پس از بازیابی/نصب قدیمی، مالک قبلی از روی دادهٔ امن قابل تشخیص نیست. */
@@ -395,34 +406,33 @@ class SyncRepository(
      */
     suspend fun fetchInventoryItems(query: Map<String, String>): Boolean {
         if (!store.isLoggedIn()) return false
+        val isFullSnapshot = query.isEmpty()
+        val snapshotIds = InventoryRowIds()
         // جست‌وجوی سروری برای نقش seller که /inventory/items را نمی‌بیند روی
         // کش محلی انجام می‌شود (loadInvoiceOptions و bootstrap قبلاً آن را پر کرده‌اند).
-        if (query.isNotEmpty()) {
-            return try {
-                val rows = api.inventoryItems(query)
-                upsertFetchedInventory(rows, false)
-                true
-            } catch (e: ApiException) {
-                if (e.statusCode == 403) {
-                    Log.i(TAG, "جست‌وجوی سروری برای نقش seller مقدور نیست؛ از نتیجهٔ محلی استفاده می‌شود")
-                    true
-                } else {
-                    Log.w(TAG, "جست‌وجوی سروری ناموفق بود" + ": ${safeErrorLabel(e)}")
-                    false
-                }
-            } catch (e: Exception) {
-                Log.w(TAG, "جست‌وجوی سروری ناموفق بود" + ": ${safeErrorLabel(e)}")
-                false
-            }
-        }
         return try {
-            val rows = api.inventoryItems(query)
-            upsertFetchedInventory(rows, true)
+            api.inventoryItems(query) { rows ->
+                // هر صفحه جدا و بدون markServerProductsMissing upsert می‌شود.
+                // شناسه‌ها برای finalize بعد از آخرین صفحه نگه داشته می‌شوند.
+                snapshotIds.add(upsertFetchedInventory(rows, isFullSnapshot = false))
+            }
+            if (isFullSnapshot) {
+                // این خط فقط بعد از اتمام موفق همهٔ صفحات اجرا می‌شود؛ در خطای میانی
+                // هیچ محصول کش‌شده‌ای به دلیل snapshot ناقص نرم‌حذف نمی‌شود.
+                finalizeInventorySnapshot(snapshotIds, System.currentTimeMillis())
+            }
             true
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: ApiException) {
             if (e.statusCode == 403) {
-                Log.i(TAG, "دسترسی به /inventory/items (403)؛ کاتالوگ از /invoices/options پر می‌شود")
-                syncInventoryFromInvoiceOptions()
+                if (isFullSnapshot) {
+                    Log.i(TAG, "دسترسی به /inventory/items (403)؛ کاتالوگ از /invoices/options پر می‌شود")
+                    syncInventoryFromInvoiceOptions()
+                } else {
+                    Log.i(TAG, "جست‌وجوی سروری برای نقش seller مقدور نیست؛ از نتیجهٔ محلی استفاده می‌شود")
+                    true
+                }
             } else {
                 Log.w(TAG, "دریافت ردیف‌های موجودی ناموفق بود" + ": ${safeErrorLabel(e)}")
                 false
@@ -440,7 +450,10 @@ class SyncRepository(
         missingIds.chunked(500).forEach { catalogDao.softDeleteServerProducts(it, deletedAt) }
     }
 
-    private suspend fun upsertFetchedInventory(rows: List<JsonElement>, isFullSnapshot: Boolean) {
+    private suspend fun upsertFetchedInventory(
+        rows: List<JsonElement>,
+        isFullSnapshot: Boolean
+    ): InventoryRowIds {
         val locationNames = buildLocationNames()
         val supplierNames = catalogDao.suppliersOnce().associate { it.id to it.name }
         val now = System.currentTimeMillis()
@@ -451,23 +464,35 @@ class SyncRepository(
                 if (entity.supplierName.isNotBlank()) entity
                 else entity.copy(supplierName = supplierNames[entity.supplierId].orEmpty())
             }
+        val ids = InventoryRowIds(
+            productIds = mapped.mapTo(mutableSetOf()) { it.id },
+            itemIds = mapped.mapNotNullTo(mutableSetOf()) {
+                if (it.itemId.isNotBlank()) it.itemId else null
+            }
+        )
         db.withTransaction {
             // رفرش سرور نباید فایل تصویرِ آمادهٔ آپلود را که فقط در دستگاه است پاک کند.
             val entities = mapped.map { preservePendingImage(it) }
             if (entities.isNotEmpty()) catalogDao.upsertProducts(entities)
             applyInventory(rows, now, locationNames)
-            // فقط پاسخ بدون فیلتر snapshot کامل است. پاسخ کاملِ خالی کاملاً معتبر است
-            // (فروشگاه تازه‌راه‌اندازی‌شده) و باید cache سروری قدیمی را حذف نرم کند.
-            if (isFullSnapshot) {
-                markServerProductsMissing(entities.map { it.id }.distinct(), now)
-                reconcileInventorySuppliers(rows)
-            }
         }
+        // finalize خارج از تراکنش هر صفحه انجام می‌شود؛ در حالت paged فقط بعد از
+        // اتمام موفق کل cursor توسط fetchInventoryItems فراخوانی می‌گردد.
+        if (isFullSnapshot) finalizeInventorySnapshot(ids, now)
         if (!sampleLogged && mapped.isNotEmpty()) {
             sampleLogged = true
             if (com.hydro.salimvand.BuildConfig.DEBUG) {
                 Log.d(TAG, "دریافت موجودی انجام شد؛ rows=${rows.size} (بدون ثبت مقادیر ردیف‌ها)")
             }
+        }
+        return ids
+    }
+
+    /** حذف نرم و بازسازی supplier فقط با snapshot واقعاً کامل و یکپارچه. */
+    private suspend fun finalizeInventorySnapshot(ids: InventoryRowIds, deletedAt: Long) {
+        db.withTransaction {
+            markServerProductsMissing(ids.productIds.toList(), deletedAt)
+            reconcileInventorySuppliersByItemIds(ids.itemIds.toList())
         }
     }
 
@@ -1028,11 +1053,15 @@ class SyncRepository(
 
     /** Keep per-inventory supplier assignments in lockstep with an authoritative full snapshot. */
     private suspend fun reconcileInventorySuppliers(inventory: List<JsonElement>) {
-        val before = catalogDao.inventorySupplierProductIds()
         val itemIds = inventory.mapNotNull { raw ->
             JsonPick.text(raw, "id", "_id", "itemId", "inventoryItemId", "inventory_item_id")
                 ?.takeIf { it.isNotBlank() }
-        }.distinct()
+        }
+        reconcileInventorySuppliersByItemIds(itemIds)
+    }
+
+    private suspend fun reconcileInventorySuppliersByItemIds(itemIds: List<String>) {
+        val before = catalogDao.inventorySupplierProductIds()
         val keepIds = itemIds.toHashSet()
         val staleIds = catalogDao.inventorySuppliersOnce()
             .asSequence()

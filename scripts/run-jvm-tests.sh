@@ -16,6 +16,11 @@ KOTLINC="${KOTLINC:-/tmp/kotlinc/bin/kotlinc}"
 LIBS="${TESTLIBS:-/tmp/testlibs}"
 OUT="$(mktemp -d)"
 CP="$LIBS/kotlinx-serialization-json-jvm-1.9.0.jar:$LIBS/kotlinx-serialization-core-jvm-1.9.0.jar:$LIBS/zxing-core-3.5.3.jar"
+# تست‌های کوروتینی pagination از همین compiler distribution استفاده می‌کنند.
+COROUTINES_JAR="${COROUTINES_JAR:-$(dirname "$KOTLINC")/../lib/kotlinx-coroutines-core-jvm.jar}"
+if [ -f "$COROUTINES_JAR" ]; then
+  CP="$CP:$COROUTINES_JAR"
+fi
 
 mkdir -p "$OUT/stubs/org/junit" "$OUT/stubs/androidx/room" "$OUT/runner"
 
@@ -135,6 +140,7 @@ echo "— کامپایل سورس‌های اصلی…"
   "$OUT/stubs/org/junit/Junit.kt" "$OUT/stubs/androidx/room/Room.kt" \
   "$SRC/util/Format.kt" "$SRC/util/Jalali.kt" "$SRC/data/Models.kt" "$SRC/data/CartRules.kt" "$SRC/data/ShelfTargets.kt" "$SRC/data/local/SyncEntities.kt" \
   "$SRC/data/remote/ApiConfig.kt" "$SRC/data/remote/ApiError.kt" "$SRC/data/remote/AckCursorPolicy.kt" "$SRC/data/remote/JsonPick.kt" \
+  "$SRC/data/remote/CursorPagination.kt" "$SRC/data/remote/SyncDtos.kt" \
   "$SRC/data/remote/MobileSearchDtos.kt" "$SRC/data/remote/MobileProductSearchCriteria.kt" \
   "$SRC/data/remote/OperationPayloads.kt" "$SRC/data/remote/EntityMapper.kt" \
   "$SRC/data/search/FaSearch.kt" \
@@ -146,7 +152,8 @@ mkdir -p "$OUT/testsrc"
 cp "$TESTS/SyncErrorRoutingTest.kt" "$TESTS/AckCursorPolicyTest.kt" "$TESTS/ApiErrorTest.kt" "$TESTS/FormatTest.kt" \
    "$TESTS/JalaliTest.kt" "$TESTS/JsonPickTest.kt" "$TESTS/VoiceParserTest.kt" "$TESTS/OperationPayloadsTest.kt" \
    "$TESTS/EntityMapperTest.kt" "$TESTS/BarcodeScanTest.kt" "$TESTS/ShelfTargetsTest.kt" "$TESTS/CartRulesTest.kt" \
-   "$TESTS/FaSearchTest.kt" "$TESTS/MobileSearchMapperTest.kt" "$TESTS/MobileProductSearchCriteriaTest.kt" "$OUT/testsrc/"
+   "$TESTS/FaSearchTest.kt" "$TESTS/MobileSearchMapperTest.kt" "$TESTS/MobileProductSearchCriteriaTest.kt" \
+   "$TESTS/CursorPaginationTest.kt" "$OUT/testsrc/"
 sed 's/import org.junit.Assert.\*/import org.junit.Assert.assertEquals/' \
   "$TESTS/ExampleUnitTest.kt" > "$OUT/testsrc/ExampleUnitTest.kt"
 "$KOTLINC" -nowarn -cp "$CP:$OUT/main" -d "$OUT/test" "$OUT/testsrc/"*.kt "$OUT/runner/Runner.kt"
@@ -169,4 +176,5 @@ java -Dfile.encoding=UTF-8 \
   com.hydro.salimvand.FaSearchTest \
   com.hydro.salimvand.MobileSearchMapperTest \
   com.hydro.salimvand.MobileProductSearchCriteriaTest \
+  com.hydro.salimvand.CursorPaginationTest \
   com.hydro.salimvand.ExampleUnitTest

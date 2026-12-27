@@ -298,9 +298,44 @@ class ApiService(private val store: SecureStore) {
     /** Snapshot گزینه‌های تأمین‌کننده؛ تغییرات supplier در Sync فعلاً invalidation-only است. */
     suspend fun suppliers(): List<JsonElement> = rows(ApiConfig.SUPPLIERS)
 
-    /** ردیف‌های موجودی (تب محصولات). مبالغ پاسخ ریال هستند. */
-    suspend fun inventoryItems(query: Map<String, String> = emptyMap()): List<JsonElement> =
-        rows(ApiConfig.INVENTORY_ITEMS, query)
+    /**
+     * ردیف‌های موجودی با cursor واقعی. هر صفحه پس از decode به onPage تحویل می‌شود
+     * تا Room همان صفحه را upsert کند و کل پاسخ در حافظه انباشته نشود.
+     * مبالغ پاسخ ریال هستند و ترتیب id desc سرور حفظ می‌شود.
+     */
+    suspend fun inventoryItems(
+        query: Map<String, String> = emptyMap(),
+        onPage: suspend (List<JsonElement>) -> Unit
+    ) {
+        forEachCursorPage(
+            query = query,
+            pageSize = ApiConfig.INVENTORY_ITEMS_PAGE_LIMIT,
+            fetchPage = { params ->
+                val raw = responseBodyOrThrow(
+                    call(buildUrl(ApiConfig.INVENTORY_ITEMS, params), "GET", null)
+                )
+                val envelope = json.decodeFromString<ApiEnvelope<List<JsonElement>>>(
+                    raw.ifBlank { "{}" }
+                )
+                CursorPage(
+                    rows = envelope.data.orEmpty(),
+                    hasMore = envelope.hasMore,
+                    nextCursor = envelope.nextCursor
+                )
+            },
+            onPage = onPage
+        )
+    }
+
+    /**
+     * نسخهٔ سازگار برای فراخوان‌های قدیمی. مسیر sync از overload callback استفاده می‌کند
+     * تا هر صفحه جدا upsert شود؛ این متد فقط برای مصرف‌کنندهٔ legacy کل صفحات را جمع می‌کند.
+     */
+    suspend fun inventoryItems(query: Map<String, String> = emptyMap()): List<JsonElement> {
+        val allRows = mutableListOf<JsonElement>()
+        inventoryItems(query) { page -> allRows.addAll(page) }
+        return allRows
+    }
 
     /** مشخصات کامل یک محصول: GET /products/{id}. */
     suspend fun productDetail(productId: String): JsonObject = get(ApiConfig.productDetail(productId))

@@ -74,6 +74,17 @@ data class UserDto(
     val displayName: String get() = name.ifBlank { username }
 }
 
+// ---------- پوشش استاندارد پاسخ ----------
+
+/** envelope مشترک سرور؛ data می‌تواند object یا array باشد. */
+@Serializable
+data class ApiEnvelope<T>(
+    val ok: Boolean = true,
+    val data: T? = null,
+    val hasMore: Boolean = false,
+    val nextCursor: String? = null
+)
+
 // ---------- بوت‌استرپ ----------
 
 @Serializable
