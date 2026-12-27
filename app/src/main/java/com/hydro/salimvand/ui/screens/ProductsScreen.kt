@@ -475,6 +475,18 @@ fun ProductsScreen(
     }
 
     val filtered = filterResult.products
+    val productIndexById = remember(filtered) {
+        filtered.mapIndexed { index, product -> product.id to index }.toMap()
+    }
+    // stagger باید نسبت به ردیف‌های visible باشد، نه index مطلق محصول؛
+    // هنگام scroll سریع ردیف‌های با index بزرگ تا ۱.۵ ثانیه صبر نکنند.
+    val firstVisibleProductIndex by remember(listState, productIndexById) {
+        derivedStateOf {
+            listState.layoutInfo.visibleItemsInfo
+                .mapNotNull { item -> productIndexById[item.key] }
+                .minOrNull() ?: 0
+        }
+    }
     // در مسیر سرور، total از خود سرور است؛ این پرچم فقط برای پیام حالت خالی است.
     val serverFiltersActive = categoryId != "all" ||
         stockFilter != StockFilter.ALL ||
@@ -1010,8 +1022,9 @@ fun ProductsScreen(
                                 .fillMaxWidth()
                                 .webEnter(
                                     entranceKey = "products:product:${product.id}",
-                                    delayMillis = (700 + index * 90).coerceAtMost(1500),
-                                    durationMillis = 600,
+                                    delayMillis = (index - firstVisibleProductIndex)
+                                        .coerceIn(0, 4) * 60,
+                                    durationMillis = 350,
                                     fromX = 34.dp
                                 )
                         ) {
