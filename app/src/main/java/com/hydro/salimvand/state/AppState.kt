@@ -34,6 +34,7 @@ import com.hydro.salimvand.data.remote.EntityMapper
 import com.hydro.salimvand.data.remote.MobileProductSearchCriteria
 import com.hydro.salimvand.data.remote.OperationPayloads
 import com.hydro.salimvand.data.Category
+import com.hydro.salimvand.data.CategoryCreateRules
 import com.hydro.salimvand.data.ConflictDecision
 import com.hydro.salimvand.data.Customer
 import com.hydro.salimvand.data.SyncConflict
@@ -167,6 +168,10 @@ class AppState(
      * در fast demo این flag‌ها برای فعال‌سازی فرم‌های محلی true هستند.
      */
     var categoriesFromServer by mutableStateOf(fastDemo)
+        private set
+    var categoryCreating by mutableStateOf(false)
+        private set
+    var categoryError by mutableStateOf<String?>(null)
         private set
     var shelvesFromServer by mutableStateOf(fastDemo)
         private set
@@ -613,6 +618,81 @@ class AppState(
     fun productById(id: String): Product? = products.firstOrNull { it.id == id }
         ?: invoiceSaleItems.firstOrNull { it.id == id }
     fun categoryById(id: String): Category? = categories.firstOrNull { it.id == id }
+
+    fun clearCategoryError() {
+        categoryError = null
+    }
+
+    /**
+     * ایجاد آنلاین دسته. نتیجهٔ سرور بلافاصله در state و کش Room می‌نشیند؛
+     * هیچ Command یا آیتمی به صف آفلاین اضافه نمی‌شود.
+     */
+    fun createCategory(
+        name: String,
+        code: String,
+        parentId: String? = null,
+        onSuccess: (Category) -> Unit = {}
+    ) {
+        val validationError = CategoryCreateRules.validate(name, code)
+        if (validationError != null) {
+            categoryError = validationError
+            return
+        }
+        val repository = repositoryOrNull
+        if (repository == null) {
+            categoryError = CategoryCreateRules.OFFLINE_MESSAGE
+            return
+        }
+        if (categoryCreating) return
+        categoryCreating = true
+        categoryError = null
+        val expectedAccountKey = repository.accountKeySnapshot
+        scope.launch {
+            try {
+                val entity = repository.createCategory(
+                    name = name,
+                    code = code,
+                    parentId = parentId,
+                    expectedAccountKey = expectedAccountKey
+                )
+                if (repository.accountKeySnapshot != expectedAccountKey) return@launch
+                val category = Category(
+                    id = entity.id,
+                    name = entity.name,
+                    icon = runCatching { CategoryIcon.valueOf(entity.icon) }
+                        .getOrDefault(CategoryIcon.ALL)
+                )
+                val existingIndex = categories.indexOfFirst { it.id == category.id }
+                if (existingIndex >= 0) categories[existingIndex] = category
+                else categories.add(category)
+                categoriesFromServer = true
+                onSuccess(category)
+                showToast("دسته «${category.name}» ایجاد شد.", ToastKind.Success)
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                if (repository.accountKeySnapshot == expectedAccountKey) {
+                    categoryError = when (e) {
+                        is ApiException -> {
+                            // ApiService قبل از رسیدن خطا، یک refresh و retry برای 401 انجام داده است.
+                            if (e.statusCode == 401) handleUnauthorized()
+                            if (e.statusCode == 400 || e.statusCode == 409) {
+                                // متن فارسی سرور برای خطای اعتبارسنجی/تکراری بدون تغییر نمایش داده شود.
+                                e.serverMessage().ifBlank { errorMessage(e) }
+                            } else {
+                                errorMessage(e)
+                            }
+                        }
+                        is java.io.IOException -> CategoryCreateRules.OFFLINE_MESSAGE
+                        else -> e.message?.takeIf { it.isNotBlank() }
+                            ?: "ایجاد دسته ناموفق بود؛ دوباره تلاش کنید."
+                    }
+                }
+            } finally {
+                // این flag حالتِ UI است و نباید با تغییر حساب در حالت in-flight بماند.
+                categoryCreating = false
+            }
+        }
+    }
 
     // ---------- موجودی ----------
     /**

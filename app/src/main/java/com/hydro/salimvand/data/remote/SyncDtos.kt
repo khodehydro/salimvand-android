@@ -102,12 +102,23 @@ data class BootstrapData(
 )
 
 @Serializable
+data class CategoryCreateRequest(
+    val name: String,
+    val code: String,
+    val parentId: String? = null,
+    val sort: Int? = null
+)
+
+@Serializable
 data class CategoryDto(
     val id: String = "",
     val name: String = "",
     val icon: String? = null,
     val updatedAt: String? = null,
-    val deletedAt: String? = null
+    val deletedAt: String? = null,
+    val code: String? = null,
+    val parentId: String? = null,
+    val sort: Int? = null
 )
 
 @Serializable

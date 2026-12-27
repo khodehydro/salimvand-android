@@ -183,6 +183,21 @@ class EntityMapperTest {
     }
 
     @Test
+    fun `پاسخ ایجاد دسته فیلدهای کد والد و ترتیب را در کش نگه می‌دارد`() {
+        val raw = buildJsonObject {
+            put("id", "category-1")
+            put("name", "دستهٔ داخلی")
+            put("code", "INT-01")
+            put("parentId", "category-root")
+            put("sort", 7)
+        }
+        val entity = EntityMapper.category(raw, 1L)
+        assertEquals("INT-01", entity.code)
+        assertEquals("category-root", entity.parentId)
+        assertEquals(7, entity.sort)
+    }
+
+    @Test
     fun `آیکون دسته از روی نام فارسی تشخیص داده می‌شود`() {
         assertEquals("BRAKE", EntityMapper.categoryIconFor("لنت و ترمز", null))
         assertEquals("FILTER", EntityMapper.categoryIconFor("فیلتر روغن", null))

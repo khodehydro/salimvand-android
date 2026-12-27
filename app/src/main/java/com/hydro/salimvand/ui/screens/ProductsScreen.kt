@@ -106,6 +106,8 @@ import com.hydro.salimvand.ui.components.AppHeader
 import com.hydro.salimvand.ui.components.AppCard
 import com.hydro.salimvand.ui.components.AppDivider
 import com.hydro.salimvand.ui.components.AppSearchField
+import com.hydro.salimvand.ui.components.AppFilterChip
+import com.hydro.salimvand.ui.components.CategoryCreateDialog
 import com.hydro.salimvand.ui.components.ClearFiltersBar
 import com.hydro.salimvand.ui.components.ProductFilterDialog
 import com.hydro.salimvand.ui.components.ProductFilterOption
@@ -164,6 +166,7 @@ fun ProductsScreen(
     /** sort فقط بعد از Apply دیالوگ صریح می‌شود؛ سرچ ساده relevance سرور را نگه می‌دارد. */
     var sortExplicit by rememberSaveable { mutableStateOf(false) }
     var filterDialogVisible by rememberSaveable { mutableStateOf(false) }
+    var categoryCreateDialogVisible by rememberSaveable { mutableStateOf(false) }
     /** عبارت جست‌وجوی صوتی (پاک‌شده با پارسر فارسی)؛ null یعنی جست‌وجوی صوتی فعال نیست */
     var voiceQuery by rememberSaveable { mutableStateOf<String?>(null) }
     val voiceListening = voiceSession.listening
@@ -904,6 +907,16 @@ fun ProductsScreen(
                                 onClick = { categoryId = category.id }
                             )
                         }
+                        item(key = "category-create") {
+                            AppFilterChip(
+                                text = "＋ دسته جدید",
+                                selected = false,
+                                onClick = {
+                                    state.clearCategoryError()
+                                    categoryCreateDialogVisible = true
+                                }
+                            )
+                        }
                     }
                     }
                 }
@@ -1096,6 +1109,29 @@ fun ProductsScreen(
                 }
             }
         }
+    }
+
+    if (categoryCreateDialogVisible) {
+        CategoryCreateDialog(
+            categories = categoriesSnapshot,
+            creating = state.categoryCreating,
+            error = state.categoryError,
+            onDismiss = {
+                categoryCreateDialogVisible = false
+                state.clearCategoryError()
+            },
+            onCreate = { newName, newCode, parent ->
+                state.createCategory(
+                    name = newName,
+                    code = newCode,
+                    parentId = parent
+                ) { created ->
+                    categoryId = created.id
+                    categoryCreateDialogVisible = false
+                    state.clearCategoryError()
+                }
+            }
+        )
     }
 
     if (filterDialogVisible) {

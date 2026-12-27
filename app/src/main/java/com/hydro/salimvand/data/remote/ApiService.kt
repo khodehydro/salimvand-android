@@ -383,6 +383,10 @@ class ApiService(private val store: SecureStore) {
     /** مشخصات کامل یک محصول: GET /products/{id}. */
     suspend fun productDetail(productId: String): JsonObject = get(ApiConfig.productDetail(productId))
 
+    /** ایجاد آنلاین دسته؛ پاسخ data همان آبجکت دستهٔ سروری است. */
+    suspend fun createCategory(request: CategoryCreateRequest): JsonObject =
+        post<JsonObject, CategoryCreateRequest>(ApiConfig.CATEGORIES, request)
+
     /** انتشار محصول در کانال‌های تلگرام و بله؛ endpoint مطابق پنل وب است. */
     suspend fun publishProduct(productId: String): ProductPublishResult {
         val raw = responseBodyOrThrow(

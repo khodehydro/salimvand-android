@@ -26,6 +26,7 @@ import com.hydro.salimvand.data.CartLine
 import com.hydro.salimvand.data.InventorySummary
 import com.hydro.salimvand.data.StockTransaction
 import com.hydro.salimvand.data.PriceHistoryEntry
+import com.hydro.salimvand.data.remote.CategoryCreateRequest
 import com.hydro.salimvand.data.remote.CategoryDto
 import com.hydro.salimvand.data.remote.ChangeDto
 import com.hydro.salimvand.data.remote.CustomerDto
@@ -2399,6 +2400,33 @@ class SyncRepository(
 
     // ------------------------------------------------------------------ دریافت‌های آنلاینِ تک‌موردی
 
+    /**
+     * ایجاد آنلاین دسته و upsert فوری پاسخ در کش. این عملیات در صف sync قرار نمی‌گیرد.
+     * قفل حساب همانند سایر درخواست‌های تک‌موردی رعایت می‌شود.
+     */
+    suspend fun createCategory(
+        name: String,
+        code: String,
+        parentId: String? = null,
+        sort: Int? = null,
+        expectedAccountKey: String? = store.accountKey
+    ): CategoryEntity = withAccountTransition(expectedAccountKey) {
+        val raw = api.createCategory(
+            CategoryCreateRequest(
+                name = name.trim(),
+                code = CategoryCreateRules.normalizeCode(code),
+                parentId = parentId?.trim()?.takeIf { it.isNotBlank() },
+                sort = sort
+            )
+        )
+        val entity = EntityMapper.category(raw, System.currentTimeMillis())
+        check(entity.id.isNotBlank() && entity.name.isNotBlank()) {
+            "پاسخ ایجاد دسته شامل شناسه یا نام نبود."
+        }
+        catalogDao.upsertCategories(listOf(entity))
+        entity
+    }
+
     /** آمار کل انبار (برای کارت بالای تب محصولات) */
     suspend fun fetchInventorySummary(): InventorySummary? = try {
         EntityMapper.inventorySummary(api.inventorySummary())
@@ -2890,7 +2918,10 @@ private fun CategoryDto.toEntity(now: Long): CategoryEntity =
         name = name,
         icon = safeIcon(icon),
         updatedAt = now,
-        deletedAt = if (deletedAt.isNullOrBlank()) null else now
+        deletedAt = if (deletedAt.isNullOrBlank()) null else now,
+        code = code.orEmpty(),
+        parentId = parentId?.takeIf { it.isNotBlank() },
+        sort = sort ?: 0
     )
 
 private fun CustomerDto.toEntity(now: Long): CustomerEntity =

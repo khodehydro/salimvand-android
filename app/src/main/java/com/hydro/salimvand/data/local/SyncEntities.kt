@@ -151,7 +151,11 @@ data class CategoryEntity(
     val name: String = "",
     val icon: String = "ALL",
     val updatedAt: Long = 0L,
-    val deletedAt: Long? = null
+    val deletedAt: Long? = null,
+    /** فیلدهای ایجاد/درخت دسته که برای بازسازی انتخاب والد و همگام‌سازی نگه داشته می‌شوند. */
+    val code: String = "",
+    val parentId: String? = null,
+    val sort: Int = 0
 )
 
 @Entity(tableName = "brands")

@@ -382,12 +382,17 @@ object EntityMapper {
         }
         val name = JsonPick.text(raw, "name", "title", "label").orEmpty()
         val hint = JsonPick.text(raw, "icon", "code", "slug")
+        val parentId = JsonPick.text(raw, "parentId", "parent_id")
+            ?.takeIf { it.isNotBlank() }
         return CategoryEntity(
             id = JsonPick.text(raw, "id", "_id").orEmpty().ifBlank { name },
             name = name,
             icon = categoryIconFor(name, hint),
             updatedAt = now,
-            deletedAt = deletedAt(raw, now)
+            deletedAt = deletedAt(raw, now),
+            code = JsonPick.text(raw, "code").orEmpty(),
+            parentId = parentId,
+            sort = JsonPick.count(raw, "sort") ?: 0
         )
     }
 

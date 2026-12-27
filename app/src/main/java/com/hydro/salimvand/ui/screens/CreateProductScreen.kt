@@ -62,6 +62,7 @@ import com.hydro.salimvand.ui.components.AppCard
 import com.hydro.salimvand.ui.components.AppFilterChip
 import com.hydro.salimvand.ui.components.AppSegmented
 import com.hydro.salimvand.ui.components.AppTextField
+import com.hydro.salimvand.ui.components.CategoryCreateDialog
 import com.hydro.salimvand.ui.components.BrandSummaryCard
 import com.hydro.salimvand.ui.components.QuickActionTile
 import com.hydro.salimvand.ui.components.ReferenceHero
@@ -140,6 +141,7 @@ fun CreateProductScreen(state: AppState, listState: LazyListState) {
 
     var submitted by rememberSaveable { mutableStateOf(false) }
     var creating by rememberSaveable { mutableStateOf(false) }
+    var showCategoryDialog by rememberSaveable { mutableStateOf(false) }
 
     // پیش‌انتخاب قفسه برای همهٔ خطوطی که هنوز قفسه ندارند وقتی shelves لود شد.
     // فقط قفسه‌های واقعی (نه انبار و نه سبد) مقصدِ ثبت‌اند — سبد بعداً زیر همان
@@ -230,6 +232,15 @@ fun CreateProductScreen(state: AppState, listState: LazyListState) {
                         }
                     }
                 }
+                Spacer(modifier = Modifier.height(6.dp))
+                AppFilterChip(
+                    text = "＋ دسته جدید",
+                    selected = false,
+                    onClick = {
+                        state.clearCategoryError()
+                        showCategoryDialog = true
+                    }
+                )
                 if (categoryError) {
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
@@ -679,6 +690,28 @@ fun CreateProductScreen(state: AppState, listState: LazyListState) {
                 )
             }
         }
+        }
+        if (showCategoryDialog) {
+            CategoryCreateDialog(
+                categories = state.categories,
+                creating = state.categoryCreating,
+                error = state.categoryError,
+                onDismiss = {
+                    showCategoryDialog = false
+                    state.clearCategoryError()
+                },
+                onCreate = { newName, newCode, parent ->
+                    state.createCategory(
+                        name = newName,
+                        code = newCode,
+                        parentId = parent
+                    ) { created ->
+                        categoryId = created.id
+                        showCategoryDialog = false
+                        state.clearCategoryError()
+                    }
+                }
+            )
         }
     }
 }

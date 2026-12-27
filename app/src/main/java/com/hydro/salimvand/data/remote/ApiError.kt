@@ -1,6 +1,7 @@
 package com.hydro.salimvand.data.remote
 
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
@@ -15,8 +16,20 @@ private fun parseBody(raw: String): JsonObject? {
     return runCatching { errorJson.parseToJsonElement(trimmed) as? JsonObject }.getOrNull()
 }
 
-private fun JsonObject.text(key: String): String =
-    (this[key] as? JsonPrimitive)?.content.orEmpty()
+private fun JsonObject.text(key: String): String {
+    return when (val value = this[key]) {
+        is JsonPrimitive -> value.content
+        is JsonArray -> value.mapNotNull { (it as? JsonPrimitive)?.content }
+            .filter { it.isNotBlank() }
+            .joinToString("، ")
+        is JsonObject -> value.text("message")
+            .ifBlank { value.text("detail") }
+            .ifBlank { value.text("error") }
+            .ifBlank { value.text("code") }
+            .ifBlank { value.text("value") }
+        else -> ""
+    }
+}
 
 /**
  * استخراج پیام خوانای سرور از بدنهٔ خطا. دو شکل رسمی پشتیبانی می‌شود:
