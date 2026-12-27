@@ -17,6 +17,10 @@ android {
         versionCode = 1
         versionName = "1.0"
 
+        // Normal debug/release builds keep the runtime fast-demo switch off by default.
+        // The dedicated fastDemo build type overrides this value to true below.
+        buildConfigField("Boolean", "FAST_DEMO", "false")
+
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -30,6 +34,23 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+        }
+
+        /**
+         * A separate Android Studio build variant for the offline demo.
+         * It is intentionally non-debuggable and uses the same shrinking rules as release.
+         * Select `fastDemo` in Build Variant, then run `assembleFastDemo`.
+         */
+        create("fastDemo") {
+            isDebuggable = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
+            buildConfigField("Boolean", "FAST_DEMO", "true")
+            matchingFallbacks += listOf("release", "debug")
         }
     }
     compileOptions {
