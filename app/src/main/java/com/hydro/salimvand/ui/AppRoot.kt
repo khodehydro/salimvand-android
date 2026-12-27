@@ -1,7 +1,15 @@
 package com.hydro.salimvand.ui
-import com.hydro.salimvand.ui.icons.DropIcons
 
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.Crossfade
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
+import com.hydro.salimvand.ui.icons.DropIcons
+import com.hydro.salimvand.ui.voice.VoiceSearchSession
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -139,7 +147,46 @@ private fun MainShell(state: AppState) {
     val invoiceListState = rememberLazyListState()
     val createProductListState = rememberLazyListState()
 
-    // داک پنج‌خانهٔ تصویر مرجع (آینهٔ راست‌چین): محصولات، فاکتور، اسکن مرکزی، محصول جدید، جست‌وجو.
+    val context = LocalContext.current
+    val voiceSession = remember { VoiceSearchSession(context) }
+    val navVoiceHeld = remember { mutableStateOf(false) }
+    DisposableEffect(Unit) {
+        onDispose { voiceSession.release() }
+    }
+    val navMicPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            if (navVoiceHeld.value) voiceSession.start()
+        } else if (navVoiceHeld.value) {
+            voiceSession.showError("بدون دسترسی میکروفون، جست‌وجوی صوتی ممکن نیست.")
+            navVoiceHeld.value = false
+        }
+    }
+
+    fun startNavVoiceSearch() {
+        if (navVoiceHeld.value) return
+        navVoiceHeld.value = true
+        state.tab = AppTab.PRODUCTS
+        if (voiceSession.listening) return
+        if (!voiceSession.available) {
+            voiceSession.showError("تشخیص گفتار روی این دستگاه در دسترس نیست.")
+            navVoiceHeld.value = false
+            return
+        }
+        val granted = ContextCompat.checkSelfPermission(
+            context, Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
+        if (granted) voiceSession.start()
+        else navMicPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+    }
+
+    fun stopNavVoiceSearch() {
+        navVoiceHeld.value = false
+        voiceSession.stop()
+    }
+
+    // داک پنج‌خانهٔ تصویر مرجع (آینهٔ راست‌چین): محصولات، فاکتور، میکروفون مرکزی، محصول جدید، جست‌وجو.
     // «جست‌وجو» به تب محصولات برمی‌گردد و فهرست را به بالای صفحه (کارت موجودی و فیلد جست‌وجو) می‌برد.
     val navScope = rememberCoroutineScope()
     val navItems = listOf(
@@ -156,12 +203,15 @@ private fun MainShell(state: AppState) {
             selected = state.tab == AppTab.INVOICE
         ) { state.tab = AppTab.INVOICE },
         BottomNavItemData(
-            label = "اسکن بارکد",
-            outlinedIcon = DropIcons.Scan,
-            filledIcon = DropIcons.Scan,
-            selected = false,
-            center = true
-        ) { state.startBarcodeScan(AppState.BarcodeScanMode.LOOKUP) },
+            label = "جست‌وجوی صوتی — نگه دارید",
+            outlinedIcon = DropIcons.Mic,
+            filledIcon = DropIcons.Mic,
+            selected = voiceSession.listening,
+            center = true,
+            onHoldStart = { startNavVoiceSearch() },
+            onHoldEnd = { stopNavVoiceSearch() },
+            onClick = {}
+        ),
         BottomNavItemData(
             label = "محصول جدید",
             outlinedIcon = DropIcons.Plus,
@@ -242,7 +292,7 @@ private fun MainShell(state: AppState) {
                     label = "tabContent"
                 ) { tab ->
                     when (tab) {
-                        AppTab.PRODUCTS -> ProductsScreen(state, productsListState)
+                        AppTab.PRODUCTS -> ProductsScreen(state, productsListState, voiceSession)
                         AppTab.INVOICE -> InvoiceScreen(state, invoiceListState)
                         AppTab.CREATE -> CreateProductScreen(state, createProductListState)
                     }
@@ -254,6 +304,8 @@ private fun MainShell(state: AppState) {
         // صفحه و داخل ناوبری سیستم ادامه دارد؛ محتوای تب‌ها پشتش تا پایین کشیده می‌شود
         BottomNav(
             items = navItems,
+            voiceListening = voiceSession.listening,
+            voicePartial = voiceSession.partial,
             modifier = Modifier.align(Alignment.BottomCenter)
         )
 

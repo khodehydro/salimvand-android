@@ -2,6 +2,7 @@ package com.hydro.salimvand.ui.components
 import com.hydro.salimvand.ui.icons.DropIcons
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.RepeatMode
@@ -14,7 +15,12 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -36,6 +42,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
@@ -43,6 +50,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -63,6 +71,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -203,14 +212,17 @@ fun AppLogo(modifier: Modifier = Modifier, size: androidx.compose.ui.unit.Dp = 3
     }
 }
 
-/** خانهٔ داک پایینی — چهار خانهٔ عادی + دکمهٔ مرکزی اسکن (مثل تصویر مرجع) */
+/** خانهٔ داک پایینی — چهار خانهٔ عادی + دکمهٔ مرکزی میکروفون (مثل تصویر مرجع) */
 data class BottomNavItemData(
     val label: String,
     val outlinedIcon: ImageVector,
     val filledIcon: ImageVector,
     val selected: Boolean,
-    /** دکمهٔ دایره‌ای مرکزیِ بیرون‌زده از داک (اسکن بارکد) */
+    /** دکمهٔ دایره‌ای مرکزیِ بیرون‌زده از داک */
     val center: Boolean = false,
+    /** برای دکمهٔ هولد؛ شروع با فشار و پایان با رها کردن یا لغو gesture. */
+    val onHoldStart: (() -> Unit)? = null,
+    val onHoldEnd: (() -> Unit)? = null,
     val onClick: () -> Unit
 )
 
@@ -230,7 +242,9 @@ data class BottomNavItemData(
 @Composable
 fun BottomNav(
     items: List<BottomNavItemData>,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    voiceListening: Boolean = false,
+    voicePartial: String = ""
 ) {
     val haptics = rememberAppHaptics()
     val barHeight = Dimens.NavHeight
@@ -407,19 +421,51 @@ fun BottomNav(
             }
         }
 
-        // دکمهٔ مرکزی اسکن — ۵۵×۵۵؛ در مرجع رأسش ۳٫۵ پایین‌تر از رأس گنبد است
         val centerItem = items.firstOrNull { it.center }
+        val centerInteraction = remember(centerItem?.label) { MutableInteractionSource() }
+        val centerPressed by collectIsPressedAsState(centerInteraction)
+        val centerHoldActive = remember(centerItem?.label) { mutableStateOf(false) }
+        LaunchedEffect(centerPressed, centerItem?.label) {
+            if (centerItem == null || centerPressed == centerHoldActive.value) return@LaunchedEffect
+            centerHoldActive.value = centerPressed
+            if (centerPressed) {
+                haptics.tick()
+                centerItem.onHoldStart?.invoke()
+            } else {
+                centerItem.onHoldEnd?.invoke()
+            }
+        }
+        DisposableEffect(centerItem?.label) {
+            onDispose {
+                if (centerHoldActive.value) {
+                    centerHoldActive.value = false
+                    centerItem?.onHoldEnd?.invoke()
+                }
+            }
+        }
+
+        // دکمهٔ مرکزی میکروفون — ۵۵×۵۵؛ هولد یعنی شروع و رها کردن یعنی پایان.
         if (centerItem != null) {
+            val hasHoldCallbacks = centerItem.onHoldStart != null || centerItem.onHoldEnd != null
+            val centerClickModifier = if (hasHoldCallbacks) {
+                Modifier.clickable(
+                    interactionSource = centerInteraction,
+                    indication = null,
+                    onClick = {}
+                )
+            } else {
+                Modifier.bouncyClick(scale = 0.9f, onClick = {
+                    haptics.tick()
+                    centerItem.onClick()
+                })
+            }
             Box(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .offset(y = 3.5.dp)
                     .size(55.dp)
                     .shadow(elevation = 8.dp, shape = CircleShape, clip = false)
-                    .bouncyClick(scale = 0.9f, onClick = {
-                        haptics.tick()
-                        centerItem.onClick()
-                    }),
+                    .then(centerClickModifier),
                 contentAlignment = Alignment.Center
             ) {
                 if (ringReady) {
@@ -445,9 +491,55 @@ fun BottomNav(
                 Icon(
                     imageVector = centerItem.outlinedIcon,
                     contentDescription = centerItem.label,
-                    tint = Zeynx.FabIcon,
+                    tint = if (centerItem.selected) Zeynx.LimeCard else Zeynx.FabIcon,
                     modifier = Modifier.size(25.dp)
                 )
+            }
+        }
+
+        // متن زندهٔ تشخیص گفتار، بالای ناوبری و با انیمیشن ورود/تغییر متن.
+        AnimatedVisibility(
+            visible = voiceListening || voicePartial.isNotBlank(),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .offset(y = (-44).dp),
+            enter = slideInVertically(tween(durationMillis = 180)) { it } +
+                fadeIn(tween(durationMillis = 180)),
+            exit = slideOutVertically(tween(durationMillis = 150)) { it } +
+                fadeOut(tween(durationMillis = 150))
+        ) {
+            Surface(
+                shape = RoundedCornerShape(99.dp),
+                color = Zeynx.Black,
+                contentColor = Color.White,
+                shadowElevation = 4.dp
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = DropIcons.Mic,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Crossfade(
+                        targetState = voicePartial.ifBlank { "گوش می‌دهم…" },
+                        animationSpec = tween(durationMillis = 180),
+                        label = "voicePartialText"
+                    ) { text ->
+                        Text(
+                            text = text,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.widthIn(max = 240.dp)
+                        )
+                    }
+                }
             }
         }
     }

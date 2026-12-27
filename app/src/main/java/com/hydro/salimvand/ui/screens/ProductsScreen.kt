@@ -55,7 +55,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -131,7 +130,7 @@ import com.hydro.salimvand.ui.theme.LocalFastDemo
 import com.hydro.salimvand.ui.theme.Motion
 import com.hydro.salimvand.ui.theme.Zeynx
 import com.hydro.salimvand.ui.components.ViewAllPill
-import com.hydro.salimvand.ui.voice.VoiceSearchController
+import com.hydro.salimvand.ui.voice.VoiceSearchSession
 import com.hydro.salimvand.util.fa
 import com.hydro.salimvand.util.moneyRial
 import com.hydro.salimvand.util.normalizeDigits
@@ -146,7 +145,11 @@ private data class VoiceFilterProducts(
 
 /** تب ۱: محصولات و موجودی */
 @Composable
-fun ProductsScreen(state: AppState, listState: LazyListState) {
+fun ProductsScreen(
+    state: AppState,
+    listState: LazyListState,
+    voiceSession: VoiceSearchSession
+) {
     var query by rememberSaveable { mutableStateOf("") }
     var categoryId by rememberSaveable { mutableStateOf("all") }
     var stockFilter by rememberSaveable { mutableStateOf(StockFilter.ALL) }
@@ -161,74 +164,50 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
     var filterDialogVisible by rememberSaveable { mutableStateOf(false) }
     /** عبارت جست‌وجوی صوتی (پاک‌شده با پارسر فارسی)؛ null یعنی جست‌وجوی صوتی فعال نیست */
     var voiceQuery by rememberSaveable { mutableStateOf<String?>(null) }
-    var voiceListening by remember { mutableStateOf(false) }
-    var voicePartial by remember { mutableStateOf("") }
-    var voiceError by remember { mutableStateOf<String?>(null) }
+    val voiceListening = voiceSession.listening
+    val voicePartial = voiceSession.partial
+    val voiceError = voiceSession.error
 
     val colors = LocalAppColors.current
     val context = LocalContext.current
-
-    // میکروفون سرچ‌باکس: یک عبارت می‌شنود و همان را در فیلد جست‌وجو می‌گذارد
-    val voiceController = remember {
-        VoiceSearchController(
-            context,
-            object : VoiceSearchController.Listener {
-                override fun onListeningChanged(listening: Boolean) {
-                    voiceListening = listening
-                    if (!listening) voicePartial = ""
-                }
-
-                override fun onPartial(text: String) {
-                    voicePartial = text
-                }
-
-                override fun onResult(text: String) {
-                    voiceError = null
-                    voicePartial = ""
-                    val phrase = VoiceSearchQuery.phrase(text)
-                    if (phrase.isBlank()) {
-                        voiceError = "چیزی برای جست‌وجو تشخیص داده نشد؛ دوباره بگویید."
-                        return
-                    }
-                    query = phrase
-                    voiceQuery = phrase
-                }
-
-                override fun onError(message: String) {
-                    voicePartial = ""
-                    voiceError = message
-                }
-            }
-        )
-    }
-    DisposableEffect(Unit) {
-        onDispose { voiceController.release() }
-    }
 
     val micPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
         if (granted) {
-            voiceController.start()
+            voiceSession.start()
         } else {
-            voiceError = "بدون دسترسی میکروفون، جست‌وجوی صوتی ممکن نیست."
+            voiceSession.showError("بدون دسترسی میکروفون، جست‌وجوی صوتی ممکن نیست.")
         }
     }
 
     fun toggleVoiceSearch() {
-        if (voiceListening) {
-            voiceController.stop()
+        if (voiceSession.listening) {
+            voiceSession.stop()
             return
         }
-        voiceError = null
-        if (!voiceController.available) {
-            voiceError = "تشخیص گفتار روی این دستگاه در دسترس نیست."
+        voiceSession.clearError()
+        if (!voiceSession.available) {
+            voiceSession.showError("تشخیص گفتار روی این دستگاه در دسترس نیست.")
             return
         }
         val granted = ContextCompat.checkSelfPermission(
             context, Manifest.permission.RECORD_AUDIO
         ) == PackageManager.PERMISSION_GRANTED
-        if (granted) voiceController.start() else micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        if (granted) voiceSession.start() else micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+    }
+
+    // نتیجهٔ مشترک ناوبری/سرچ‌باکس؛ اگر تب محصولات در حال حاضر compose نباشد هم محفوظ می‌ماند.
+    LaunchedEffect(voiceSession.result) {
+        val text = voiceSession.result ?: return@LaunchedEffect
+        voiceSession.clearResult()
+        val phrase = VoiceSearchQuery.phrase(text)
+        if (phrase.isBlank()) {
+            voiceSession.showError("چیزی برای جست‌وجو تشخیص داده نشد؛ دوباره بگویید.")
+            return@LaunchedEffect
+        }
+        query = phrase
+        voiceQuery = phrase
     }
 
     /** پاک‌کردن همهٔ محدودیت‌ها؛ همین عمل از ردیف فیلتر و dialog در دسترس است. */
@@ -758,7 +737,7 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
                                     onClick = {
                                         voiceQuery = null
                                         query = ""
-                                        voiceError = null
+                                        voiceSession.clearError()
                                     },
                                     contentDescription = "پاک کردن جست‌وجوی صوتی",
                                     size = 26.dp,
@@ -824,7 +803,11 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
                             }
                         )
 
-// وضعیت زندهٔ میکروفون / خطای تشخیص گفتار
+                        if (hasActiveFilters) {
+                            ClearFiltersBar(onClear = { clearProductFilters() })
+                        }
+
+                        // وضعیت زندهٔ میکروفون / خطای تشخیص گفتار
                         if (voiceListening || voicePartial.isNotBlank()) {
                             Spacer(modifier = Modifier.height(6.dp))
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -927,14 +910,6 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
                                 )
                             )
                     )
-                    }
-                }
-
-                // دکمهٔ حذف فقط وقتی فیلتر فعال است دیده می‌شود؛ فیلتر و مرتب‌سازی
-                // از آیکون قیف داخل سرچ‌باکس باز می‌شود.
-                if (hasActiveFilters) {
-                    item(key = "clear-filters-bar") {
-                        ClearFiltersBar(onClear = { clearProductFilters() })
                     }
                 }
 

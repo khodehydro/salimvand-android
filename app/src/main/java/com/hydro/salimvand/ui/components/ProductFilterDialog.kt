@@ -60,8 +60,8 @@ data class ProductFilterSelection(
 )
 
 /**
- * نوار حذف فیلترها؛ caller فقط وقتی آن را نمایش می‌دهد که فیلتر فعال باشد.
- * دکمهٔ بازکردن فیلتر به سرچ‌باکس منتقل شده است.
+ * دکمهٔ حذف فیلترها؛ caller فقط وقتی آن را نمایش می‌دهد که فیلتر فعال باشد.
+ * زیر سرچ‌باکس و هم‌راستا با آیکون فیلتر قرار می‌گیرد.
  */
 @Composable
 fun ClearFiltersBar(
@@ -72,7 +72,8 @@ fun ClearFiltersBar(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = Dimens.ScreenPadding, vertical = 4.dp),
+            .padding(vertical = 4.dp),
+        horizontalArrangement = Arrangement.End,
         verticalAlignment = Alignment.CenterVertically
     ) {
         Surface(
@@ -98,7 +99,6 @@ fun ClearFiltersBar(
                 )
             }
         }
-        Spacer(modifier = Modifier.weight(1f))
     }
 }
 
