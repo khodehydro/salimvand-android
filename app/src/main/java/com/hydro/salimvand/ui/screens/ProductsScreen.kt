@@ -107,6 +107,7 @@ import com.hydro.salimvand.ui.components.DashedAddButton
 import com.hydro.salimvand.ui.components.ShineOverlay
 import com.hydro.salimvand.ui.components.EmptyState
 import com.hydro.salimvand.ui.components.OneShotEntranceRegistry
+import com.hydro.salimvand.ui.components.rememberHeroBlobProgress
 import com.hydro.salimvand.ui.components.InfoPill
 import com.hydro.salimvand.ui.components.HeroPill
 import com.hydro.salimvand.ui.components.QuickActionTile
@@ -417,32 +418,9 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
                                 .fillMaxWidth()
                                 .animateContentSize(tween(durationMillis = Motion.ExpandMillis, easing = Motion.WebSpring))
                         ) {
-                            val blobTransition = rememberInfiniteTransition(label = "heroBlobs")
-                            val blobProgress by blobTransition.animateFloat(
-                                initialValue = 0f,
-                                targetValue = 1f,
-                                animationSpec = if (fastDemo) {
-                                    tween<Float>(durationMillis = 0)
-                                } else {
-                                    infiniteRepeatable(
-                                        animation = tween(durationMillis = Motion.FloatMillis, easing = Motion.WebEaseInOut),
-                                        repeatMode = RepeatMode.Reverse
-                                    )
-                                },
-                                label = "blobOne"
-                            )
-                            val blobProgressTwo by blobTransition.animateFloat(
-                                initialValue = 1f,
-                                targetValue = 0f,
-                                animationSpec = if (fastDemo) {
-                                    tween<Float>(durationMillis = 0)
-                                } else {
-                                    infiniteRepeatable(
-                                        animation = tween(durationMillis = Motion.FloatMillis, easing = Motion.WebEaseInOut),
-                                        repeatMode = RepeatMode.Reverse
-                                    )
-                                },
-                                label = "blobTwo"
+                            val (blobProgress, blobProgressTwo) = rememberHeroBlobProgress(
+                                fastDemo = fastDemo,
+                                label = "heroBlobs"
                             )
                             Canvas(modifier = Modifier.matchParentSize()) {
                                 val w = size.width

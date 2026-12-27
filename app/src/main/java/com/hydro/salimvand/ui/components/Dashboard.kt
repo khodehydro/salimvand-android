@@ -2,10 +2,7 @@ package com.hydro.salimvand.ui.components
 
 import com.hydro.salimvand.ui.icons.DropIcons
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -233,26 +230,9 @@ fun ReferenceHero(
 /** حباب‌های تزئینی .hero span؛ لمس را نمی‌گیرند. */
 @Composable
 private fun BoxScope.HeroBlobs() {
-    val transition = rememberInfiniteTransition(label = "referenceHeroBlobs")
-    val first by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = if (LocalFastDemo.current) {
-            tween<Float>(durationMillis = 0)
-        } else {
-            infiniteReferenceFloat()
-        },
-        label = "heroBlobFirst"
-    )
-    val second by transition.animateFloat(
-        initialValue = 1f,
-        targetValue = 0f,
-        animationSpec = if (LocalFastDemo.current) {
-            tween<Float>(durationMillis = 0)
-        } else {
-            infiniteReferenceFloat()
-        },
-        label = "heroBlobSecond"
+    val (first, second) = rememberHeroBlobProgress(
+        fastDemo = LocalFastDemo.current,
+        label = "referenceHeroBlobs"
     )
     Box(
         modifier = Modifier
@@ -287,16 +267,6 @@ private fun BoxScope.HeroBlobs() {
             )
     )
 }
-
-/** کمک‌های کوچک برای جلوگیری از تکرار مشخصات انیمیشن حباب‌ها. */
-private fun infiniteReferenceFloat(): androidx.compose.animation.core.InfiniteRepeatableSpec<Float> =
-    infiniteRepeatable(
-        animation = tween<Float>(
-            durationMillis = Motion.FloatMillis,
-            easing = Motion.WebEaseInOut
-        ),
-        repeatMode = androidx.compose.animation.core.RepeatMode.Reverse
-    )
 
 private fun Modifier.offsetReference(x: Dp, y: Dp): Modifier =
     this.offset(x = x, y = y)

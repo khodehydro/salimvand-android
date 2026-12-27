@@ -5,7 +5,6 @@ import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.asState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -134,7 +133,7 @@ fun Modifier.webEnter(
                 )
             }
         }
-        val progress by animation.asState()
+        val progress = animation.value
         val remaining = 1f - progress
         val animatedScale = fromScale + (1f - fromScale) * progress
         this.graphicsLayer {
@@ -145,6 +144,45 @@ fun Modifier.webEnter(
             scaleY = animatedScale
         }
     }
+}
+
+/**
+ * دو مقدار متحرک حباب‌های هیرو را برمی‌گرداند. در fast demo هیچ
+ * InfiniteTransition ساخته نمی‌شود و مقادیر ثابت استفاده می‌شوند.
+ */
+@Composable
+internal fun rememberHeroBlobProgress(
+    fastDemo: Boolean,
+    label: String
+): Pair<Float, Float> {
+    if (fastDemo) return 0f to 1f
+
+    val transition = rememberInfiniteTransition(label = label)
+    val first by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween<Float>(
+                durationMillis = Motion.FloatMillis,
+                easing = Motion.WebEaseInOut
+            ),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "${label}First"
+    )
+    val second by transition.animateFloat(
+        initialValue = 1f,
+        targetValue = 0f,
+        animationSpec = infiniteRepeatable(
+            animation = tween<Float>(
+                durationMillis = Motion.FloatMillis,
+                easing = Motion.WebEaseInOut
+            ),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "${label}Second"
+    )
+    return first to second
 }
 
 /**
