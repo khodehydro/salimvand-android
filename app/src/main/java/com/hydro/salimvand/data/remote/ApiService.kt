@@ -4,6 +4,7 @@ import android.util.Log
 import com.hydro.salimvand.BuildConfig
 import com.hydro.salimvand.data.InvoicePublicLink
 import com.hydro.salimvand.data.SecureStore
+import com.hydro.salimvand.data.SyncMetrics
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -16,6 +17,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import okhttp3.ConnectionPool
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
@@ -49,9 +51,12 @@ class ApiService(private val store: SecureStore) {
 
     private val client: OkHttpClient by lazy {
         OkHttpClient.Builder()
-            .connectTimeout(20, TimeUnit.SECONDS)
-            .readTimeout(30, TimeUnit.SECONDS)
+            .connectionPool(ConnectionPool(10, 5, TimeUnit.MINUTES))
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(60, TimeUnit.SECONDS)
             .writeTimeout(30, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(true)
+            // عمداً Cache برای API پویا فعال نیست؛ موجودی و قیمت فقط از pull تازه می‌شوند.
             .build()
     }
 
@@ -82,10 +87,17 @@ class ApiService(private val store: SecureStore) {
      */
     private suspend fun executeAuthenticated(
         retryAuthentication: Boolean = true,
+        requestBytes: Long = 0,
         requestFactory: (String?) -> Request
     ): Response {
         val tokenAtStart = store.accessToken
-        val first = execute(requestFactory(tokenAtStart))
+        suspend fun attempt(token: String?): Response {
+            // هر attempt، حتی attemptِ 401 یا ناموفق در شبکه، یک request است.
+            SyncMetrics.current()?.recordRequest(requestBytes)
+            return execute(requestFactory(token))
+        }
+
+        val first = attempt(tokenAtStart)
         if (!retryAuthentication || first.code != 401) return first
         if (!refreshAccessToken(tokenAtStart)) {
             // همهٔ مسیرهای خصوصی (نه فقط صف) باید UI را از نشستِ واقعاً منقضی
@@ -93,8 +105,13 @@ class ApiService(private val store: SecureStore) {
             store.accessToken = null
             return first
         }
-        first.close()
-        return execute(requestFactory(store.accessToken))
+        // پاسخ میانی 401 را می‌خوانیم و می‌بندیم؛ response نهایی توسط caller
+        // خوانده و با recordResponse حساب می‌شود تا دوبار request نشمرد.
+        val firstBytes = withContext(Dispatchers.IO) {
+            first.use { it.body?.bytes().orEmpty() }
+        }
+        SyncMetrics.current()?.recordResponse(firstBytes.size.toLong())
+        return attempt(store.accessToken)
     }
 
     private suspend fun call(
@@ -104,22 +121,28 @@ class ApiService(private val store: SecureStore) {
         retryAuthentication: Boolean = true
     ): RawResponse {
         val startedAt = System.nanoTime()
-        val response = executeAuthenticated(retryAuthentication) { token ->
+        val requestBody = if (method == "GET") null else body ?: "{}"
+        val requestBytes = requestBody?.toByteArray(Charsets.UTF_8)?.size?.toLong() ?: 0L
+        val response = executeAuthenticated(retryAuthentication, requestBytes) { token ->
             val builder = requestBuilder(url, token)
             if (method == "GET") builder.get()
-            else builder.post((body ?: "{}").toRequestBody(JSON_MEDIA))
+            else builder.post(requestBody.orEmpty().toRequestBody(JSON_MEDIA))
             builder.build()
         }
         // بلافاصله بدنه را در IO می‌خوانیم تا هیچ‌کس روی Main به .body.string() دست نزند.
-        val (code, raw) = withContext(Dispatchers.IO) {
-            response.use { resp -> resp.code to resp.body?.string().orEmpty() }
+        val (code, raw, bodyBytes) = withContext(Dispatchers.IO) {
+            response.use { resp ->
+                val bytes = resp.body?.bytes().orEmpty()
+                Triple(resp.code, String(bytes, Charsets.UTF_8), bytes.size)
+            }
         }
         val totalMs = (System.nanoTime() - startedAt) / 1_000_000
         // فاز ۱ بهینه‌سازی سرور: هدر X-Response-Time زمان پردازش سمت سرور است؛
         // «کل − سرور» تقریب تأخیر شبکه (DNS/TLS/RTT/دانلود) می‌شود تا کندی‌ها
         // همیشه تفکیک‌شده در لاگ ثبت شوند (شبکه یا سرور؟).
         val serverMs = parseServerTimeMs(response.header("X-Response-Time"))
-        logTiming(response.request.method, code, totalMs, serverMs, raw.length)
+        logTiming(response.request.method, code, totalMs, serverMs, bodyBytes)
+        SyncMetrics.current()?.recordResponse(bodyBytes.toLong())
         return RawResponse(code, raw, response.request.method)
     }
 
@@ -224,6 +247,8 @@ class ApiService(private val store: SecureStore) {
             responseBodyOrThrow(
                 call(ApiConfig.url(ApiConfig.AUTH_LOGOUT), "POST", body, retryAuthentication = false)
             )
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (_: Exception) {
         }
     }
@@ -273,14 +298,19 @@ class ApiService(private val store: SecureStore) {
         }
 
         try {
+            val payload = json.encodeToString(RefreshRequest(currentRefresh))
+            val requestBytes = payload.toByteArray(Charsets.UTF_8).size.toLong()
+            SyncMetrics.current()?.recordRequest(requestBytes)
             val request = requestBuilder(ApiConfig.url(ApiConfig.AUTH_REFRESH), null)
-                .post(json.encodeToString(RefreshRequest(currentRefresh)).toRequestBody(JSON_MEDIA))
+                .post(payload.toRequestBody(JSON_MEDIA))
                 .build()
-            val (code, raw) = withContext(Dispatchers.IO) {
+            val (code, raw, responseBytes) = withContext(Dispatchers.IO) {
                 execute(request).use { resp ->
-                    resp.code to resp.body?.string().orEmpty()
+                    val bytes = resp.body?.bytes().orEmpty()
+                    Triple(resp.code, String(bytes, Charsets.UTF_8), bytes.size)
                 }
             }
+            SyncMetrics.current()?.recordResponse(responseBytes.toLong())
             Log.i(TAG, "تمدید نشست ${ApiConfig.AUTH_REFRESH}: کد پاسخ $code")
             if (code !in 200..299) return@withLock false
 
@@ -293,6 +323,8 @@ class ApiService(private val store: SecureStore) {
             tokens.userName?.let { store.userName = it }
             Log.i(TAG, "نشست با موفقیت تمدید شد")
             true
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.w(TAG, "تمدید نشست ناموفق بود: ${e.javaClass.simpleName}")
             false
@@ -305,7 +337,11 @@ class ApiService(private val store: SecureStore) {
         post<Unit, DeviceRequest>(ApiConfig.SYNC_DEVICES, DeviceRequest(store.deviceId, name))
     }
 
-    suspend fun bootstrap(): BootstrapData = getData<BootstrapData>(ApiConfig.SYNC_BOOTSTRAP)
+    suspend fun bootstrap(): BootstrapData {
+        val data = getData<BootstrapData>(ApiConfig.SYNC_BOOTSTRAP)
+        SyncMetrics.current()?.recordRows(data.products.size + data.inventory.size)
+        return data
+    }
 
     /** Snapshot گزینه‌های تأمین‌کننده؛ تغییرات supplier در Sync فعلاً invalidation-only است. */
     suspend fun suppliers(): List<JsonElement> = rows(ApiConfig.SUPPLIERS)
@@ -323,7 +359,9 @@ class ApiService(private val store: SecureStore) {
                 val raw = responseBodyOrThrow(
                     call(buildUrl(ApiConfig.INVENTORY_ITEMS, params), "GET", null)
                 )
-                decodePage(raw.ifBlank { "{}" })
+                val page = decodePage(raw.ifBlank { "{}" })
+                SyncMetrics.current()?.recordRows(page.rows.size)
+                page
             },
             onPage = onPage
         )
@@ -477,8 +515,11 @@ class ApiService(private val store: SecureStore) {
     // ------------------------------------------------------------------ فاکتورها (دریافت)
 
     /** فهرست فاکتورهای صادرشده: GET /invoices. */
-    suspend fun invoices(query: Map<String, String> = emptyMap()): List<JsonElement> =
-        rows(ApiConfig.INVOICES, query)
+    suspend fun invoices(query: Map<String, String> = emptyMap()): List<JsonElement> {
+        val result = rows(ApiConfig.INVOICES, query)
+        SyncMetrics.current()?.recordRows(result.size)
+        return result
+    }
 
     /** جزئیات یک فاکتور صادرشده: GET /invoices/{id} */
     suspend fun invoiceDetail(invoiceId: String): JsonObject = get(ApiConfig.invoiceDetail(invoiceId))
@@ -572,25 +613,31 @@ class ApiService(private val store: SecureStore) {
             }
             .build()
         val startedAt = System.nanoTime()
+        val requestBytes = runCatching { body.contentLength() }
+            .getOrNull()
+            ?.takeIf { it >= 0 }
+            ?: file.length()
         val raw = withContext(Dispatchers.IO) {
-            val resp = executeAuthenticated { token ->
+            val resp = executeAuthenticated(requestBytes = requestBytes) { token ->
                 requestBuilder(ApiConfig.url(ApiConfig.productImageUpload(productId)), token)
                     .post(body)
                     .build()
             }
             resp.use { r ->
                 val code = r.code
-                val bodyStr = r.body?.string().orEmpty()
+                val bytes = r.body?.bytes().orEmpty()
+                val bodyStr = String(bytes, Charsets.UTF_8)
                 val totalMs = (System.nanoTime() - startedAt) / 1_000_000
                 logTiming(
                     r.request.method,
                     code,
                     totalMs,
                     parseServerTimeMs(r.header("X-Response-Time")),
-                    bodyStr.length
+                    bytes.size
                 )
+                SyncMetrics.current()?.recordResponse(bytes.size.toLong())
                 if (code !in 200..299) {
-                    Log.w(TAG, "HTTP $code ${r.request.method}; uploadResponseBytes=${bodyStr.length}")
+                    Log.w(TAG, "HTTP $code ${r.request.method}; uploadResponseBytes=${bytes.size}")
                     throw ApiException(code, bodyStr)
                 }
                 bodyStr
@@ -611,10 +658,14 @@ class ApiService(private val store: SecureStore) {
     /** آمار کل انبار: تعداد اقلام، مجموع موجودی، ارزش خرید و فروش، کم‌موجود و ناموجود */
     suspend fun inventorySummary(): JsonObject = get(ApiConfig.INVENTORY_SUMMARY)
 
-    suspend fun pull(cursor: String, limit: Int = 500): PullData = getData<PullData>(
-        ApiConfig.SYNC_PULL,
-        mapOf("cursor" to cursor, "limit" to limit.toString())
-    )
+    suspend fun pull(cursor: String, limit: Int = 500): PullData {
+        val data = getData<PullData>(
+            ApiConfig.SYNC_PULL,
+            mapOf("cursor" to cursor, "limit" to limit.toString())
+        )
+        SyncMetrics.current()?.recordRows(data.changes.size)
+        return data
+    }
 
     suspend fun sendOperation(request: OperationRequest): OperationAck = post(ApiConfig.SYNC_OPERATIONS, request)
 

@@ -171,6 +171,127 @@ class InventoryItemMapperTest {
     }
 
     @Test
+    fun `partial payload cache inventory را حفظ می‌کند و صفر صریح را اعمال می‌کند`() {
+        val cached = ProductEntity(
+            id = "product-1",
+            name = "cached name",
+            code = "cached-code",
+            stock = 7,
+            minStock = 3,
+            buyPrice = 70L,
+            sellPrice = 90L,
+            basketId = "basket-old",
+            basket = "old basket",
+            locationId = "old-location",
+            imageUrl = "old-image",
+            thumbUrl = "old-thumb",
+            description = "cached description",
+            pendingImagePath = "/tmp/old.webp",
+            priceUpdatedAtJalali = "old-date",
+            pendingOperationId = "operation-old",
+            isLocalDraft = true,
+            unit = "کیلو",
+            status = "inactive"
+        )
+        val preservation = ProductCachePreservation(
+            id = cached.id,
+            pendingImagePath = cached.pendingImagePath,
+            priceUpdatedAtJalali = cached.priceUpdatedAtJalali
+        )
+        val local = ProductLocalState(
+            id = cached.id,
+            pendingOperationId = cached.pendingOperationId,
+            supplierId = cached.supplierId,
+            supplierName = cached.supplierName,
+            unit = cached.unit,
+            isLocalDraft = cached.isLocalDraft
+        )
+        val partial = json.decodeFromString<InventoryItemRow>(
+            """{"id":"item-1","productId":"product-1","product":{"id":"product-1"},"quantity":null,"purchasePrice":null,"salePrice":null}"""
+        )
+        val merged = InventoryItemMapper.mergeCacheState(
+            remote = InventoryItemMapper.product(partial, now = 1_000L),
+            preservation = preservation,
+            localState = local,
+            supplier = "supplier-1" to "supplier",
+            cached = cached,
+            raw = partial
+        )
+
+        assertEquals(7, merged.stock)
+        assertEquals(70L, merged.buyPrice)
+        assertEquals(90L, merged.sellPrice)
+        assertEquals(3, merged.minStock)
+        assertEquals("basket-old", merged.basketId)
+        assertEquals("old-location", merged.locationId)
+        assertEquals("old-image", merged.imageUrl)
+        assertEquals("cached description", merged.description)
+        assertEquals("inactive", merged.status)
+        assertEquals("operation-old", merged.pendingOperationId)
+        assertEquals("/tmp/old.webp", merged.pendingImagePath)
+
+        val zero = json.decodeFromString<InventoryItemRow>(
+            """{"id":"item-1","productId":"product-1","quantity":0,"purchasePrice":"0","salePrice":"0","minStock":0}"""
+        )
+        val zeroMerged = InventoryItemMapper.mergeCacheState(
+            remote = InventoryItemMapper.product(zero, now = 1_000L),
+            preservation = preservation,
+            localState = local,
+            supplier = "supplier-1" to "supplier",
+            cached = cached,
+            raw = zero
+        )
+        assertEquals(0, zeroMerged.stock)
+        assertEquals(0L, zeroMerged.buyPrice)
+        assertEquals(0L, zeroMerged.sellPrice)
+        assertEquals(0, zeroMerged.minStock)
+    }
+
+    @Test
+    fun `چند ردیف یک محصول fallback تاریخ و واحد را از merge قبلی می‌گیرد`() {
+        val cached = ProductEntity(
+            id = "product-1",
+            stock = 7,
+            unit = "کیلو",
+            priceUpdatedAtJalali = "old-date"
+        )
+        val preservation = ProductCachePreservation(
+            id = cached.id,
+            priceUpdatedAtJalali = cached.priceUpdatedAtJalali
+        )
+        val local = ProductLocalState(
+            id = cached.id,
+            unit = cached.unit
+        )
+        val firstRaw = json.decodeFromString<InventoryItemRow>(
+            """{"id":"item-1","productId":"product-1","quantity":4,"unit":"تن","priceUpdatedAtJalali":"new-date"}"""
+        )
+        val first = InventoryItemMapper.mergeCacheState(
+            remote = InventoryItemMapper.product(firstRaw, now = 1_000L),
+            preservation = preservation,
+            localState = local,
+            supplier = "supplier-1" to "supplier",
+            cached = cached,
+            raw = firstRaw
+        )
+        val secondRaw = json.decodeFromString<InventoryItemRow>(
+            """{"id":"item-2","productId":"product-1"}"""
+        )
+        val second = InventoryItemMapper.mergeCacheState(
+            remote = InventoryItemMapper.product(secondRaw, now = 2_000L),
+            preservation = preservation,
+            localState = local,
+            supplier = first.supplierId to first.supplierName,
+            cached = first,
+            raw = secondRaw
+        )
+
+        assertEquals(4, second.stock)
+        assertEquals("تن", second.unit)
+        assertEquals("new-date", second.priceUpdatedAtJalali)
+    }
+
+    @Test
     fun `supplier از assignment دسته‌ای و نام catalog fallback می‌گیرد`() {
         val remote = ProductEntity(id = "product-1")
         val local = ProductLocalState(

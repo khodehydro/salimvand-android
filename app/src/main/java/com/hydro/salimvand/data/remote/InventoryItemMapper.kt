@@ -141,18 +141,69 @@ object InventoryItemMapper {
         remote: ProductEntity,
         preservation: ProductCachePreservation?,
         localState: ProductLocalState?,
-        supplier: Pair<String, String>
-    ): ProductEntity = remote.copy(
-        supplierId = supplier.first,
-        supplierName = supplier.second,
-        pendingImagePath = preservation?.pendingImagePath.orEmpty(),
-        priceUpdatedAtJalali = remote.priceUpdatedAtJalali.ifBlank {
-            preservation?.priceUpdatedAtJalali.orEmpty()
-        },
-        pendingOperationId = localState?.pendingOperationId ?: remote.pendingOperationId,
-        unit = remote.unit.ifBlank { localState?.unit.orEmpty() }.ifBlank { "عدد" },
-        isLocalDraft = localState?.isLocalDraft ?: remote.isLocalDraft
-    )
+        supplier: Pair<String, String>,
+        cached: ProductEntity? = null,
+        raw: InventoryItemRow? = null
+    ): ProductEntity {
+        val merged = remote.copy(
+            supplierId = supplier.first,
+            supplierName = supplier.second,
+            pendingImagePath = preservation?.pendingImagePath.orEmpty(),
+            priceUpdatedAtJalali = remote.priceUpdatedAtJalali.ifBlank {
+                cached?.priceUpdatedAtJalali.orEmpty()
+                    .ifBlank { preservation?.priceUpdatedAtJalali.orEmpty() }
+            },
+            pendingOperationId = localState?.pendingOperationId ?: remote.pendingOperationId,
+            unit = remote.unit.ifBlank { cached?.unit.orEmpty() }
+                .ifBlank { localState?.unit.orEmpty() }.ifBlank { "عدد" },
+            isLocalDraft = localState?.isLocalDraft ?: remote.isLocalDraft
+        )
+        if (cached == null || raw == null) return merged
+
+        // بعضی پاسخ‌های legacy فقط inventory/price را می‌فرستند. صفرِ صریح را
+        // اعمال می‌کنیم، اما فیلد غایب یا null را با مقدار کش‌شده جابه‌جا نمی‌کنیم.
+        val hasStock = raw.quantity != null || raw.qty != null || raw.stock != null
+        val hasBuyPrice = hasText(raw.purchasePrice, raw.buyPrice)
+        val hasSellPrice = hasText(raw.salePrice, raw.sellPrice, raw.price)
+        val hasMinStock = raw.minStock != null || raw.minimumStock != null
+        val hasLocation = hasText(
+            raw.locationId, raw.location_id, raw.shelfId, raw.location?.id, raw.location?._id
+        )
+        val hasBasket = hasText(
+            raw.basketId, raw.basket_id, raw.basket?.id, raw.basket?._id,
+            raw.basket?.name, raw.basket?.title, raw.basket?.label, raw.basket?.code
+        )
+        val hasImage = hasText(
+            raw.imageUrl, raw.image, raw.product?.imageUrl, raw.product?.image
+        ) || !raw.product?.images.isNullOrEmpty()
+        val hasThumb = hasText(
+            raw.thumbUrl, raw.thumb_url, raw.product?.thumbUrl, raw.product?.thumb_url
+        )
+        return merged.copy(
+            name = merged.name.ifBlank { cached.name },
+            code = merged.code.ifBlank { cached.code },
+            partNumber = merged.partNumber.ifBlank { cached.partNumber },
+            barcode = merged.barcode.ifBlank { cached.barcode },
+            categoryId = merged.categoryId.ifBlank { cached.categoryId },
+            brand = merged.brand.ifBlank { cached.brand },
+            shelf = merged.shelf.ifBlank { cached.shelf },
+            warehouse = merged.warehouse.ifBlank { cached.warehouse },
+            basketId = if (hasBasket) merged.basketId else cached.basketId,
+            basket = if (hasBasket) merged.basket else cached.basket,
+            buyPrice = if (hasBuyPrice) merged.buyPrice else cached.buyPrice,
+            sellPrice = if (hasSellPrice) merged.sellPrice else cached.sellPrice,
+            stock = if (hasStock) merged.stock else cached.stock,
+            minStock = if (hasMinStock) merged.minStock else cached.minStock,
+            status = if (hasText(raw.status, raw.product?.status)) merged.status else cached.status,
+            itemId = merged.itemId.ifBlank { cached.itemId },
+            locationId = if (hasLocation) merged.locationId else cached.locationId,
+            imageUrl = if (hasImage) merged.imageUrl else cached.imageUrl,
+            thumbUrl = if (hasImage || hasThumb) merged.thumbUrl else cached.thumbUrl,
+            description = merged.description.ifBlank { cached.description }
+        )
+    }
+
+    private fun hasText(vararg values: String?): Boolean = values.any { !it.isNullOrBlank() }
 
     private fun text(vararg values: String?): String? =
         values.firstOrNull { !it.isNullOrBlank() }?.trim()
