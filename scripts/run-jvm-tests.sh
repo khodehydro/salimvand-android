@@ -121,7 +121,7 @@ python3 "$ROOT/scripts/check-kt-jvm-clashes.py" \
 # دیده نمی‌شود (مثل استفاده از متغیری که داخل بلوک remember تعریف شده). فقط فایل‌های
 # حاوی تغییرات بررسی می‌شوند تا اجرای تست‌ها کند نشود.
 if command -v git >/dev/null 2>&1 && [ -x "$ROOT/scripts/check-kt-scope.py" ]; then
-  CHANGED_KT="$(cd "$ROOT" && { git diff --name-only; git ls-files -o --exclude-standard; } 2>/dev/null | grep '\.kt$' | sort -u | sed "s|^|$ROOT/|")"
+  CHANGED_KT="$(cd "$ROOT" && { git diff --name-only; git ls-files -o --exclude-standard; } 2>/dev/null | { grep '\.kt$' || true; } | sort -u | sed "s|^|$ROOT/|")"
   if [ -n "$CHANGED_KT" ]; then
     echo "— بررسی دامنهٔ متغیر در فایل‌های تغییریافته…"
     python3 "$ROOT/scripts/check-kt-scope.py" $CHANGED_KT || exit 1
