@@ -423,7 +423,7 @@ fun BottomNav(
 
         val centerItem = items.firstOrNull { it.center }
         val centerInteraction = remember(centerItem?.label) { MutableInteractionSource() }
-        val centerPressed by collectIsPressedAsState(centerInteraction)
+        val centerPressed by centerInteraction.collectIsPressedAsState()
         val centerHoldActive = remember(centerItem?.label) { mutableStateOf(false) }
         LaunchedEffect(centerPressed, centerItem?.label) {
             if (centerItem == null || centerPressed == centerHoldActive.value) return@LaunchedEffect
