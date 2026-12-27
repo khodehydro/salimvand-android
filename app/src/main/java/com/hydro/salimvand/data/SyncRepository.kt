@@ -226,9 +226,10 @@ class SyncRepository(
         if (store.accountKey.isNullOrBlank()) ensureAccountScope()
         if (!store.isLoggedIn() || store.accountKey.isNullOrBlank()) return@withLock
         measureSyncStage("realtime") {
-            // فقط سه عمل خواسته‌شده: delta pull، push و آپلود تصویر. recovery و
-            // refresh کامل در این polling مسیر جداگانه دارند.
+            // delta pull، آزادسازی عملیات stuck، push و آپلود تصویر. recovery فقط
+            // وقتی stuck وجود داشته باشد شبکه می‌زند؛ در حالت عادی یک query محلی است.
             measureSyncStage("pull") { runCatchingSync { pull(maxPages = 3) } }
+            measureSyncStage("recover") { runCatchingSync { recoverStuckOperations() } }
             measureSyncStage("push") { runCatchingSync { pushPending() } }
             measureSyncStage("upload-images") { runCatchingSync { uploadPendingImages() } }
             Unit
