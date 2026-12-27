@@ -171,6 +171,18 @@ class ApiService(private val store: SecureStore) {
         query: Map<String, String> = emptyMap()
     ): T = parse<T>(call(buildUrl(path, query), "GET", null))
 
+    /** decode مستقیم envelope برای مسیرهای داغ، بدون parseToJsonElement میانی. */
+    private suspend inline fun <reified T> getData(
+        path: String,
+        query: Map<String, String> = emptyMap()
+    ): T {
+        val raw = responseBodyOrThrow(call(buildUrl(path, query), "GET", null))
+        val body = raw.ifBlank { "{}" }
+        val envelope = json.decodeFromString<ApiEnvelope<T>>(body)
+        // برخی نسخه‌های قدیمی بدنه را مستقیم بدون envelope می‌فرستادند.
+        return envelope.data ?: json.decodeFromString<T>(body)
+    }
+
     private suspend inline fun <reified T, reified B : Any> post(path: String, body: B): T {
         val payload = json.encodeToString<B>(body)
         val url = ApiConfig.url(path)
@@ -293,19 +305,16 @@ class ApiService(private val store: SecureStore) {
         post<Unit, DeviceRequest>(ApiConfig.SYNC_DEVICES, DeviceRequest(store.deviceId, name))
     }
 
-    suspend fun bootstrap(): BootstrapData = get(ApiConfig.SYNC_BOOTSTRAP)
+    suspend fun bootstrap(): BootstrapData = getData<BootstrapData>(ApiConfig.SYNC_BOOTSTRAP)
 
     /** Snapshot گزینه‌های تأمین‌کننده؛ تغییرات supplier در Sync فعلاً invalidation-only است. */
     suspend fun suppliers(): List<JsonElement> = rows(ApiConfig.SUPPLIERS)
 
-    /**
-     * ردیف‌های موجودی با cursor واقعی. هر صفحه پس از decode به onPage تحویل می‌شود
-     * تا Room همان صفحه را upsert کند و کل پاسخ در حافظه انباشته نشود.
-     * مبالغ پاسخ ریال هستند و ترتیب id desc سرور حفظ می‌شود.
-     */
-    suspend fun inventoryItems(
-        query: Map<String, String> = emptyMap(),
-        onPage: suspend (List<JsonElement>) -> Unit
+    /** حلقهٔ مشترک cursor؛ decoder فقط شکل DTO هر مسیر را مشخص می‌کند. */
+    private suspend fun <T> inventoryItemPages(
+        query: Map<String, String>,
+        decodePage: (String) -> CursorPage<T>,
+        onPage: suspend (List<T>) -> Unit
     ) {
         forEachCursorPage(
             query = query,
@@ -314,26 +323,36 @@ class ApiService(private val store: SecureStore) {
                 val raw = responseBodyOrThrow(
                     call(buildUrl(ApiConfig.INVENTORY_ITEMS, params), "GET", null)
                 )
-                val envelope = json.decodeFromString<ApiEnvelope<List<JsonElement>>>(
-                    raw.ifBlank { "{}" }
-                )
-                CursorPage(
-                    rows = envelope.data.orEmpty(),
-                    hasMore = envelope.hasMore,
-                    nextCursor = envelope.nextCursor
-                )
+                decodePage(raw.ifBlank { "{}" })
             },
             onPage = onPage
         )
     }
 
     /**
-     * نسخهٔ سازگار برای فراخوان‌های قدیمی. مسیر sync از overload callback استفاده می‌کند
-     * تا هر صفحه جدا upsert شود؛ این متد فقط برای مصرف‌کنندهٔ legacy کل صفحات را جمع می‌کند.
+     * ردیف‌های موجودی با cursor واقعی و DTO تایپ‌دار. هر صفحه پس از decode به onPage
+     * تحویل می‌شود تا Room همان صفحه را upsert کند و کل پاسخ در حافظه انباشته نشود.
+     */
+    suspend fun inventoryItems(
+        query: Map<String, String> = emptyMap(),
+        onPage: suspend (List<InventoryItemRow>) -> Unit
+    ) = inventoryItemPages(
+        query = query,
+        decodePage = { raw -> decodeCursorPage<InventoryItemRow>(json, raw) },
+        onPage = onPage
+    )
+
+    /**
+     * نسخهٔ سازگار برای فراخوان‌های قدیمی JSON. مسیر sync از overload تایپ‌دار استفاده
+     * می‌کند تا هر صفحه جدا upsert شود؛ این متد فقط برای مصرف‌کنندهٔ legacy جمع می‌کند.
      */
     suspend fun inventoryItems(query: Map<String, String> = emptyMap()): List<JsonElement> {
         val allRows = mutableListOf<JsonElement>()
-        inventoryItems(query) { page -> allRows.addAll(page) }
+        inventoryItemPages(
+            query = query,
+            decodePage = { raw -> decodeCursorPage<JsonElement>(json, raw) },
+            onPage = { page -> allRows.addAll(page) }
+        )
         return allRows
     }
 
@@ -592,8 +611,10 @@ class ApiService(private val store: SecureStore) {
     /** آمار کل انبار: تعداد اقلام، مجموع موجودی، ارزش خرید و فروش، کم‌موجود و ناموجود */
     suspend fun inventorySummary(): JsonObject = get(ApiConfig.INVENTORY_SUMMARY)
 
-    suspend fun pull(cursor: String, limit: Int = 500): PullData =
-        get(ApiConfig.SYNC_PULL, mapOf("cursor" to cursor, "limit" to limit.toString()))
+    suspend fun pull(cursor: String, limit: Int = 500): PullData = getData<PullData>(
+        ApiConfig.SYNC_PULL,
+        mapOf("cursor" to cursor, "limit" to limit.toString())
+    )
 
     suspend fun sendOperation(request: OperationRequest): OperationAck = post(ApiConfig.SYNC_OPERATIONS, request)
 

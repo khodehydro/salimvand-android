@@ -93,6 +93,8 @@ object JsonPick {
             .replace(" ", "")
             .replace(" ", "")
         val match = Regex("-?\\d+(?:\\.\\d+)?").find(text) ?: return null
-        return match.value.toDoubleOrNull()?.toLong()
+        // مبالغ سرور رشتهٔ دقیق ریال‌اند؛ عبور از Double حتی برای integer-string
+        // دقت را از بین می‌برد. فقط شکل اعشاری legacy به fallback می‌رود.
+        return match.value.toLongOrNull() ?: match.value.toDoubleOrNull()?.toLong()
     }
 }

@@ -90,7 +90,9 @@ class EntityMapperTest {
             unit = "عدد",
             itemId = "item-timing-samand",
             locationId = "shelf-a1",
-            pendingImagePath = "/data/user/0/app/cache/waiting.webp"
+            pendingImagePath = "/data/user/0/app/cache/waiting.webp",
+            pendingOperationId = "operation-local",
+            isLocalDraft = true
         )
         val productChange = buildJsonObject {
             put("id", "product-timing-samand")
@@ -111,6 +113,8 @@ class EntityMapperTest {
         assertEquals(2_450_000L, merged.sellPrice)
         assertEquals("6260000000123", merged.barcode)
         assertEquals("/data/user/0/app/cache/waiting.webp", merged.pendingImagePath)
+        assertEquals("operation-local", merged.pendingOperationId)
+        assertTrue(merged.isLocalDraft)
     }
 
     @Test

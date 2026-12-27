@@ -64,6 +64,27 @@ data class SyncConflictEntity(
     val createdAt: Long = System.currentTimeMillis()
 )
 
+/** Projection سبک برای حفظ فیلدهای فقط محلی هنگام upsert snapshot سرور. */
+data class ProductCachePreservation(
+    val id: String,
+    val pendingImagePath: String = "",
+    val priceUpdatedAtJalali: String = ""
+)
+
+/**
+ * حالت محلیِ خارج از payload سرور. این projection جدا از ProductCachePreservation
+ * نگه داشته می‌شود تا query سبک درخواستی همان سه ستون باقی بماند، اما upsert
+ * operation در انتظار و fallback کاتالوگ را پاک نکند.
+ */
+data class ProductLocalState(
+    val id: String,
+    val pendingOperationId: String? = null,
+    val supplierId: String = "",
+    val supplierName: String = "",
+    val unit: String = "عدد",
+    val isLocalDraft: Boolean = false
+)
+
 @Entity(
     tableName = "products",
     indices = [

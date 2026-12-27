@@ -30,7 +30,11 @@ import com.hydro.salimvand.data.remote.CustomerDto
 import com.hydro.salimvand.data.remote.EntityMapper
 import com.hydro.salimvand.data.remote.InventoryDto
 import com.hydro.salimvand.data.remote.InvoiceOptions
+import com.hydro.salimvand.data.remote.InventoryItemMapper
+import com.hydro.salimvand.data.remote.InventoryItemRow
 import com.hydro.salimvand.data.remote.JsonPick
+import com.hydro.salimvand.data.remote.cacheItemId
+import com.hydro.salimvand.data.remote.cacheProductId
 import com.hydro.salimvand.data.remote.MobileProduct
 import com.hydro.salimvand.data.remote.MobileProductSearchCriteria
 import com.hydro.salimvand.data.remote.MobileSearchPage
@@ -452,29 +456,81 @@ class SyncRepository(
     }
 
     private suspend fun upsertFetchedInventory(
-        rows: List<JsonElement>
+        rows: List<InventoryItemRow>
     ): InventoryRowIds {
         val locationNames = buildLocationNames()
         val supplierNames = catalogDao.suppliersOnce().associate { it.id to it.name }
+        val initialAssignments = catalogDao.inventorySuppliersOnce()
+        val assignmentsByItem = initialAssignments.associateBy { it.itemId }.toMutableMap()
+        val assignmentsByProduct = initialAssignments.groupBy { it.productId }
+            .mapValues { (_, assignments) -> assignments.toMutableList() }
+            .toMutableMap()
+        val productIds = rows.mapNotNull { it.cacheProductId() }.distinct()
+        // projection سبک درخواستی: فقط id، تصویر در انتظار و تاریخ Jalali.
+        val preservationById = productIds.chunked(500)
+            .flatMap { ids -> catalogDao.productCachePreservation(ids) }
+            .associateBy { it.id }
+        // state محلی جدا اما batch است؛ pendingOperationId و fallback supplier بدون N+1 حفظ می‌شوند.
+        val localStateById = productIds.chunked(500)
+            .flatMap { ids -> catalogDao.productLocalState(ids) }
+            .associateBy { it.id }
         val now = System.currentTimeMillis()
         val mapped = rows
-            .map { EntityMapper.product(it, emptyMap(), emptyMap(), locationNames, now) }
+            .map { InventoryItemMapper.product(it, locationNames = locationNames, now = now) }
             .filter { it.id.isNotBlank() }
-            .map { entity ->
-                if (entity.supplierName.isNotBlank()) entity
-                else entity.copy(supplierName = supplierNames[entity.supplierId].orEmpty())
-            }
         val ids = InventoryRowIds(
-            productIds = mapped.mapTo(mutableSetOf()) { it.id },
-            itemIds = mapped.mapNotNullTo(mutableSetOf()) {
-                if (it.itemId.isNotBlank()) it.itemId else null
-            }
+            // شناسهٔ خام ردیف حتی اگر mapping نامعتبر باشد هم از finalize حذف نمی‌شود.
+            productIds = rows.mapNotNullTo(mutableSetOf()) { it.cacheProductId() },
+            itemIds = rows.mapNotNullTo(mutableSetOf()) { it.cacheItemId() }
         )
         db.withTransaction {
-            // رفرش سرور نباید فایل تصویرِ آمادهٔ آپلود را که فقط در دستگاه است پاک کند.
-            val entities = mapped.map { preservePendingImage(it) }
+            val changedAssignments = mutableMapOf<String, InventorySupplierEntity>()
+            // supplier explicit در پاسخ‌های قدیم را در حافظه اعمال می‌کنیم تا summary
+            // همهٔ ردیف‌های همین صفحه با assignment تازه محاسبه شود.
+            mapped.forEach { remote ->
+                if (remote.itemId.isNotBlank() && remote.supplierId.isNotBlank()) {
+                    val previous = assignmentsByItem[remote.itemId]
+                    val assignment = InventorySupplierEntity(
+                        itemId = remote.itemId,
+                        productId = remote.id,
+                        supplierId = remote.supplierId,
+                        supplierName = remote.supplierName.ifBlank {
+                            supplierNames[remote.supplierId].orEmpty()
+                        }.ifBlank { previous?.supplierName.orEmpty() }
+                    )
+                    previous?.let { old ->
+                        assignmentsByProduct[old.productId]?.removeAll { it.itemId == remote.itemId }
+                    }
+                    assignmentsByItem[remote.itemId] = assignment
+                    assignmentsByProduct.getOrPut(remote.id) { mutableListOf() }.apply {
+                        removeAll { it.itemId == remote.itemId }
+                        add(assignment)
+                    }
+                    changedAssignments[remote.itemId] = assignment
+                }
+            }
+            val entities = mapped.map { remote ->
+                val localState = localStateById[remote.id]
+                val productAssignments = assignmentsByProduct[remote.id].orEmpty()
+                val supplier = InventoryItemMapper.resolveSupplier(
+                    remote = remote,
+                    localState = localState,
+                    assignments = productAssignments,
+                    supplierNames = supplierNames
+                )
+                val merged = InventoryItemMapper.mergeCacheState(
+                    remote = remote,
+                    preservation = preservationById[remote.id],
+                    localState = localState,
+                    supplier = supplier
+                )
+                if (productAssignments.isEmpty()) merged else {
+                    val summary = summarizeInventorySuppliers(productAssignments)
+                    merged.copy(supplierId = summary.supplierId, supplierName = summary.supplierName)
+                }
+            }
             if (entities.isNotEmpty()) catalogDao.upsertProducts(entities)
-            applyInventory(rows, now, locationNames)
+            changedAssignments.values.forEach { catalogDao.upsertInventorySupplier(it) }
         }
         // finalize فقط توسط fetchInventoryItems و بعد از اتمام موفق کل cursor انجام می‌شود.
         if (!sampleLogged && mapped.isNotEmpty()) {
@@ -589,7 +645,9 @@ class SyncRepository(
         val current = catalogDao.product(remote.id) ?: return remote
         return remote.copy(
             pendingImagePath = current.pendingImagePath,
-            priceUpdatedAtJalali = remote.priceUpdatedAtJalali.ifBlank { current.priceUpdatedAtJalali }
+            priceUpdatedAtJalali = remote.priceUpdatedAtJalali.ifBlank { current.priceUpdatedAtJalali },
+            pendingOperationId = current.pendingOperationId,
+            isLocalDraft = current.isLocalDraft
         )
     }
 

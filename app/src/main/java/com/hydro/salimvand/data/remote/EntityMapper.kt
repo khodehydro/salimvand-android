@@ -334,7 +334,9 @@ object EntityMapper {
         locationId = cached.locationId,
         supplierId = cached.supplierId,
         supplierName = cached.supplierName,
-        pendingImagePath = cached.pendingImagePath
+        pendingImagePath = cached.pendingImagePath,
+        pendingOperationId = cached.pendingOperationId,
+        isLocalDraft = cached.isLocalDraft
     )
 
     // ------------------------------------------------------------------ دسته و مکان
