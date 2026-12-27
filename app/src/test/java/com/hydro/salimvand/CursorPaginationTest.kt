@@ -1,7 +1,9 @@
 package com.hydro.salimvand
 
 import com.hydro.salimvand.data.remote.CursorPage
+import com.hydro.salimvand.data.remote.decodeCursorPage
 import com.hydro.salimvand.data.remote.forEachCursorPage
+import kotlinx.serialization.json.Json
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -76,5 +78,44 @@ class CursorPaginationTest {
         }
         assertTrue(failed)
         assertEquals(2, pages)
+    }
+
+    @Test
+    fun `cursor ورودی جست‌وجو حفظ می‌شود و nextCursor جایگزین آن می‌شود`() = runBlocking {
+        val cursors = mutableListOf<String?>()
+        forEachCursorPage(
+            query = mapOf("cursor" to "start"),
+            fetchPage = { params ->
+                cursors += params["cursor"]
+                if (params["cursor"] == "start") {
+                    CursorPage(rows = listOf("p1"), hasMore = true, nextCursor = "next")
+                } else {
+                    CursorPage(rows = listOf("p2"), hasMore = false)
+                }
+            },
+            onPage = { }
+        )
+        assertEquals(listOf("start", "next"), cursors)
+    }
+
+    @Test
+    fun `پاسخ خالی یا data missing صفحه کامل تهی نمی‌شود`() {
+        val json = Json { ignoreUnknownKeys = true }
+        listOf("", "{\"ok\":true}", "{\"ok\":true,\"data\":null}").forEach { raw ->
+            var rejected = false
+            try {
+                decodeCursorPage<String>(json, raw)
+            } catch (_: Exception) {
+                rejected = true
+            }
+            assertTrue(rejected)
+        }
+
+        val page = decodeCursorPage<String>(
+            json,
+            "{\"ok\":true,\"data\":[\"p1\"],\"hasMore\":false}"
+        )
+        assertEquals(listOf("p1"), page.rows)
+        assertFalse(page.hasMore)
     }
 }

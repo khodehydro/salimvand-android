@@ -203,7 +203,6 @@ class SyncRepository(
         if (!store.isLoggedIn()) return@withLock
         if (store.accountKey.isNullOrBlank()) ensureAccountScope()
         if (!store.isLoggedIn() || store.accountKey.isNullOrBlank()) return@withLock
-        recoverStuckOperations()
         // Polling جلوی صفحه فقط delta می‌گیرد. اسنپ‌شات کامل موجودی و لیست فاکتورها
         // در این مسیر فراخوانی نمی‌شوند تا هر ۱۵ ثانیه حجم شبکه تکرار نشود.
         runCatching { pull(maxPages = 3) }
@@ -377,7 +376,9 @@ class SyncRepository(
         }
         Log.i(TAG, "bootstrap کامل شد: products=${data.products.size} inventory=${data.inventory.size} customers=${data.customers.size}")
         syncShelfLayoutIfNeeded()
-        // دادهٔ واقعی موجودی و قیمت‌ها از /inventory/items می‌آید
+        // bootstrap پایهٔ محصولات/موجودی را می‌دهد، اما /inventory/items روابط غنی
+        // محصول، برند و مکان را هم دارد. این تنها traversal صفحه‌بندی‌شدهٔ کامل در
+        // مسیر syncOnce است؛ caller پس از آن فقط pull دلتا می‌کند.
         syncInventory()
     }
 
@@ -414,7 +415,7 @@ class SyncRepository(
             api.inventoryItems(query) { rows ->
                 // هر صفحه جدا و بدون markServerProductsMissing upsert می‌شود.
                 // شناسه‌ها برای finalize بعد از آخرین صفحه نگه داشته می‌شوند.
-                snapshotIds.add(upsertFetchedInventory(rows, isFullSnapshot = false))
+                snapshotIds.add(upsertFetchedInventory(rows))
             }
             if (isFullSnapshot) {
                 // این خط فقط بعد از اتمام موفق همهٔ صفحات اجرا می‌شود؛ در خطای میانی
@@ -451,8 +452,7 @@ class SyncRepository(
     }
 
     private suspend fun upsertFetchedInventory(
-        rows: List<JsonElement>,
-        isFullSnapshot: Boolean
+        rows: List<JsonElement>
     ): InventoryRowIds {
         val locationNames = buildLocationNames()
         val supplierNames = catalogDao.suppliersOnce().associate { it.id to it.name }
@@ -476,9 +476,7 @@ class SyncRepository(
             if (entities.isNotEmpty()) catalogDao.upsertProducts(entities)
             applyInventory(rows, now, locationNames)
         }
-        // finalize خارج از تراکنش هر صفحه انجام می‌شود؛ در حالت paged فقط بعد از
-        // اتمام موفق کل cursor توسط fetchInventoryItems فراخوانی می‌گردد.
-        if (isFullSnapshot) finalizeInventorySnapshot(ids, now)
+        // finalize فقط توسط fetchInventoryItems و بعد از اتمام موفق کل cursor انجام می‌شود.
         if (!sampleLogged && mapped.isNotEmpty()) {
             sampleLogged = true
             if (com.hydro.salimvand.BuildConfig.DEBUG) {
@@ -623,10 +621,9 @@ class SyncRepository(
         recoverStuckOperations()
         pushPending()
         runCatching { uploadPendingImages() }
-        // قیمتِ تأییدشده و تاریخ مؤثر آن در sync change می‌آید؛ Pull بلافاصله بعد
-        // از ارسال باعث می‌شود badge منتظر polling دوره‌ای نماند.
+        // قیمتِ تأییدشده و تاریخ مؤثر آن در sync change می‌آید؛ همین pull دلتا بعد
+        // از ارسال badge را تازه می‌کند و snapshot کامل دوم نمی‌سازد.
         runCatching { pull(maxPages = 3) }
-        syncInventory()
         runCatching { syncInvoices() }
     }
 
@@ -1617,12 +1614,10 @@ class SyncRepository(
                             if (swapped.pendingImagePath.isNotBlank()) {
                                 runCatching { uploadSingleImage(swapped) }
                             }
-                            // فاز ۲: اگر ack غنی‌شده changes داشت، snapshot کامل محصول و
-                            // قلم‌های موجودی همین‌جا روی کش اعمال شده — refetch کامل انبار
-                            // (رفت‌وبرگشت سنگین بعد از هر ثبت) دیگر لازم نیست. فقط برای
-                            // سرورهای قدیمی بدون changes به مسیر قبلی برمی‌گردیم.
+                            // ack بدون changes هم pull بعدی همان چرخه delta را از cursor می‌گیرد؛
+                            // fetchInventoryItems(emptyMap()) اینجا snapshot کامل دوم می‌ساخت.
                             if (!ackChangesApplied) {
-                                runCatching { fetchInventoryItems(emptyMap()) }
+                                Log.d(TAG, "ack بدون changes؛ موجودی با pull دلتا بعد از push به‌روز می‌شود")
                             }
                         }
                     }
@@ -1787,8 +1782,7 @@ class SyncRepository(
                 }
             }
         }
-        // قرارداد: بعد از تضاد (مثلاً کمبود موجودی)، موجودی دوباره از سرور گرفته می‌شود
-        runCatching { syncInventory() }
+        // موجودی پس از تضاد با pull دلتا چرخهٔ جامع (یا polling بعدی) به‌روز می‌شود.
         refreshConflicts()
     }
 
@@ -2363,8 +2357,8 @@ class SyncRepository(
         // همان payload حداقلی که warehouse نیز اجازهٔ خواندنش را دارد. این باعث
         // می‌شود نتیجهٔ مرجوعی بدون نیاز به GET کامل فاکتور هم تازه شود.
         val refreshed = invoiceReturnContext(invoiceId)
-        // هم موجودی (در حالت restock) و هم summary/invoice cache در بهترین حالت تازه می‌شوند.
-        runCatching { syncInventory() }
+        // موجودی restock با delta pull به‌روز می‌شود؛ snapshot کامل فقط bootstrap/force است.
+        runCatching { pull(maxPages = 3) }
             .onFailure { Log.w(TAG, "تازه‌سازی موجودی بعد از مرجوعی ناموفق بود: ${safeErrorLabel(it)}") }
         runCatching { syncInvoices() }
             .onFailure { Log.w(TAG, "تازه‌سازی فهرست فاکتورها بعد از مرجوعی ناموفق بود: ${safeErrorLabel(it)}") }
