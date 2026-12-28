@@ -307,7 +307,31 @@ data class InvoicePublicLink(
     val invoiceId: String,
     val url: String,
     val expiresAt: String? = null
-)
+) {
+    /** تاریخ انقضای ISO سرور به میلی‌ثانیه؛ مقدار نامعتبر null می‌ماند. */
+    val expiresAtEpochMillis: Long?
+        get() = expiresAt?.trim()?.takeIf { it.isNotBlank() }?.let {
+            runCatching { java.time.Instant.parse(it).toEpochMilli() }.getOrNull()
+        }
+
+    /** لینک کش‌شده فقط تا قبل از انقضا باید دوباره کپی یا نمایش داده شود. */
+    fun isExpired(now: Long = System.currentTimeMillis()): Boolean =
+        expiresAtEpochMillis?.let { it <= now } == true
+
+    /**
+     * اعتبار محلیِ شکل لینک و تاریخ آن. پاسخ نامعتبر هرگز به عنوان لینک آماده
+     * کپی نمی‌شود؛ نبود تاریخ در نسخه‌های قدیمی سرور مجاز است.
+     */
+    fun isUsable(now: Long = System.currentTimeMillis()): Boolean {
+        if (invoiceId.isBlank() || url.isBlank()) return false
+        val expiry = expiresAt?.trim().orEmpty()
+        if (expiry.isNotEmpty()) {
+            val expiresAtMillis = expiresAtEpochMillis ?: return false
+            if (expiresAtMillis <= now) return false
+        }
+        return true
+    }
+}
 
 /** یک رکورد تاریخچهٔ تغییرات موجودی */
 data class StockTransaction(

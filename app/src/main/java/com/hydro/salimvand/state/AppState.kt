@@ -2498,14 +2498,16 @@ class AppState(
     private enum class InvoiceLinkRequest { READ, ISSUE, ROTATE }
 
     /** لینک ساخته/خوانده‌شده برای این نشست؛ کپی و اشتراک هرگز POST نمی‌زنند. */
-    fun publicInvoiceLink(invoiceId: String): InvoicePublicLink? = invoicePublicLinks[invoiceId]
+    fun publicInvoiceLink(invoiceId: String): InvoicePublicLink? =
+        invoicePublicLinks[invoiceId]?.takeIf { it.isUsable() }
 
     fun isInvoicePublicLinkLoading(invoiceId: String): Boolean =
         invoiceId in invoicePublicLinkLoadingIds
 
     /**
-     * فقط لینک فعالِ قبلی را با GET می‌خواند. اگر سرور لینک ذخیره‌شده ندارد،
-     * onUnavailable فراخوانده می‌شود و هیچ POST یا چرخشی انجام نمی‌شود.
+     * لینک فعال قبلی را با GET از سرور می‌خواند. کش فقط برای نمایش/کپی استفاده
+     * می‌شود؛ بنابراین «بررسی لینک» واقعاً سرور را تازه می‌کند. اگر لینک فعال
+     * وجود نداشته باشد onUnavailable فراخوانده می‌شود و هیچ POST انجام نمی‌شود.
      */
     fun loadInvoicePublicLink(
         invoiceId: String,
@@ -2549,9 +2551,11 @@ class AppState(
         val id = invoiceId.trim()
         if (id.isBlank()) return
         if (operation == InvoiceLinkRequest.READ) {
-            invoicePublicLinks[id]?.let {
-                onReady(it)
-                return
+            invoicePublicLinks[id]?.let { cached ->
+                if (!cached.isUsable()) {
+                    // لینک منقضی یا پاسخ قبلی نامعتبر نباید دوباره کپی شود.
+                    invoicePublicLinks.remove(id)
+                }
             }
         }
         val repository = repositoryOrNull
@@ -2571,14 +2575,19 @@ class AppState(
                         InvoiceLinkRequest.READ -> getInvoicePublicLink(id)
                         InvoiceLinkRequest.ISSUE, InvoiceLinkRequest.ROTATE ->
                             createInvoicePublicLink(id)
-                    }
+                    }?.takeIf { it.isUsable() }
                     if (link == null) {
                         if (operation == InvoiceLinkRequest.READ) {
+                            // پاسخ available=false یعنی نسخهٔ کش‌شده هم دیگر قابل استفاده نیست.
+                            invoicePublicLinks.remove(id)
                             showToast(
                                 "لینک فعال ذخیره‌شده‌ای پیدا نشد؛ برای صدور لینک جدید از جزئیات فاکتور استفاده کنید.",
                                 ToastKind.Info
                             )
                             onUnavailable()
+                        } else {
+                            invoicePublicLinks.remove(id)
+                            throw ApiException(200, "پاسخ سرور شامل لینک عمومی معتبر نبود")
                         }
                     } else {
                         invoicePublicLinks[id] = link

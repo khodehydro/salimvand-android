@@ -125,8 +125,8 @@ object ApiConfig {
     fun invoiceReturns(invoiceId: String): String = "/invoices/$invoiceId/returns"
 
     /**
-     * صدور لینک عمومی کوتاه برای مشتری: POST /invoices/{id}/link.
-     * این فراخوانی لینک قبلی را باطل می‌کند، پس فقط هنگام نیاز کاربر صدا زده می‌شود.
+     * مسیر لینک عمومی: GET فقط لینک ذخیره‌شده را می‌خواند و POST فقط برای
+     * صدور/چرخش صریح است؛ POST مجدد لینک قبلی را باطل می‌کند.
      */
     fun invoiceLink(invoiceId: String): String = "/invoices/$invoiceId/link"
 

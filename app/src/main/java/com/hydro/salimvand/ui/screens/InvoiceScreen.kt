@@ -60,9 +60,6 @@ import com.hydro.salimvand.state.AuthState
 import com.hydro.salimvand.ui.components.AppButton
 import com.hydro.salimvand.ui.components.AppButtonVariant
 import com.hydro.salimvand.ui.components.AppCard
-import com.hydro.salimvand.ui.components.BrandSummaryCard
-import com.hydro.salimvand.ui.components.QuickActionTile
-import com.hydro.salimvand.ui.components.ReferenceHero
 import com.hydro.salimvand.ui.components.AppDivider
 import com.hydro.salimvand.ui.components.AppSearchField
 import com.hydro.salimvand.ui.components.AppSegmented
@@ -112,101 +109,9 @@ fun InvoiceScreen(state: AppState, listState: LazyListState) {
             .fillMaxSize()
             .background(colors.background)
     ) {
-        ReferenceHero(modifier = Modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier.padding(
-                    start = Dimens.ScreenPadding,
-                    end = Dimens.ScreenPadding,
-                    top = 14.dp,
-                    bottom = 17.dp
-                )
-            ) {
-                BrandSummaryCard(
-                    label = if (page == InvoicePage.CREATE) "مبلغ فاکتور جاری" else "فاکتورهای صادرشده",
-                    value = if (page == InvoicePage.CREATE) {
-                        state.cartTotal.moneyRial()
-                    } else {
-                        state.serverInvoices.size.num()
-                    },
-                    unit = if (page == InvoicePage.CREATE) "تومان" else "فاکتور",
-                    meta = if (page == InvoicePage.CREATE) {
-                        if (state.cart.isEmpty()) {
-                            "برای شروع، مشتری و کالا را انتخاب کنید"
-                        } else {
-                            "${state.cartCount.num()} قلم • ${state.invoiceDiscountPercent.num()}٪ تخفیف"
-                        }
-                    } else {
-                        "فاکتورها از کش محلی و سرور با هم نمایش داده می‌شوند"
-                    },
-                    stats = if (page == InvoicePage.CREATE) {
-                        listOf(
-                            state.cartCount.num() to "قلم کالا",
-                            state.cartDiscountRial.moneyRial() to "تخفیف",
-                            state.currentInvoiceRemaining.moneyRial() to "مانده"
-                        )
-                    } else {
-                        listOf(
-                            state.serverInvoices.count { it.isPaid }.num() to "تسویه‌شده",
-                            state.serverInvoices.count { !it.isPaid }.num() to "پرداخت‌نشده",
-                            state.invoiceDrafts.size.num() to "پیش‌نویس"
-                        )
-                    },
-                    entranceKey = "invoice:summary"
-                )
-                Spacer(modifier = Modifier.height(14.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    QuickActionTile(
-                        icon = DropIcons.Plus,
-                        label = "فاکتور جدید",
-                        onClick = { state.startNewInvoice(); page = InvoicePage.CREATE },
-                        modifier = Modifier.weight(1f),
-                        entranceIndex = 0,
-                        entranceKey = "invoice:quick-action:new"
-                    )
-                    QuickActionTile(
-                        icon = DropIcons.User,
-                        label = "مشتری",
-                        onClick = { state.openSheet(AppSheetState.CustomerPicker) },
-                        modifier = Modifier.weight(1f),
-                        entranceIndex = 1,
-                        entranceKey = "invoice:quick-action:customer"
-                    )
-                    QuickActionTile(
-                        icon = DropIcons.Scan,
-                        label = "اسکن بارکد",
-                        onClick = { state.startBarcodeScan(AppState.BarcodeScanMode.CART) },
-                        modifier = Modifier.weight(1f),
-                        entranceIndex = 2,
-                        entranceKey = "invoice:quick-action:scan"
-                    )
-                    QuickActionTile(
-                        icon = DropIcons.History,
-                        label = if (page == InvoicePage.CREATE) "همهٔ فاکتورها" else "صدور فاکتور",
-                        onClick = { page = if (page == InvoicePage.CREATE) InvoicePage.LIST else InvoicePage.CREATE },
-                        modifier = Modifier.weight(1f),
-                        entranceIndex = 3,
-                        entranceKey = "invoice:quick-action:toggle-list"
-                    )
-                }
-                Spacer(modifier = Modifier.height(14.dp))
-                AppSegmented(
-                    items = InvoicePage.values().map { it to it.label },
-                    selected = page,
-                    onSelect = { page = it },
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-        }
-        Spacer(modifier = Modifier.height(8.dp))
-
         when (page) {
-            // نوار چسبان پایین (جمع کل + دکمهٔ اصلی) بیرون از لیست است تا هنگام
-            // اسکرول همیشه در دید بماند؛ درست بالای نویگیشن بار می‌نشیند.
-            // پدینگ پایین دقیقاً به اندازهٔ لایهٔ شناور منو است تا نوار چسبان
-            // (جمع + ثبت) بالای قوس و دکمهٔ مرکزی منو بنشیند، نه زیر آن
+            // نوار جمع و ثبت مخصوص فاکتور بیرون از لیست می‌ماند تا مبلغ و اقدام
+            // اصلی همیشه در دید باشد؛ بقیهٔ کنترل‌ها داخل اسکرول واحد هستند.
             InvoicePage.CREATE -> Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -219,11 +124,68 @@ fun InvoiceScreen(state: AppState, listState: LazyListState) {
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth(),
+                    page = page,
+                    onPageChange = { page = it },
                     onViewAllInvoices = { page = InvoicePage.LIST }
                 )
                 InvoiceStickyBar(state = state)
             }
-            InvoicePage.LIST -> InvoiceListContent(state, invoiceListState)
+            InvoicePage.LIST -> InvoiceListContent(
+                state = state,
+                listState = invoiceListState,
+                page = page,
+                onPageChange = { page = it }
+            )
+        }
+    }
+}
+
+/** هدر فشردهٔ صفحهٔ فاکتور؛ جای hero و کارت‌های خلاصهٔ تزئینی. */
+@Composable
+private fun InvoiceScreenHeader(
+    state: AppState,
+    page: InvoicePage,
+    onPageChange: (InvoicePage) -> Unit
+) {
+    val creating = page == InvoicePage.CREATE
+    Column(modifier = Modifier.fillMaxWidth()) {
+        ScreenHeading(
+            eyebrow = "فروش و فاکتور",
+            title = if (creating) "صدور فاکتور" else "فاکتورها",
+            subtitle = if (creating) {
+                if (state.cart.isEmpty()) {
+                    "مشتری و کالا را انتخاب کنید"
+                } else {
+                    "${state.cartCount.num()} قلم • ${state.cartTotal.moneyRial()} تومان"
+                }
+            } else {
+                "${state.serverInvoices.size.num()} فاکتور • ${state.invoiceDrafts.size.num()} پیش‌نویس"
+            },
+            entranceKey = if (creating) "invoice:create:heading" else "invoice:list:heading"
+        )
+        Spacer(modifier = Modifier.height(12.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            AppSegmented(
+                items = InvoicePage.values().map { it to it.label },
+                selected = page,
+                onSelect = onPageChange,
+                modifier = Modifier.weight(1f)
+            )
+            SquareIconButton(
+                icon = DropIcons.Plus,
+                onClick = {
+                    state.startNewInvoice()
+                    onPageChange(InvoicePage.CREATE)
+                },
+                contentDescription = "فاکتور جدید",
+                size = 40.dp,
+                tint = LocalAppColors.current.primary,
+                background = LocalAppColors.current.softBg
+            )
         }
     }
 }
@@ -234,6 +196,8 @@ private fun InvoiceCreateContent(
     state: AppState,
     listState: LazyListState,
     modifier: Modifier = Modifier,
+    page: InvoicePage,
+    onPageChange: (InvoicePage) -> Unit,
     /** «همهٔ فاکتورها» روی سکشن پیش‌نویس‌ها → سوییچ به تب فهرست */
     onViewAllInvoices: () -> Unit = {}
 ) {
@@ -246,12 +210,20 @@ private fun InvoiceCreateContent(
         contentPadding = PaddingValues(
             start = Dimens.ScreenPadding,
             end = Dimens.ScreenPadding,
-            top = 0.dp,
+            top = 12.dp,
             // نوار چسبان بیرون لیست است، پس فقط فاصلهٔ تنفس لازم است
             bottom = 14.dp
         ),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        item {
+            InvoiceScreenHeader(
+                state = state,
+                page = page,
+                onPageChange = onPageChange
+            )
+        }
+
         // ۱. بنر وضعیت فاکتور در حال ارسال
         item {
             AnimatedVisibility(
@@ -402,7 +374,7 @@ private fun InvoiceCreateContent(
 
         // ۸. توضیحات فاکتور
         item {
-            AppCard(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.fillMaxWidth()) {
                 Text(
                     text = "توضیحات فاکتور",
                     style = MaterialTheme.typography.labelMedium,
@@ -581,7 +553,7 @@ private fun StickyAmountText(amount: Long, color: Color) {
 @Composable
 private fun CustomerSelectionCard(state: AppState) {
     val colors = LocalAppColors.current
-    AppCard(modifier = Modifier.fillMaxWidth()) {
+    Column(modifier = Modifier.fillMaxWidth()) {
         Text(
             text = "مشتری",
             style = MaterialTheme.typography.labelMedium,
@@ -667,7 +639,12 @@ private fun CustomerSelectionCard(state: AppState) {
 
 /** محتوای تب فهرست فاکتورهای صادرشده */
 @Composable
-private fun InvoiceListContent(state: AppState, listState: androidx.compose.foundation.lazy.LazyListState) {
+private fun InvoiceListContent(
+    state: AppState,
+    listState: androidx.compose.foundation.lazy.LazyListState,
+    page: InvoicePage,
+    onPageChange: (InvoicePage) -> Unit
+) {
     val colors = LocalAppColors.current
     var invoiceSearchQuery by rememberSaveable { mutableStateOf("") }
     val normalizedQuery = invoiceSearchQuery.trim().normalizeDigits()
@@ -681,11 +658,19 @@ private fun InvoiceListContent(state: AppState, listState: androidx.compose.foun
         contentPadding = PaddingValues(
             start = Dimens.ScreenPadding,
             end = Dimens.ScreenPadding,
-            top = 0.dp,
+            top = 12.dp,
             bottom = Dimens.BottomSafeSpace
         ),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
+        item {
+            InvoiceScreenHeader(
+                state = state,
+                page = page,
+                onPageChange = onPageChange
+            )
+        }
+
         item {
             SectionHeader(
                 title = "فاکتورهای صادرشده",
@@ -1252,12 +1237,31 @@ private fun IssuedInvoiceRow(state: AppState, invoice: ServerInvoice, onClick: (
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 SquareIconButton(
+                    icon = DropIcons.Refresh,
+                    onClick = { state.loadInvoicePublicLink(invoice.id) },
+                    contentDescription = "بررسی لینک فاکتور",
+                    enabled = !linkLoading,
+                    size = 34.dp,
+                    iconSize = 16.dp,
+                    tint = colors.text2,
+                    background = colors.surface3
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                SquareIconButton(
                     icon = DropIcons.Copy,
                     onClick = {
-                        copyTextToClipboard(context, "لینک فاکتور ${invoice.number}", publicLink.url)
-                        state.showToast("لینک فاکتور کپی شد.", ToastKind.Success)
+                        if (state.publicInvoiceLink(invoice.id)?.url == publicLink.url) {
+                            copyTextToClipboard(context, "لینک فاکتور ${invoice.number}", publicLink.url)
+                            state.showToast("لینک فاکتور کپی شد.", ToastKind.Success)
+                        } else {
+                            state.showToast(
+                                "لینک فاکتور منقضی یا نامعتبر است؛ ابتدا آن را بررسی کنید.",
+                                ToastKind.Error
+                            )
+                        }
                     },
                     contentDescription = "کپی لینک فاکتور",
+                    enabled = !linkLoading,
                     size = 34.dp,
                     iconSize = 16.dp,
                     tint = colors.link,
