@@ -16,12 +16,11 @@ import android.text.TextPaint
 import androidx.core.content.FileProvider
 import androidx.core.content.res.ResourcesCompat
 import com.hydro.salimvand.R
-import com.hydro.salimvand.data.InvoiceItemView
 import com.hydro.salimvand.data.ServerInvoice
 import java.io.File
 import java.io.FileOutputStream
+import kotlin.math.ceil
 import kotlin.math.max
-import kotlin.math.min
 
 /**
  * ساخت PNG فاکتور مطابق ظاهر InvoiceDocument وب.
@@ -56,7 +55,9 @@ object InvoiceShare {
     private const val CARD_R = 32f
     private const val DASH_ON = 16f
     private const val DASH_OFF = 12f
-    private const val TALL_H = 8000
+    private const val TOP_SAFE = 48f
+    private const val BOTTOM_SAFE = 48f
+    private const val MIN_HEIGHT = 900
 
     // تایپ‌فیس استعداد (همان فونت رابط کاربری) — در renderBitmap از ریسورس‌ها بارگذاری می‌شود
     private var estedadRegular: Typeface? = null
@@ -79,7 +80,7 @@ object InvoiceShare {
                     align: Layout.Alignment = Layout.Alignment.ALIGN_NORMAL,
                     spacingMul: Float = 1.25f): StaticLayout =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            StaticLayout.Builder.obtain(text, 0, text.length, paint, width)
+            StaticLayout.Builder.obtain(text, 0, text.length, paint, width.coerceAtLeast(1))
                 .setAlignment(align)
                 .setLineSpacing(0f, spacingMul)
                 .setIncludePad(false)
@@ -87,7 +88,7 @@ object InvoiceShare {
                 .build()
         } else {
             @Suppress("DEPRECATION")
-            StaticLayout(text, paint, width, align, spacingMul, 0f, false)
+            StaticLayout(text, paint, width.coerceAtLeast(1), align, spacingMul, 0f, false)
         }
 
     private fun ltr(text: String, paint: TextPaint, width: Int,
@@ -126,19 +127,31 @@ object InvoiceShare {
         val big: Boolean = false, val green: Boolean = false,
         val amber: Boolean = false, val dashed: Boolean = false
     )
+    private data class TotLineLayout(
+        val line: TotLine,
+        val label: StaticLayout,
+        val value: StaticLayout,
+        val height: Float
+    )
 
-    private fun colX(tblLeft: Float, tblRight: Float, idxW: Float, qtyW: Float,
-                     priceW: Float, totalW: Float, nameW: Float, i: Int): Float = when (i) {
-        4 -> tblLeft
-        3 -> tblLeft + totalW + 20f
-        2 -> tblLeft + totalW + priceW + 40f
-        1 -> tblLeft + totalW + priceW + qtyW + 60f
-        0 -> tblRight - idxW
-        else -> tblRight
+    private fun colX(tblRight: Float, idxW: Float, qtyW: Float,
+                     priceW: Float, totalW: Float, nameW: Float, columnGap: Float,
+                     i: Int): Float {
+        val nameX = tblRight - idxW - columnGap - nameW
+        val qtyX = nameX - columnGap - qtyW
+        val priceX = qtyX - columnGap - priceW
+        val totalX = priceX - columnGap - totalW
+        return when (i) {
+            0 -> tblRight - idxW
+            1 -> nameX
+            2 -> qtyX
+            3 -> priceX
+            4 -> totalX
+            else -> tblRight
+        }
     }
 
-    private fun paintOn(invoice: ServerInvoice, canvas: Canvas?, logo: Bitmap?): Float {
-        val c = canvas ?: Canvas(Bitmap.createBitmap(W, TALL_H, Bitmap.Config.ARGB_8888).also {})
+    private fun paintOn(invoice: ServerInvoice, c: Canvas, logo: Bitmap?): Float {
         c.drawColor(PAGE_BG)
 
         val bandTitleP = tp(20f, WHITE, true)
@@ -162,80 +175,173 @@ object InvoiceShare {
         val debtValP = tp(13f, AMBER_TOT, true)
         val footP = tp(11f, TEXT_3)
 
-        val bandH = 200f
         val padX = PAD
         val gap = 32f
         val innerW = W - 2 * padX
         val c0 = padX
         val c1 = W - padX
-        var y = 30f
+        var y = TOP_SAFE
 
-        // نوار تیره
+        // هدر دو ستون مستقل دارد؛ عرض متن‌ها از همین bounds گرفته می‌شود تا
+        // نام فروشگاه و عنوان فاکتور هیچ‌وقت روی هم نیفتند.
+        val logoSize = 96f
+        val logoLeft = padX
+        val invoiceLabelW = 250f
+        val invoiceLabelX = c1 - invoiceLabelW
+        val storeTextX = if (logo != null) logoLeft + logoSize + 24f else padX
+        val headerGap = 40f
+        val storeTextW = (invoiceLabelX - headerGap - storeTextX).coerceAtLeast(1f)
+        val snL = rtl("فروشگاه سلیم وند", bandTitleP, storeTextW.toInt())
+        val ssL = rtl("آذین خودرو · میاندوآب", bandSubP, storeTextW.toInt())
+        val otP = tp(17f, WHITE, true)
+        val otSubP = tp(11f, WHITE_75)
+        val otL = rtl("فاکتور فروش", otP, invoiceLabelW.toInt())
+        val otSubL = rtl("سند فروش", otSubP, invoiceLabelW.toInt())
+        val storeBlockH = snL.height + 10f + ssL.height
+        val invoiceBlockH = otL.height + 10f + otSubL.height
+        val bandH = (maxOf(logoSize, storeBlockH, invoiceBlockH) + 72f).coerceAtLeast(190f)
+
         val bandTop = y
         val bandBottom = bandTop + bandH
         c.drawRect(0f, bandTop, W.toFloat(), bandBottom,
             Paint(Paint.ANTI_ALIAS_FLAG).apply { color = BRAND_900 })
+        c.drawRect(0f, bandBottom - 4f, W.toFloat(), bandBottom,
+            Paint(Paint.ANTI_ALIAS_FLAG).apply { color = BRAND_500 })
 
-        // لوگوی اسپلش (SV)
         if (logo != null) {
-            val logoSize = 110f
-            val logoLeft = padX + 24f
-            val logoTop = bandTop + (bandH - logoSize) / 2f
+            // نسبت تصویر لوگو حفظ می‌شود و در کادر ثابت هدر تحریف نمی‌شود.
+            val logoScale = minOf(logoSize / logo.width, logoSize / logo.height)
+            val drawnW = logo.width * logoScale
+            val drawnH = logo.height * logoScale
+            val logoLeftDraw = logoLeft + (logoSize - drawnW) / 2f
+            val logoTop = bandTop + (bandH - drawnH) / 2f
             val logoPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
             c.drawBitmap(logo, null,
-                RectF(logoLeft, logoTop, logoLeft + logoSize, logoTop + logoSize),
+                RectF(logoLeftDraw, logoTop, logoLeftDraw + drawnW, logoTop + drawnH),
                 logoPaint)
-            // عنوان فروشگاه کنار لوگو
-            val snL = rtl("فروشگاه سلیم وند", bandTitleP, 600)
-            val ssL = rtl("آذین خودرو · میاندوآب", bandSubP, 600)
-            val textLeft = logoLeft + logoSize + 24f
-            val blockH = snL.height + 6f + ssL.height
-            c.save()
-            c.translate(textLeft, bandTop + (bandH - blockH) / 2f)
-            snL.draw(c)
-            c.translate(0f, snL.height + 6f)
-            ssL.draw(c)
-            c.restore()
-        } else {
-            val snL = rtl("فروشگاه سلیم وند", bandTitleP, 600)
-            val ssL = rtl("آذین خودرو · میاندوآب", bandSubP, 600)
-            c.save(); c.translate(padX + 32f, bandTop + (bandH - snL.height - 6f - ssL.height) / 2f)
-            snL.draw(c); c.translate(0f, snL.height + 6f); ssL.draw(c); c.restore()
         }
 
-        val otP = tp(12f, WHITE_75)
-        val otL = rtl("فاکتور فروش", otP, 300)
-        c.save(); c.translate(c1 - otL.width - 32f, bandTop + (bandH - otL.height) / 2f); otL.draw(c); c.restore()
+        val storeY = bandTop + (bandH - storeBlockH) / 2f
+        c.save()
+        c.translate(storeTextX, storeY)
+        snL.draw(c)
+        c.translate(0f, snL.height + 10f)
+        ssL.draw(c)
+        c.restore()
+
+        val invoiceY = bandTop + (bandH - invoiceBlockH) / 2f
+        c.save()
+        c.translate(invoiceLabelX, invoiceY)
+        otL.draw(c)
+        c.translate(0f, otL.height + 10f)
+        otSubL.draw(c)
+        c.restore()
 
         // کارت meta — فقط کمی روی باند می‌افتد (۲۰ پیکسل) برای حس برجسته
         y = bandBottom - 20f
 
         val status = statusFor(invoice)
-        val noText = "فاکتور شمارهٔ ${invoice.number.fa()}"
-        val pillPadX = 20f; val pillPadY = 12f
+        val noText = "فاکتور شمارهٔ ${invoice.number.fa()}".replace('\n', ' ')
+        val pillPadX = 20f
+        val pillPadY = 12f
         val stPadX = 20f
+        val minBadgePadX = 8f
+        val minBadgeTextSp = 9f
         val stPP = tp(11.5f, status.fg, true)
-        val pillH = 44f
+        val pillMinH = 44f
         val metaTopPad = 40f
-        val metaHeadH = pillH + 18f
         val divGap = 30f
+        val badgeGap = 14f
 
         val pairs = mutableListOf<Pair<String, String>>()
         pairs += "تاریخ صدور" to invoice.createdAt.dateTimeFa()
         pairs += "مشتری" to invoice.customerName.ifBlank { "مشتری حضوری" }
         if (invoice.customerPhone.isNotBlank()) pairs += "شماره تماس" to invoice.customerPhone
-        val cols = 3; val colGap = 20f
-        val cellW = (innerW - (cols - 1) * colGap) / cols
+        val cols = 3
+        val colGap = 20f
+        val metaContentLeft = c0 + 50f
+        val metaContentRight = c1 - 50f
+        val metaContentW = metaContentRight - metaContentLeft
+        val cellW = (metaContentW - (cols - 1) * colGap) / cols
+        val metaLayouts = pairs.map { (label, value) ->
+            rtl(label, metaLabelP, cellW.toInt()) to rtl(value, metaValueP, cellW.toInt())
+        }
         var metaRowH = 0f
-        for ((l, v) in pairs) {
-            val ll = rtl(l, metaLabelP, cellW.toInt())
-            val vl = rtl(v, metaValueP, cellW.toInt())
-            metaRowH = max(metaRowH, ll.height + 6f + vl.height + 10f)
+        metaLayouts.forEach { (label, value) ->
+            metaRowH = maxOf(metaRowH, label.height + 8f + value.height + 12f)
         }
         val metaRows = max(1, (pairs.size + cols - 1) / cols)
         val metaBodyH = metaRows * metaRowH
+
+        val cardInnerRight = c1 - 28f
+        val cardInnerLeft = c0 + 28f
+        val avail = cardInnerRight - cardInnerLeft
+
+        // عرض واقعی متن را با Paint می‌سنجیم؛ width یک StaticLayout همان
+        // عرض درخواستی است و برای سنجش badge مناسب نیست.
+        fun textWidth(text: String, p: TextPaint): Float = p.measureText(text)
+        fun layoutWidth(text: String, p: TextPaint): Int =
+            (ceil(textWidth(text, p)) + 8f).toInt().coerceAtLeast(1)
+
+        var pillPadXCur = pillPadX
+        var stPadXCur = stPadX
+        var pillPCur = pillP
+        var stPPCur = stPP
+        var noTw = textWidth(noText, pillPCur)
+        var stTw = textWidth(status.label, stPPCur)
+        var noLayoutW = layoutWidth(noText, pillPCur)
+        var stLayoutW = layoutWidth(status.label, stPPCur)
+        var pillWcur = noLayoutW + 2 * pillPadXCur
+        var stWcur = stLayoutW + 2 * stPadXCur
+
+        // ابتدا حاشیهٔ داخلی را کم می‌کنیم و سپس در صورت نیاز فونت را کوچک‌تر.
+        while (pillWcur + badgeGap + stWcur > avail &&
+            (pillPadXCur > minBadgePadX || stPadXCur > minBadgePadX)) {
+            pillPadXCur = (pillPadXCur - 2f).coerceAtLeast(minBadgePadX)
+            stPadXCur = (stPadXCur - 2f).coerceAtLeast(minBadgePadX)
+            pillWcur = noLayoutW + 2 * pillPadXCur
+            stWcur = stLayoutW + 2 * stPadXCur
+        }
+        while (pillWcur + badgeGap + stWcur > avail &&
+            pillPCur.textSize > minBadgeTextSp * 2.6f) {
+            val currentSp = pillPCur.textSize / 2.6f
+            val nextSp = (currentSp - 0.5f).coerceAtLeast(minBadgeTextSp)
+            if (nextSp >= currentSp) break
+            pillPCur = tp(nextSp, BRAND_500, true)
+            stPPCur = tp(nextSp, status.fg, true)
+            noTw = textWidth(noText, pillPCur)
+            stTw = textWidth(status.label, stPPCur)
+            noLayoutW = (ceil(noTw) + 8f).toInt().coerceAtLeast(1)
+            stLayoutW = (ceil(stTw) + 8f).toInt().coerceAtLeast(1)
+            pillWcur = noLayoutW + 2 * pillPadXCur
+            stWcur = stLayoutW + 2 * stPadXCur
+        }
+
+        // برای شماره‌های بسیار طولانی، به جای بیرون زدن از کارت، متن‌ها wrap
+        // می‌شوند. سهم هر badge از عرض موجود طوری تقسیم می‌شود که فاصله محفوظ بماند.
+        if (pillWcur + badgeGap + stWcur > avail) {
+            val textAvail = (avail - badgeGap - 2 * pillPadXCur - 2 * stPadXCur)
+                .coerceAtLeast(2f)
+            val desiredW = (noLayoutW + stLayoutW).toFloat().coerceAtLeast(1f)
+            val maxNoLayoutW = (textAvail * (noLayoutW.toFloat() / desiredW)).toInt()
+                .coerceAtLeast(1)
+            noLayoutW = minOf(noLayoutW, maxNoLayoutW)
+            val remainingStW = (textAvail - noLayoutW).toInt().coerceAtLeast(1)
+            stLayoutW = minOf(stLayoutW, remainingStW)
+            pillWcur = noLayoutW + 2 * pillPadXCur
+            stWcur = stLayoutW + 2 * stPadXCur
+        }
+
+        val curNoLay = rtl(noText, pillPCur, noLayoutW)
+        val curStLay = rtl(status.label, stPPCur, stLayoutW)
+        val pillHCur = maxOf(
+            pillMinH,
+            maxOf(curNoLay.height, curStLay.height) + 2 * pillPadY
+        )
+        val metaHeadH = pillHCur + 18f
         val metaH = metaTopPad + metaHeadH + divGap + metaBodyH + 40f
-        val metaTop = y; val metaBottom = metaTop + metaH
+        val metaTop = y
+        val metaBottom = metaTop + metaH
 
         val shadow = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x0C0B1C2F }
         val surf = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = SURFACE }
@@ -246,145 +352,182 @@ object InvoiceShare {
         roundRect(c, c0, metaTop, c1, metaBottom, CARD_R, surf)
         roundRect(c, c0, metaTop, c1, metaBottom, CARD_R, border)
 
-        // pill + status badge: همه در یک خط، داخل کارت، بدون wrap
-        val cardInnerRight = c1 - 28f
-        val cardInnerLeft = c0 + 28f
-        val avail = cardInnerRight - cardInnerLeft
-        val gapPillSt = 14f
-
-        // روش درست برای سنجش عرض واقعی متن تک‌خط:
-        // StaticLayout.width خودش برابر width پارامتر است نه عرض متن!
-        fun textWidth(text: String, p: TextPaint): Float {
-            val lay = rtl(text, p, 2000)
-            return lay.getLineWidth(0)
-        }
-        val baseNoTw = textWidth(noText, pillP)
-        val baseStTw = textWidth(status.label, stPP)
-        var pillPadXCur = pillPadX
-        var pillPadYCur = pillPadY
-        var stPadXCur = stPadX
-        var pillPCur = pillP
-        var stPPCur = stPP
-        var noTw = baseNoTw
-        var stTw = baseStTw
-        var pillWcur = noTw + 2 * pillPadXCur
-        var stWcur = stTw + 2 * stPadXCur
-
-        // اگر جا نشد، اول پدینگ‌ها را کم می‌کنیم
-        while (pillWcur + gapPillSt + stWcur > avail && pillPadXCur > 8f) {
-            pillPadXCur -= 2f
-            stPadXCur -= 2f
-            pillWcur = noTw + 2 * pillPadXCur
-            stWcur = stTw + 2 * stPadXCur
-        }
-        // اگر بازهم جا نشد، فونت را کوچک می‌کنیم
-        while (pillWcur + gapPillSt + stWcur > avail && pillPCur.textSize > 9f * 2.6f) {
-            pillPCur = tp((pillPCur.textSize / 2.6f) - 0.5f, BRAND_500, true)
-            stPPCur = tp((stPPCur.textSize / 2.6f) - 0.5f, status.fg, true)
-            noTw = textWidth(noText, pillPCur)
-            stTw = textWidth(status.label, stPPCur)
-            pillWcur = noTw + 2 * pillPadXCur
-            stWcur = stTw + 2 * stPadXCur
-        }
-
-        // حالا StaticLayout واقعی را در متناظر با همین عرض (noTw+کمی فضا) می‌سازیم
-        val curNoLay = rtl(noText, pillPCur, (noTw + 4f).toInt())
-        val curStLay = rtl(status.label, stPPCur, (stTw + 4f).toInt())
-        val pillHCur = pillH
         val pillTop = metaTop + metaTopPad
         val pillRight = cardInnerRight
         val pillLeft = pillRight - pillWcur
         roundRect(c, pillLeft, pillTop, pillRight, pillTop + pillHCur, pillHCur / 2f,
             Paint(Paint.ANTI_ALIAS_FLAG).apply { color = BRAND_50 })
         c.save()
-        c.translate(pillLeft + pillPadXCur, pillTop + pillPadYCur)
+        c.translate(pillLeft + pillPadXCur, pillTop + (pillHCur - curNoLay.height) / 2f)
         curNoLay.draw(c)
         c.restore()
-        val stRight = pillLeft - gapPillSt
+        val stRight = pillLeft - badgeGap
         val stLeft = stRight - stWcur
         roundRect(c, stLeft, pillTop, stRight, pillTop + pillHCur, pillHCur / 2f,
             Paint(Paint.ANTI_ALIAS_FLAG).apply { color = status.bg })
         c.save()
-        c.translate(stLeft + stPadXCur, pillTop + pillPadYCur + 2f)
+        c.translate(stLeft + stPadXCur, pillTop + (pillHCur - curStLay.height) / 2f)
         curStLay.draw(c)
         c.restore()
 
         dashedLine(c, c0 + 50f, pillTop + pillHCur + 16f, c1 - 50f, DASHED)
         val infoY = pillTop + pillHCur + 28f
-        pairs.forEachIndexed { i, (l, v) ->
-            val col = i % cols; val row = i / cols
-            val cx = c1 - 50f - (col + 1) * cellW - col * colGap
+        metaLayouts.forEachIndexed { i, (ll, vl) ->
+            val col = i % cols
+            val row = i / cols
+            val colRight = metaContentRight - col * (cellW + colGap)
+            val cx = colRight - cellW
             val cy = infoY + row * metaRowH
-            val ll = rtl(l, metaLabelP, cellW.toInt())
-            val vl = rtl(v, metaValueP, cellW.toInt())
-            c.save(); c.translate(cx, cy); ll.draw(c); c.translate(0f, ll.height + 6f); vl.draw(c); c.restore()
+            c.save()
+            c.translate(cx, cy)
+            ll.draw(c)
+            c.translate(0f, ll.height + 8f)
+            vl.draw(c)
+            c.restore()
         }
 
         y = metaBottom + gap
 
-        // کارت اقلام
-        val itemsLeft = c0; val itemsRight = c1
-        val itemsHeadH = 60f
+        // کارت اقلام؛ ارتفاع هر ردیف از height واقعی StaticLayout محاسبه می‌شود.
+        val itemsLeft = c0
+        val itemsRight = c1
         val items = invoice.items
         val tblPad = 46f
         val tblLeft = itemsLeft + tblPad
         val tblRight = itemsRight - tblPad
         val tblW = tblRight - tblLeft
-        val ciW = 60f; val cqW = 100f; val cpW = 170f; val ctW = 190f
-        val cnW = tblW - ciW - cqW - cpW - ctW - 4 * 20f
-        fun cx(i: Int) = colX(tblLeft, tblRight, ciW, cqW, cpW, ctW, cnW, i)
+        val ciW = 60f
+        val cqW = 100f
+        val cpW = 170f
+        val ctW = 190f
+        val columnGap = 20f
+        val cnW = tblW - ciW - cqW - cpW - ctW - 4 * columnGap
+        fun cx(i: Int) = colX(tblRight, ciW, cqW, cpW, ctW, cnW, columnGap, i)
+
+        // عنوان و شمارندهٔ کارت با عرض‌های جدا اندازه‌گیری می‌شوند تا در
+        // فاکتورهای با تعداد زیاد نیز روی هم نیفتند.
+        val chText = "${items.size.num()} قلم"
+        val chLayoutW = minOf(
+            220,
+            (ceil(chipP.measureText(chText)) + 8f).toInt().coerceAtLeast(1)
+        )
+        val chL = rtl(chText, chipP, chLayoutW)
+        val chW = chLayoutW + 36f
+        val chLx = itemsRight - 28f - chW
+        val titleX = itemsLeft + 40f
+        val titleMaxW = (chLx - titleX - 24f).coerceAtLeast(1f)
+        val htl = rtl("اقلام فاکتور", cardHeadP, titleMaxW.toInt())
+        val itemsHeadH = maxOf(72f, htl.height + 24f, chL.height + 36f)
 
         val rows = items.mapIndexed { i, it ->
             val tot = it.unitPrice * it.quantity
             val nL = rtl(it.productName, rowNameP, cnW.toInt())
             val meta = "${it.quantity.num()} × ${it.unitPrice.moneyRial()}"
             val mL = rtl(meta, rowMetaP, cnW.toInt())
-            val h = max(nL.height + 6f + mL.height + 6f, rowNumP.textSize + 10f) + 22f
+            val idxL = rtl("${i + 1}".fa(), idxP, ciW.toInt())
+            val qtyL = rtl(it.quantity.num(), rowNumP, cqW.toInt())
+            val priceL = ltr(it.unitPrice.moneyRial(), rowNumP, cpW.toInt())
+            val totL = ltr(tot.moneyRial(), rowBoldP, ctW.toInt())
+            val nameBlockH = nL.height + 8f + mL.height
+            val h = maxOf(
+                nameBlockH,
+                idxL.height.toFloat(),
+                qtyL.height.toFloat(),
+                priceL.height.toFloat(),
+                totL.height.toFloat()
+            ) + 36f
             RowLays(
-                idxL = rtl("${i + 1}".fa(), idxP, ciW.toInt()),
-                nameL = nL, metaL = mL,
-                qtyL = rtl(it.quantity.num(), rowNumP, cqW.toInt()),
-                priceL = ltr(it.unitPrice.moneyRial(), rowNumP, cpW.toInt()),
-                totL = ltr(tot.moneyRial(), rowBoldP, ctW.toInt()),
+                idxL = idxL,
+                nameL = nL,
+                metaL = mL,
+                qtyL = qtyL,
+                priceL = priceL,
+                totL = totL,
                 height = h
             )
         }
-        val itemsH = if (rows.isEmpty()) itemsHeadH + 80f
-        else itemsHeadH + 18f + rows.sumOf { it.height.toDouble() }.toFloat() + 10f
-        val itemsTop = y; val itemsBottom = itemsTop + itemsH
+        val thLayouts = listOf(
+            0 to rtl("#", thP, ciW.toInt()),
+            1 to rtl("شرح کالا", thP, cnW.toInt()),
+            2 to rtl("تعداد", thP, cqW.toInt()),
+            3 to rtl("فی (تومان)", thP, cpW.toInt()),
+            4 to rtl("جمع", thP, ctW.toInt())
+        )
+        val thH = thLayouts.maxOf { it.second.height }.toFloat()
+        val emptyL = rtl("اقلامی برای این فاکتور ثبت نشده است.", rowMetaP, tblW.toInt())
+        val rowsTopOffset = itemsHeadH + 18f + thH + 18f
+        val rowsContentH: Float = if (rows.isEmpty()) {
+            emptyL.height.toFloat()
+        } else {
+            rows.sumOf { it.height.toDouble() }.toFloat()
+        }
+        val itemsH = rowsTopOffset + rowsContentH + 28f
+        val itemsTop = y
+        val itemsBottom = itemsTop + itemsH
         roundRect(c, itemsLeft + 4, itemsTop + 12, itemsRight + 4, itemsBottom + 12, CARD_R, shadow)
         roundRect(c, itemsLeft, itemsTop, itemsRight, itemsBottom, CARD_R, surf)
         roundRect(c, itemsLeft, itemsTop, itemsRight, itemsBottom, CARD_R, border)
-        val htl = rtl("اقلام فاکتور", cardHeadP, 400)
-        c.save(); c.translate(itemsLeft + 40f, itemsTop + (itemsHeadH - htl.height) / 2f); htl.draw(c); c.restore()
-        val chText = "${items.size.num()} قلم"
-        val chL = rtl(chText, chipP, 200)
-        val chW = chL.width + 36f
-        val chLx = itemsRight - 28f - chW
+        c.save()
+        c.translate(titleX, itemsTop + (itemsHeadH - htl.height) / 2f)
+        htl.draw(c)
+        c.restore()
         val chY = itemsTop + (itemsHeadH - (chL.height + 18f)) / 2f
         roundRect(c, chLx, chY, chLx + chW, chY + chL.height + 18f, 999f,
             Paint(Paint.ANTI_ALIAS_FLAG).apply { color = SURFACE_2 })
-        c.save(); c.translate(chLx + 18f, chY + 9f); chL.draw(c); c.restore()
-        c.drawRect(itemsLeft, itemsTop + itemsHeadH - 2f, itemsRight, itemsTop + itemsHeadH,
+        c.save()
+        c.translate(chLx + 18f, chY + 9f)
+        chL.draw(c)
+        c.restore()
+        c.drawRect(itemsLeft, itemsTop + itemsHeadH - 1f, itemsRight, itemsTop + itemsHeadH,
             Paint(Paint.ANTI_ALIAS_FLAG).apply { color = BORDER })
 
-        val thY = itemsTop + itemsHeadH + 10f
-        fun drawTh(t: String, col: Int, p: TextPaint, w: Float) {
-            val l = rtl(t, p, w.toInt())
-            c.save(); c.translate(cx(col), thY); l.draw(c); c.restore()
+        val thY = itemsTop + itemsHeadH + 18f
+        thLayouts.forEach { (col, layout) ->
+            c.save()
+            c.translate(cx(col), thY)
+            layout.draw(c)
+            c.restore()
         }
-        drawTh("#", 0, thP, ciW); drawTh("شرح کالا", 1, thP, cnW); drawTh("تعداد", 2, thP, cqW)
-        drawTh("فی (تومان)", 3, thP, cpW); drawTh("جمع", 4, thP, ctW)
-        var ry = itemsTop + itemsHeadH + 26f
-        rows.forEachIndexed { i, r ->
-            if (i > 0) c.drawLine(tblLeft, ry - 8f, tblRight, ry - 8f,
-                Paint(Paint.ANTI_ALIAS_FLAG).apply { color = BORDER; strokeWidth = 1f })
-            c.save(); c.translate(cx(0), ry + 6f); r.idxL.draw(c); c.restore()
-            c.save(); c.translate(cx(1), ry + 2f); r.nameL.draw(c); c.translate(0f, r.nameL.height + 4f); r.metaL.draw(c); c.restore()
-            c.save(); c.translate(cx(2), ry + (r.height - r.qtyL.height) / 2f); r.qtyL.draw(c); c.restore()
-            c.save(); c.translate(cx(3), ry + (r.height - r.priceL.height) / 2f); r.priceL.draw(c); c.restore()
-            c.save(); c.translate(cx(4), ry + (r.height - r.totL.height) / 2f); r.totL.draw(c); c.restore()
-            ry += r.height
+        var ry = itemsTop + rowsTopOffset
+        if (rows.isEmpty()) {
+            c.save()
+            c.translate(tblLeft, ry)
+            emptyL.draw(c)
+            c.restore()
+        } else {
+            rows.forEachIndexed { i, r ->
+                if (i > 0) {
+                    c.drawLine(
+                        tblLeft, ry, tblRight, ry,
+                        Paint(Paint.ANTI_ALIAS_FLAG).apply { color = BORDER; strokeWidth = 1f }
+                    )
+                }
+                val nameBlockH = r.nameL.height + 8f + r.metaL.height
+                val nameY = ry + (r.height - nameBlockH) / 2f
+                c.save()
+                c.translate(cx(0), ry + (r.height - r.idxL.height) / 2f)
+                r.idxL.draw(c)
+                c.restore()
+                c.save()
+                c.translate(cx(1), nameY)
+                r.nameL.draw(c)
+                c.translate(0f, r.nameL.height + 8f)
+                r.metaL.draw(c)
+                c.restore()
+                c.save()
+                c.translate(cx(2), ry + (r.height - r.qtyL.height) / 2f)
+                r.qtyL.draw(c)
+                c.restore()
+                c.save()
+                c.translate(cx(3), ry + (r.height - r.priceL.height) / 2f)
+                r.priceL.draw(c)
+                c.restore()
+                c.save()
+                c.translate(cx(4), ry + (r.height - r.totL.height) / 2f)
+                r.totL.draw(c)
+                c.restore()
+                ry += r.height
+            }
         }
         y = itemsBottom + gap
 
@@ -395,40 +538,55 @@ object InvoiceShare {
         tlines += TotLine("مبلغ قابل پرداخت", invoice.total.moneyRial(), big = true, dashed = true)
         if (invoice.paidAmount > 0L) tlines += TotLine("پرداخت‌شده", invoice.paidAmount.moneyRial(), green = true)
         if (invoice.remaining > 0L) tlines += TotLine("باقی‌مانده (بدهی)", invoice.remaining.moneyRial(), amber = true)
-        val tPadY = 42f; val tGap = 14f
-        var tContentH = 0f
-        tlines.forEachIndexed { i, ln ->
+        val tPadY = 42f
+        val tGap = 16f
+        val dashedGap = tGap
+        val totalContentLeft = c0 + 50f
+        val totalContentRight = c1 - 50f
+        val totalColGap = 40f
+        val totalColW = (totalContentRight - totalContentLeft - totalColGap) / 2f
+        val totalLayouts = tlines.map { ln ->
             val lp = if (ln.big) bigLabelP else totLabelP
             val vp = when { ln.big -> bigValP; ln.green -> paidValP; ln.amber -> debtValP; else -> totValP }
-            val ll = rtl(ln.label, lp, (innerW / 2).toInt())
-            val vl = ltr(ln.value, vp, (innerW / 2 - 30).toInt())
-            tContentH += max(ll.height, vl.height).toFloat() + tGap
-            if (ln.dashed && i > 0) tContentH += 12f
+            val ll = rtl(ln.label, lp, totalColW.toInt())
+            val vl = ltr(ln.value, vp, totalColW.toInt())
+            TotLineLayout(ln, ll, vl, maxOf(ll.height, vl.height).toFloat())
         }
-        val totH = tPadY + tContentH + 28f
-        val totTop = y; val totBottom = totTop + totH
+        var tContentH = 0f
+        totalLayouts.forEachIndexed { i, item ->
+            tContentH += item.height + tGap
+            if (item.line.dashed && i > 0) tContentH += dashedGap
+        }
+        val totH = tPadY + tContentH + 36f
+        val totTop = y
+        val totBottom = totTop + totH
         roundRect(c, c0 + 6, totTop + 14, c1 + 6, totBottom + 14, CARD_R, shadow)
         roundRect(c, c0, totTop, c1, totBottom, CARD_R,
             Paint(Paint.ANTI_ALIAS_FLAG).apply { color = BRAND_900 })
         var ty = totTop + tPadY
-        tlines.forEachIndexed { i, ln ->
-            val lp = if (ln.big) bigLabelP else totLabelP
-            val vp = when { ln.big -> bigValP; ln.green -> paidValP; ln.amber -> debtValP; else -> totValP }
-            if (ln.dashed) { dashedLine(c, c0 + 50f, ty - 8f, c1 - 50f, WHITE, alpha = 56); ty += 10f }
-            val ll = rtl(ln.label, lp, (innerW / 2).toInt())
-            val vl = ltr(ln.value, vp, (innerW / 2 - 30).toInt())
-            val lh = max(ll.height, vl.height).toFloat()
-            c.save(); c.translate(c1 - 50f - ll.width, ty); ll.draw(c); c.restore()
-            c.save(); c.translate(c0 + 50f, ty); vl.draw(c); c.restore()
-            ty += lh + tGap
+        totalLayouts.forEach { item ->
+            if (item.line.dashed) {
+                // خط جداکننده در میان فاصلهٔ دو ردیف قرار می‌گیرد، نه کنار متن.
+                dashedLine(c, totalContentLeft, ty, totalContentRight, WHITE, alpha = 56)
+                ty += dashedGap
+            }
+            c.save()
+            c.translate(totalContentRight - totalColW, ty)
+            item.label.draw(c)
+            c.restore()
+            c.save()
+            c.translate(totalContentLeft, ty)
+            item.value.draw(c)
+            c.restore()
+            ty += item.height + tGap
         }
         y = totBottom + gap
 
         val ft = "برای پیگیری یا پرداخت با فروشگاه سلیم وند تماس بگیرید · قیمت نهایی هنگام صدور فاکتور قطعی است."
         val fL = rtl(ft, footP, innerW.toInt())
         c.save(); c.translate(c0, y); fL.draw(c); c.restore()
-        y += fL.height + 30f
-        return y
+        y += fL.height + 32f
+        return y + BOTTOM_SAFE
     }
 
     private fun loadLogo(context: Context): Bitmap? = try {
@@ -442,18 +600,36 @@ object InvoiceShare {
             estedadBold = ResourcesCompat.getFont(context, R.font.estedad_bold)
         }
         val logo = loadLogo(context)
-        val h = paintOn(invoice, null, logo).toInt() + 40
-        val fh = h.coerceAtLeast(900)
+        // فقط برای اندازه‌گیری از یک canvas کم‌ارتفاع استفاده می‌کنیم؛ دیگر
+        // bitmap موقت ۸۰۰۰ پیکسلی ساخته نمی‌شود و حافظهٔ گوشی آزاد می‌ماند.
+        val measure = Bitmap.createBitmap(W, 1, Bitmap.Config.ARGB_8888)
+        val contentBottom = try {
+            paintOn(invoice, Canvas(measure), logo)
+        } finally {
+            measure.recycle()
+        }
+        val fh = ceil(contentBottom).toInt().coerceAtLeast(MIN_HEIGHT)
         val bm = Bitmap.createBitmap(W, fh, Bitmap.Config.ARGB_8888)
-        paintOn(invoice, Canvas(bm), logo)
-        return bm
+        try {
+            paintOn(invoice, Canvas(bm), logo)
+            return bm
+        } catch (t: Throwable) {
+            bm.recycle()
+            throw t
+        }
     }
 
     fun shareInvoice(context: Context, invoice: ServerInvoice): Intent {
         val dir = File(context.cacheDir, "images").apply { mkdirs() }
         val f = File(dir, "invoice-${invoice.number}.png")
         val bm = renderBitmap(context, invoice)
-        FileOutputStream(f).use { bm.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        try {
+            FileOutputStream(f).use { bm.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        } finally {
+            // بعد از نوشتن PNG، بیت‌مپ بزرگ دیگر لازم نیست و آزاد کردن آن
+            // مصرف حافظهٔ گوشی را در اشتراک‌گذاری‌های مکرر کاهش می‌دهد.
+            bm.recycle()
+        }
         val uri = FileProvider.getUriForFile(context, "com.hydro.salimvand.fileprovider", f)
         return Intent(Intent.ACTION_SEND).apply {
             type = "image/png"; putExtra(Intent.EXTRA_STREAM, uri)
