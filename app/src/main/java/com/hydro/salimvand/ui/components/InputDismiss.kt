@@ -14,7 +14,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.positionInRoot
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalFocusManager
@@ -118,6 +118,10 @@ private fun InputDismissDialogSlot(
     }
 }
 
+private class InputLayoutHolder {
+    var coordinates: LayoutCoordinates? = null
+}
+
 /**
  * لمس بیرون از فیلدهای متنی را تشخیص می‌دهد، ولی event را مصرف نمی‌کند.
  * Initial pass قبل از مصرف event توسط دکمه/فیلد فرزند اجرا می‌شود؛ به همین
@@ -127,64 +131,78 @@ private fun InputDismissDialogSlot(
 fun Modifier.dismissKeyboardOnOutsideTap(controller: InputDismissController?): Modifier {
     if (controller == null) return this
 
+    val layout = remember { InputLayoutHolder() }
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
     val currentFocusManager = rememberUpdatedState(focusManager)
     val currentKeyboardController = rememberUpdatedState(keyboardController)
 
-    return pointerInput(controller) {
-        val touchSlop = viewConfiguration.touchSlop
-        var downPosition: Offset? = null
-        var moved = false
+    return this
+        .onGloballyPositioned { coordinates ->
+            layout.coordinates = coordinates
+        }
+        .pointerInput(controller) {
+            val touchSlop = viewConfiguration.touchSlop
+            var downPosition: Offset? = null
+            var moved = false
 
-        awaitPointerEventScope {
-            while (true) {
-                val event = awaitPointerEvent(PointerEventPass.Initial)
-                val change = event.changes.firstOrNull() ?: continue
-                val position = change.positionInRoot()
-
-                when (event.type) {
-                    PointerEventType.Press -> {
-                        downPosition = position
+            awaitPointerEventScope {
+                while (true) {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    val change = event.changes.firstOrNull() ?: continue
+                    val coordinates = layout.coordinates
+                    if (coordinates == null) {
+                        downPosition = null
                         moved = false
+                        continue
+                    }
+                    val position = coordinates.localToRoot(change.position)
+
+                    // در Compose UI 1.7 enum Cancel وجود ندارد. اگر pointer
+                    // بدون release عادی لغو شود، pending tap را پاک می‌کنیم.
+                    if (!change.pressed && event.type != PointerEventType.Release) {
+                        downPosition = null
+                        moved = false
+                        continue
                     }
 
-                    PointerEventType.Move -> {
-                        val start = downPosition
-                        if (start != null) {
-                            val delta = position - start
-                            if (kotlin.math.abs(delta.x) > touchSlop ||
-                                kotlin.math.abs(delta.y) > touchSlop
-                            ) {
-                                moved = true
+                    when (event.type) {
+                        PointerEventType.Press -> {
+                            downPosition = position
+                            moved = false
+                        }
+
+                        PointerEventType.Move -> {
+                            val start = downPosition
+                            if (start != null) {
+                                val delta = position - start
+                                if (kotlin.math.abs(delta.x) > touchSlop ||
+                                    kotlin.math.abs(delta.y) > touchSlop
+                                ) {
+                                    moved = true
+                                }
                             }
                         }
-                    }
 
-                    PointerEventType.Release -> {
-                        val start = downPosition
-                        val delta = start?.let { position - it }
-                        val isTap = start != null && !moved && delta != null &&
-                            kotlin.math.abs(delta.x) <= touchSlop &&
-                            kotlin.math.abs(delta.y) <= touchSlop
-                        if (isTap && !controller.isInsideTextInput(position)) {
-                            currentFocusManager.value.clearFocus()
-                            currentKeyboardController.value?.hide()
+                        PointerEventType.Release -> {
+                            val start = downPosition
+                            val delta = start?.let { position - it }
+                            val isTap = start != null && !moved && delta != null &&
+                                kotlin.math.abs(delta.x) <= touchSlop &&
+                                kotlin.math.abs(delta.y) <= touchSlop
+                            if (isTap && !controller.isInsideTextInput(position)) {
+                                currentFocusManager.value.clearFocus()
+                                currentKeyboardController.value?.hide()
+                            }
+                            downPosition = null
+                            moved = false
                         }
-                        downPosition = null
-                        moved = false
-                    }
 
-                    PointerEventType.Cancel -> {
-                        downPosition = null
-                        moved = false
+                        else -> Unit
                     }
-
-                    else -> Unit
                 }
             }
         }
-    }
 }
 
 /** modifier داخلی برای ثبت محدودهٔ visual field در controller پنجره. */
