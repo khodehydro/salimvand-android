@@ -286,7 +286,7 @@ fun BarcodeScanContent(state: AppState) {
                     modifier = Modifier
                         .align(Alignment.Center)
                         .fillMaxSize()
-                        .border(2.dp, Zeynx.LimeCard, RoundedCornerShape(Dimens.RadiusFinder))
+                        .border(1.dp, Zeynx.LimeCard, RoundedCornerShape(Dimens.RadiusFinder))
                 )
                 Box(
                     modifier = Modifier

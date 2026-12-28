@@ -170,7 +170,7 @@ fun ViewAllPill(
         modifier = modifier
             .height(20.dp)
             .clip(pillShape)
-            .border(1.dp, colors.border2, pillShape)
+            .border(Dimens.Hairline, colors.border2, pillShape)
             .bouncyClick(scale = 0.9f, onClick = {
                 haptics.tick()
                 onClick()
@@ -395,7 +395,7 @@ fun ContactChip(
             .clip(shape)
             .background(if (selected) colors.primary else colors.surface2)
             .border(
-                if (selected) 1.5.dp else 1.dp,
+                if (selected) 1.dp else Dimens.Hairline,
                 if (selected) colors.primary else colors.border,
                 shape
             )
@@ -481,7 +481,7 @@ fun DashedAddButton(
                     color = colors.border2,
                     cornerRadius = CornerRadius(Dimens.RadiusAddDashed.toPx(), Dimens.RadiusAddDashed.toPx()),
                     style = Stroke(
-                        width = 1.dp.toPx(),
+                        width = Dimens.Hairline.toPx(),
                         pathEffect = PathEffect.dashPathEffect(
                             floatArrayOf(3.dp.toPx(), 2.6.dp.toPx())
                         )

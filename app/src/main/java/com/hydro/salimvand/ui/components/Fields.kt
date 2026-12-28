@@ -155,7 +155,7 @@ fun AppTextField(
         Surface(
             shape = shape,
             color = containerColor ?: if (enabled) colors.surface else colors.surface2,
-            border = if (showBorder) BorderStroke(1.dp, borderColor) else null,
+            border = if (showBorder) BorderStroke(Dimens.Hairline, borderColor) else null,
             contentColor = colors.text
         ) {
             Row(
@@ -289,9 +289,7 @@ private fun rememberTextFieldBackCallback(
 }
 
 /**
- * فیلد جست‌وجوی iOS-گونه: کپسول کامل (قرارداد UISearchTextField) توپُر روی
- * رنگ ثانویهٔ گروه و بدون حاشیه — روی یک سطح هم‌رنگ، فیلد به‌جای خطِ دور
- * با «پُر بودن» از پس‌زمینه جدا می‌شود.
+ * فیلد جست‌وجو با سطح روشن و حاشیهٔ مویی؛ داخل کارت هم از پس‌زمینه جدا می‌ماند.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -306,7 +304,6 @@ fun AppSearchField(
     keyboardType: KeyboardType = KeyboardType.Text,
     onDone: (() -> Unit)? = null
 ) {
-    val colors = LocalAppColors.current
     AppTextField(
         value = value,
         onValueChange = onValueChange,
@@ -318,8 +315,8 @@ fun AppSearchField(
         keyboardType = keyboardType,
         onDone = onDone,
         shape = RoundedCornerShape(Dimens.RadiusControl),
-        containerColor = colors.surface,
-        showBorder = false
+        containerColor = Color.White,
+        showBorder = true
     )
 }
 
@@ -406,7 +403,7 @@ fun ProductImageThumbnail(
         modifier = modifier
             .size(size)
             .clip(shape)
-            .border(1.dp, colors.border, shape)
+            .border(Dimens.Hairline, colors.border, shape)
             .background(colors.surface2),
         contentAlignment = Alignment.Center
     ) {

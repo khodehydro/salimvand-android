@@ -751,7 +751,7 @@ private fun ReviewCard(
                         .clip(RoundedCornerShape(Dimens.RadiusControl))
                         .background(if (selected) colors.infoSoft else colors.surface2)
                         .border(
-                            width = 1.dp,
+                            width = Dimens.Hairline,
                             color = if (selected) colors.brand500 else Color.Transparent,
                             shape = RoundedCornerShape(Dimens.RadiusControl)
                         )

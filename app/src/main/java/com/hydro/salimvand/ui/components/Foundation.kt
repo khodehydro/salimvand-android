@@ -311,7 +311,7 @@ fun AppCard(
             shape = shape,
             color = containerColor,
             contentColor = colors.text,
-            border = BorderStroke(1.dp, borderColor),
+            border = BorderStroke(Dimens.Hairline, borderColor),
             shadowElevation = elevation,
             tonalElevation = 0.dp
         ) {
@@ -419,13 +419,13 @@ fun SectionHeader(
     }
 }
 
-/** جداکنندهٔ یک پیکسلی */
+/** جداکنندهٔ مویی و کم‌کنتراست */
 @Composable
 fun AppDivider(modifier: Modifier = Modifier, color: Color = LocalAppColors.current.border) {
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(1.dp)
+            .height(Dimens.Hairline)
             .background(color)
     )
 }
@@ -529,7 +529,7 @@ fun IconTile(
         shape = RoundedCornerShape(Dimens.RadiusTxIcon),
         color = background,
         contentColor = tint,
-        border = BorderStroke(1.dp, borderColor)
+        border = BorderStroke(Dimens.Hairline, borderColor)
     ) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(iconSize))

@@ -114,9 +114,9 @@ fun InvoiceScreen(state: AppState, listState: LazyListState) {
             .background(colors.background)
     ) {
         when (page) {
-            // نوار جمع و ثبت مخصوص فاکتور بیرون از لیست می‌ماند تا مبلغ و اقدام
-            // اصلی همیشه در دید باشد؛ بقیهٔ کنترل‌ها داخل اسکرول واحد هستند.
-            InvoicePage.CREATE -> Column(
+            // کارت جمع و ثبت روی محتوا شناور است؛ لیست تا پشت آن ادامه دارد و
+            // فقط padding پایین محتوا برای دیده‌شدن آخرین ردیف در نظر گرفته می‌شود.
+            InvoicePage.CREATE -> Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(bottom = Dimens.NavOverlayHeight)
@@ -125,14 +125,15 @@ fun InvoiceScreen(state: AppState, listState: LazyListState) {
                 InvoiceCreateContent(
                     state = state,
                     listState = listState,
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth(),
+                    modifier = Modifier.fillMaxSize(),
                     page = page,
                     onPageChange = { page = it },
                     onViewAllInvoices = { page = InvoicePage.LIST }
                 )
-                InvoiceStickyBar(state = state)
+                InvoiceStickyBar(
+                    state = state,
+                    modifier = Modifier.align(Alignment.BottomCenter)
+                )
             }
             InvoicePage.LIST -> InvoiceListContent(
                 state = state,
@@ -489,7 +490,9 @@ private fun InvoiceCreateContent(
             start = Dimens.ScreenPadding,
             end = Dimens.ScreenPadding,
             top = 16.dp,
-            bottom = 20.dp
+            // کارت شناور روی انتهای لیست قرار می‌گیرد؛ این فاصله آخرین ردیف را
+            // قابل‌دیدن نگه می‌دارد بدون اینکه خود لیست کوتاه شود.
+            bottom = Dimens.BottomSafeSpace
         ),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
@@ -555,10 +558,6 @@ private fun InvoiceCreateContent(
                     )
                 }
             }
-        }
-
-        if (state.authState == AuthState.LOGGED_IN) {
-            item { CameraScanBar(state = state, locked = invoiceLocked) }
         }
 
         item { InvoiceProductsSection(state = state, locked = invoiceLocked) }
@@ -716,7 +715,10 @@ private fun InvoiceReviewSection(state: AppState, locked: Boolean) {
  * نوار پراکنده که با لیست و داک تداخل بصری داشته باشد.
  */
 @Composable
-private fun InvoiceStickyBar(state: AppState) {
+private fun InvoiceStickyBar(
+    state: AppState,
+    modifier: Modifier = Modifier
+) {
     val colors = LocalAppColors.current
     val issued = state.officialNumber != null
     val submitting = state.invoiceStatus == SyncStatus.PENDING ||
@@ -724,9 +726,8 @@ private fun InvoiceStickyBar(state: AppState) {
     val optionsReady = state.authState != AuthState.LOGGED_IN || state.invoiceOptionsLoaded
 
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
-            .background(colors.background)
             .padding(horizontal = 12.dp, vertical = 7.dp)
     ) {
         androidx.compose.material3.Surface(
@@ -734,8 +735,8 @@ private fun InvoiceStickyBar(state: AppState) {
             shape = RoundedCornerShape(20.dp),
             color = colors.surface,
             contentColor = colors.text,
-            border = androidx.compose.foundation.BorderStroke(1.dp, colors.border),
-            shadowElevation = 5.dp
+            border = androidx.compose.foundation.BorderStroke(Dimens.Hairline, colors.border),
+            shadowElevation = 8.dp
         ) {
             Row(
                 modifier = Modifier
@@ -1410,30 +1411,40 @@ private fun IssuedInvoiceRow(state: AppState, invoice: ServerInvoice, onClick: (
                 fromX = Motion.SlideOffset.dp
             )
             .bouncyClick(onClick = onClick),
-        shape = RoundedCornerShape(18.dp),
-        containerColor = colors.surface,
-        borderColor = colors.border,
-        elevation = 0.dp
+        shape = RoundedCornerShape(20.dp),
+        containerColor = colors.infoSoft,
+        borderColor = colors.brand100,
+        elevation = 2.dp
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconTile(
                 icon = DropIcons.History,
-                size = 38.dp,
-                iconSize = 17.dp
+                size = 40.dp,
+                iconSize = 18.dp,
+                tint = colors.primaryFg,
+                background = colors.primary,
+                borderColor = Color.Transparent
             )
-            Spacer(modifier = Modifier.width(10.dp))
+            Spacer(modifier = Modifier.width(11.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
+                    text = "فاکتور صادرشده",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.brand600
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
                     text = "فاکتور ${invoice.number.fa()}",
-                    style = MaterialTheme.typography.titleSmall,
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                     color = colors.text,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+                Spacer(modifier = Modifier.height(3.dp))
                 Text(
                     text = "${invoice.customerName.ifBlank { "بدون مشتری" }} • ${invoice.createdAt.dateFa()}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colors.text3,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.text2,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -1441,8 +1452,8 @@ private fun IssuedInvoiceRow(state: AppState, invoice: ServerInvoice, onClick: (
             Column(horizontalAlignment = Alignment.End) {
                 Text(
                     text = invoice.netTotal.moneyRial(),
-                    style = MaterialTheme.typography.titleSmall,
-                    color = colors.text
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = colors.primary
                 )
                 InfoPill(
                     text = when {
@@ -1472,7 +1483,9 @@ private fun IssuedInvoiceRow(state: AppState, invoice: ServerInvoice, onClick: (
             }
         }
 
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(10.dp))
+        AppDivider(color = colors.brand100)
+        Spacer(modifier = Modifier.height(10.dp))
         if (publicLink == null) {
             AppButton(
                 text = if (linkLoading) "در حال دریافت لینک مشتری…" else "دریافت و کپی لینک مشتری",
@@ -1488,7 +1501,7 @@ private fun IssuedInvoiceRow(state: AppState, invoice: ServerInvoice, onClick: (
                 },
                 icon = DropIcons.Link,
                 enabled = !linkLoading,
-                variant = AppButtonVariant.Soft,
+                variant = AppButtonVariant.Outline,
                 modifier = Modifier.fillMaxWidth()
             )
         } else {
@@ -1555,54 +1568,6 @@ private fun IssuedInvoiceRow(state: AppState, invoice: ServerInvoice, onClick: (
                 enabled = !invoice.status.equals("voided", ignoreCase = true) &&
                     invoice.items.any { it.returnableQuantity > 0 },
                 modifier = Modifier.fillMaxWidth()
-            )
-        }
-    }
-}
-
-/**
- * ورودی اسکن با دوربین موبایل؛ مسیر اسکن به بارکدخوان بلوتوث/HID وابسته نیست.
- */
-@Composable
-private fun CameraScanBar(state: AppState, locked: Boolean) {
-    val colors = LocalAppColors.current
-    AppCard(
-        modifier = Modifier.fillMaxWidth(),
-        containerColor = colors.softBg,
-        borderColor = colors.border,
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(
-            horizontal = 12.dp, vertical = 10.dp
-        )
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Icon(
-                imageVector = DropIcons.Scan,
-                contentDescription = null,
-                tint = colors.primary,
-                modifier = Modifier.size(22.dp)
-            )
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "اسکن با دوربین گوشی",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = colors.text
-                )
-                Text(
-                    text = "بارکد را مقابل دوربین بگیرید؛ به بارکدخوان خارجی نیاز نیست.",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colors.text3
-                )
-            }
-            AppButton(
-                text = "اسکن",
-                onClick = { state.startBarcodeScan(AppState.BarcodeScanMode.CART) },
-                icon = DropIcons.Scan,
-                enabled = !locked,
-                variant = AppButtonVariant.Soft
             )
         }
     }

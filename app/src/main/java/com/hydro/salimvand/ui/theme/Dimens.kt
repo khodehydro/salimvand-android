@@ -57,6 +57,9 @@ object Dimens {
     /** صفحهٔ مرجع (.screen) — ۵۰ (فقط برای مرجع؛ در اندروید صفحه تمام‌عرض است) */
     val RadiusScreen = 50.dp
 
+    /** حاشیهٔ مویی برای کارت‌ها و فیلدها؛ به‌جای استروک ضخیم بصری. */
+    val Hairline = 0.5.dp
+
     val ScreenPadding = 17.dp
     val CardPadding = 11.dp
     val GapSmall = 4.dp

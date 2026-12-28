@@ -191,7 +191,7 @@ private fun roundRectPath(x: Float, y: Float, w: Float, h: Float, r: Float): Str
 private fun ImageVector.Builder.dropPath(
     fill: Brush?,
     stroke: Brush?,
-    strokeLineWidth: Float = 1.7f,
+    strokeLineWidth: Float = 1.5f,
     pathBuilder: PathBuilder.() -> Unit
 ): ImageVector.Builder {
     val pb = PathBuilder()
@@ -211,7 +211,7 @@ private fun ImageVector.Builder.dropPath(
 private fun strokeIcon(
     name: String,
     vararg paths: String,
-    strokeWidth: Float = 1.6f
+    strokeWidth: Float = 1.4f
 ): ImageVector =
     ImageVector.Builder(
         name = name,
@@ -284,9 +284,9 @@ object DropIcons {
         "M3 3l18 18M10 5.700c7-1.200 11.500 6.300 11.500 6.300a18 18 0 0 1-3.200 3.800M14 18.300C7 19.500 2.500 12 2.500 12a18 18 0 0 1 4-4.500M9.900 9.900a3 3 0 0 0 4.200 4.200"
     )
     val ChevronDown: ImageVector = strokeIcon("ChevronDown", "m6 9 6 6 6-6")
-    val ChevronRight: ImageVector = strokeIcon("ChevronRight", "m9 5 7 7-7 7", strokeWidth = 2.1f)
+    val ChevronRight: ImageVector = strokeIcon("ChevronRight", "m9 5 7 7-7 7", strokeWidth = 1.8f)
     /** آینهٔ ChevronRight مرجع برای جهت «جلو» در RTL (همان ضخامت و فرم). */
-    val ChevronLeft: ImageVector = strokeIcon("ChevronLeft", "m15 5-7 7 7 7", strokeWidth = 2.1f)
+    val ChevronLeft: ImageVector = strokeIcon("ChevronLeft", "m15 5-7 7 7 7", strokeWidth = 1.8f)
     val Plus: ImageVector = strokeIcon("Plus", "M12 4v16M4 12h16")
     val Card: ImageVector = strokeIcon(
         "Card",

@@ -85,7 +85,7 @@ fun AppButton(
         shape = RoundedCornerShape(Dimens.RadiusControl),
         color = background,
         contentColor = foreground,
-        border = if (variant == AppButtonVariant.Outline) BorderStroke(1.dp, colors.border2) else null
+        border = if (variant == AppButtonVariant.Outline) BorderStroke(Dimens.Hairline, colors.border2) else null
     ) {
         Row(
             modifier = Modifier
@@ -198,7 +198,7 @@ fun HeaderIconButton(
                     .scale(1f + pulse * 2.2f)
                     .alpha((1f - pulse) * 0.7f)
                     .clip(RoundedCornerShape(99.dp))
-                    .border(1.dp, badgeColor, RoundedCornerShape(99.dp))
+                    .border(Dimens.Hairline, badgeColor, RoundedCornerShape(99.dp))
             )
             Box(
                 modifier = Modifier
@@ -306,7 +306,7 @@ fun AppFilterChip(
         shape = RoundedCornerShape(Dimens.RadiusPill),
         color = background,
         contentColor = foreground,
-        border = BorderStroke(1.dp, border)
+        border = BorderStroke(Dimens.Hairline, border)
     ) {
         Row(
             modifier = Modifier

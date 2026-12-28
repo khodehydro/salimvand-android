@@ -482,7 +482,7 @@ fun BottomNav(
                             .size(55.dp)
                             .scale(1f + ringProgress * 0.4f)
                             .alpha((1f - ringProgress) * 0.9f)
-                            .border(1.5.dp, Zeynx.FabRing, CircleShape)
+                            .border(Dimens.Hairline, Zeynx.FabRing, CircleShape)
                     )
                 }
                 Canvas(modifier = Modifier.matchParentSize()) {
@@ -600,7 +600,7 @@ fun AppFab(
                         .size(55.dp)
                         .scale(1f + ringProgress * 0.4f)
                         .alpha((1f - ringProgress) * 0.9f)
-                        .border(1.5.dp, Zeynx.FabRing, CircleShape)
+                        .border(Dimens.Hairline, Zeynx.FabRing, CircleShape)
                 )
             }
             Canvas(modifier = Modifier.matchParentSize()) {
