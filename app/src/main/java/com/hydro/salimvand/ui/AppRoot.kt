@@ -2,6 +2,7 @@ package com.hydro.salimvand.ui
 
 import android.Manifest
 import android.content.pm.PackageManager
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.Crossfade
@@ -23,6 +24,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -141,6 +143,24 @@ fun AppRoot(state: AppState) {
 /** پوستهٔ اصلی برنامه: سه تب + شیت‌ها + پیام‌های لحظه‌ای */
 @Composable
 private fun MainShell(state: AppState) {
+    // تاریخچهٔ تب‌ها فقط برای بک دستگاه است؛ انتخاب تب با داک همان مسیر را ادامه می‌دهد.
+    // این handler زودتر از محتوای تب ثبت می‌شود تا callback فیلد فوکوس‌شده اولویت بگیرد.
+    var tabHistory by remember { mutableStateOf(listOf(state.tab)) }
+    LaunchedEffect(state.tab) {
+        if (tabHistory.lastOrNull() != state.tab) {
+            tabHistory = tabHistory + state.tab
+        }
+    }
+    BackHandler(
+        enabled = state.activeSheet == null && tabHistory.size > 1
+    ) {
+        val previousTab = tabHistory.getOrNull(tabHistory.lastIndex - 1)
+        if (previousTab != null) {
+            tabHistory = tabHistory.dropLast(1)
+            state.tab = previousTab
+        }
+    }
+
     val colors = LocalAppColors.current
     // state اسکرول بیرون از AnimatedContent نگه داشته می‌شود تا با خروج موقت
     // یک تب از composition، کاربر به ابتدای صفحه پرتاب نشود.

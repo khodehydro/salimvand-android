@@ -1,6 +1,7 @@
 package com.hydro.salimvand.ui.screens
 import com.hydro.salimvand.ui.icons.DropIcons
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -11,6 +12,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -36,15 +38,16 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.hydro.salimvand.data.CartLine
@@ -73,8 +76,6 @@ import com.hydro.salimvand.ui.components.IconTile
 import com.hydro.salimvand.ui.components.InfoPill
 import com.hydro.salimvand.ui.components.ProductImageThumbnail
 import com.hydro.salimvand.ui.components.QuantityStepper
-import com.hydro.salimvand.ui.components.ScreenHeading
-import com.hydro.salimvand.ui.components.SectionHeader
 import com.hydro.salimvand.ui.components.SquareIconButton
 import com.hydro.salimvand.ui.components.SyncBadge
 import com.hydro.salimvand.ui.components.bouncyClick
@@ -101,6 +102,11 @@ private enum class InvoicePage(val label: String) {
 @Composable
 fun InvoiceScreen(state: AppState, listState: LazyListState) {
     var page by rememberSaveable { mutableStateOf(InvoicePage.CREATE) }
+    // در فهرست فاکتورها، بک ابتدا به مرحلهٔ صدور برمی‌گردد؛ در مرحلهٔ صدور
+    // handler ریشهٔ اپلیکیشن تاریخچهٔ تب قبلی را فعال می‌کند.
+    BackHandler(enabled = page == InvoicePage.LIST && state.activeSheet == null) {
+        page = InvoicePage.CREATE
+    }
     val colors = LocalAppColors.current
     val invoiceListState = rememberLazyListState()
 
@@ -140,41 +146,48 @@ fun InvoiceScreen(state: AppState, listState: LazyListState) {
     }
 }
 
-/** هدر فشردهٔ صفحهٔ فاکتور؛ جای hero و کارت‌های خلاصهٔ تزئینی. */
+/**
+ * هدر فضای کاری فاکتور؛ به‌جای تیتر و کارت‌های پراکنده، یک مسیر روشن از
+ * «صدور جدید» تا «فهرست» و خلاصهٔ وضعیت همان فاکتور نمایش می‌دهد.
+ */
 @Composable
 private fun InvoiceScreenHeader(
     state: AppState,
     page: InvoicePage,
     onPageChange: (InvoicePage) -> Unit
 ) {
+    val colors = LocalAppColors.current
     val creating = page == InvoicePage.CREATE
     Column(modifier = Modifier.fillMaxWidth()) {
-        ScreenHeading(
-            eyebrow = "فروش و فاکتور",
-            title = if (creating) "صدور فاکتور" else "فاکتورها",
-            subtitle = if (creating) {
-                if (state.cart.isEmpty()) {
-                    "مشتری و کالا را انتخاب کنید"
-                } else {
-                    "${state.cartCount.num()} قلم • ${state.cartTotal.moneyRial()} تومان"
-                }
-            } else {
-                "${state.serverInvoices.size.num()} فاکتور • ${state.invoiceDrafts.size.num()} پیش‌نویس"
-            },
-            entranceKey = if (creating) "invoice:create:heading" else "invoice:list:heading"
-        )
-        Spacer(modifier = Modifier.height(12.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            AppSegmented(
-                items = InvoicePage.values().map { it to it.label },
-                selected = page,
-                onSelect = onPageChange,
-                modifier = Modifier.weight(1f)
-            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "فروش / فاکتور",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.text3
+                )
+                Spacer(modifier = Modifier.height(3.dp))
+                Text(
+                    text = if (creating) "صدور فاکتور" else "فاکتورها",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = colors.text
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = if (creating) {
+                        if (state.cart.isEmpty()) "یک فاکتور تازه بسازید؛ مشتری و اقلام را مرحله‌به‌مرحله انتخاب کنید."
+                        else "${state.cartCount.num()} قلم در سبد • ${state.cartTotal.moneyRial()} تومان"
+                    } else {
+                        "${state.serverInvoices.size.num()} فاکتور صادرشده • ${state.invoiceDrafts.size.num()} پیش‌نویس"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.text2
+                )
+            }
+            Spacer(modifier = Modifier.width(12.dp))
             SquareIconButton(
                 icon = DropIcons.Plus,
                 onClick = {
@@ -182,11 +195,283 @@ private fun InvoiceScreenHeader(
                     onPageChange(InvoicePage.CREATE)
                 },
                 contentDescription = "فاکتور جدید",
-                size = 40.dp,
-                tint = LocalAppColors.current.primary,
-                background = LocalAppColors.current.softBg
+                size = 44.dp,
+                iconSize = 21.dp,
+                tint = colors.primaryFg,
+                background = colors.primary
             )
         }
+        Spacer(modifier = Modifier.height(16.dp))
+        AppSegmented(
+            items = InvoicePage.values().map { it to it.label },
+            selected = page,
+            onSelect = onPageChange,
+            modifier = Modifier.fillMaxWidth(),
+            minHeight = 40.dp
+        )
+        if (creating) {
+            Spacer(modifier = Modifier.height(12.dp))
+            InvoiceSummaryStrip(state = state)
+        }
+    }
+}
+
+/** سه عدد مهم فاکتور در یک نوار خلاصه، قبل از شروع فرم. */
+@Composable
+private fun InvoiceSummaryStrip(state: AppState) {
+    val colors = LocalAppColors.current
+    val status = when {
+        state.officialNumber != null -> "ثبت‌شده"
+        state.invoiceStatus == SyncStatus.PENDING || state.invoiceStatus == SyncStatus.SENDING -> "در انتظار ارسال"
+        state.cart.isEmpty() -> "فاکتور تازه"
+        else -> "پیش‌نویس"
+    }
+    AppCard(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        containerColor = colors.brand50,
+        borderColor = colors.brand100,
+        elevation = 0.dp,
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            InvoiceMetric(
+                label = "اقلام",
+                value = state.cartCount.num(),
+                modifier = Modifier.weight(1f)
+            )
+            Box(
+                modifier = Modifier
+                    .width(1.dp)
+                    .height(32.dp)
+                    .background(colors.brand100)
+            )
+            InvoiceMetric(
+                label = "مبلغ نهایی",
+                value = "${state.cartTotal.moneyRial()} ت",
+                modifier = Modifier.weight(1.35f),
+                valueColor = colors.primary
+            )
+            Box(
+                modifier = Modifier
+                    .width(1.dp)
+                    .height(32.dp)
+                    .background(colors.brand100)
+            )
+            Column(
+                modifier = Modifier.weight(1f),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    text = status,
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = if (state.officialNumber != null) colors.ok else colors.brand700,
+                    maxLines = 1
+                )
+                Text(
+                    text = "وضعیت فاکتور",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.text3,
+                    maxLines = 1
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun InvoiceMetric(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+    valueColor: Color = LocalAppColors.current.text
+) {
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text(
+            text = value,
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+            color = valueColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = LocalAppColors.current.text3,
+            maxLines = 1
+        )
+    }
+}
+
+/** مراحل قابل‌فهم صدور؛ تکمیل هر مرحله از وضعیت واقعی سبد و مشتری می‌آید. */
+@Composable
+private fun InvoiceStepIndicator(state: AppState) {
+    val colors = LocalAppColors.current
+    val customerDone = state.customer != null
+    val itemsDone = state.cart.isNotEmpty()
+    val issued = state.officialNumber != null
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.Top
+    ) {
+        InvoiceStep(
+            number = 1,
+            label = "مشتری",
+            active = !customerDone,
+            complete = customerDone,
+            modifier = Modifier.weight(1f)
+        )
+        InvoiceStepConnector(complete = customerDone, modifier = Modifier.weight(0.35f))
+        InvoiceStep(
+            number = 2,
+            label = "اقلام",
+            active = customerDone && !itemsDone,
+            complete = itemsDone,
+            modifier = Modifier.weight(1f)
+        )
+        InvoiceStepConnector(complete = itemsDone, modifier = Modifier.weight(0.35f))
+        InvoiceStep(
+            number = 3,
+            label = "بررسی و ثبت",
+            active = itemsDone && !issued,
+            complete = issued,
+            modifier = Modifier.weight(1f)
+        )
+    }
+    if (!customerDone || !itemsDone) {
+        Spacer(modifier = Modifier.height(7.dp))
+        Text(
+            text = when {
+                !customerDone -> "با انتخاب مشتری شروع کنید."
+                else -> "برای ادامه، حداقل یک کالا به فاکتور اضافه کنید."
+            },
+            style = MaterialTheme.typography.labelSmall,
+            color = colors.text3
+        )
+    }
+}
+
+@Composable
+private fun InvoiceStep(
+    number: Int,
+    label: String,
+    active: Boolean,
+    complete: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val colors = LocalAppColors.current
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Box(
+            modifier = Modifier
+                .size(28.dp)
+                .clip(CircleShape)
+                .background(
+                    when {
+                        complete -> colors.ok
+                        active -> colors.primary
+                        else -> colors.surface3
+                    }
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            if (complete) {
+                Icon(
+                    imageVector = DropIcons.Check,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(15.dp)
+                )
+            } else {
+                Text(
+                    text = number.fa(),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (active) Color.White else colors.text3
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(5.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = if (active || complete) colors.text2 else colors.text3,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center
+        )
+    }
+}
+
+@Composable
+private fun InvoiceStepConnector(complete: Boolean, modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier
+            .padding(top = 14.dp, start = 4.dp, end = 4.dp)
+            .height(2.dp)
+            .background(if (complete) LocalAppColors.current.ok else LocalAppColors.current.surface3)
+    )
+}
+
+/** کارت بخش استاندارد فرم؛ عنوان، راهنما و اقدام اختیاری در یک ردیف منظم. */
+@Composable
+private fun InvoiceSectionCard(
+    title: String,
+    subtitle: String? = null,
+    icon: ImageVector,
+    action: (@Composable () -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val colors = LocalAppColors.current
+    AppCard(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        containerColor = colors.surface,
+        borderColor = colors.border,
+        elevation = 0.dp,
+        contentPadding = PaddingValues(16.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconTile(
+                icon = icon,
+                size = 38.dp,
+                iconSize = 19.dp,
+                tint = colors.primary,
+                background = colors.softBg
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = colors.text
+                )
+                if (subtitle != null) {
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.text3
+                    )
+                }
+            }
+            if (action != null) {
+                Spacer(modifier = Modifier.width(8.dp))
+                action()
+            }
+        }
+        Spacer(modifier = Modifier.height(14.dp))
+        content()
     }
 }
 
@@ -201,7 +486,6 @@ private fun InvoiceCreateContent(
     /** «همهٔ فاکتورها» روی سکشن پیش‌نویس‌ها → سوییچ به تب فهرست */
     onViewAllInvoices: () -> Unit = {}
 ) {
-    val colors = LocalAppColors.current
     val invoiceLocked = state.invoiceLocked
 
     LazyColumn(
@@ -210,11 +494,10 @@ private fun InvoiceCreateContent(
         contentPadding = PaddingValues(
             start = Dimens.ScreenPadding,
             end = Dimens.ScreenPadding,
-            top = 12.dp,
-            // نوار چسبان بیرون لیست است، پس فقط فاصلهٔ تنفس لازم است
-            bottom = 14.dp
+            top = 16.dp,
+            bottom = 20.dp
         ),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
             InvoiceScreenHeader(
@@ -223,8 +506,8 @@ private fun InvoiceCreateContent(
                 onPageChange = onPageChange
             )
         }
+        item { InvoiceStepIndicator(state = state) }
 
-        // ۱. بنر وضعیت فاکتور در حال ارسال
         item {
             AnimatedVisibility(
                 visible = state.draftNumber != null,
@@ -239,38 +522,30 @@ private fun InvoiceCreateContent(
             }
         }
 
-        // ۲. هشدار در انتظار دریافت گزینه‌ها (قرارداد بک‌اند)
         if (state.authState == AuthState.LOGGED_IN && !state.invoiceOptionsLoaded) {
             item {
-                AppCard(modifier = Modifier.fillMaxWidth()) {
-                    Column {
-                        Text(
-                            text = if (state.invoiceOptionsLoading) {
-                                "در حال دریافت گزینه‌های فاکتور از سرور…"
-                            } else {
-                                "گزینه‌های فاکتور دریافت نشد؛ برای فعال شدن فرم دوباره تلاش کنید."
-                            },
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = colors.text2
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        AppButton(
-                            text = "تلاش مجدد",
-                            onClick = { state.fetchInvoiceOptions() },
-                            enabled = !state.invoiceOptionsLoading,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
+                InvoiceSectionCard(
+                    title = "راه‌اندازی فاکتور",
+                    subtitle = if (state.invoiceOptionsLoading) {
+                        "در حال دریافت گزینه‌های فاکتور از سرور…"
+                    } else {
+                        "گزینه‌های فاکتور دریافت نشد؛ برای فعال شدن فرم دوباره تلاش کنید."
+                    },
+                    icon = DropIcons.Warning
+                ) {
+                    AppButton(
+                        text = "تلاش مجدد",
+                        onClick = { state.fetchInvoiceOptions() },
+                        enabled = !state.invoiceOptionsLoading,
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
             }
         }
 
-        // ۳. انتخاب مشتری — قبل از اقلام (طبق درخواست)
-        item {
-            CustomerSelectionCard(state = state)
-        }
+        // مشتری اولین مرحله است؛ آدرس تحویل همان‌جا و در همان کارت قرار می‌گیرد.
+        item { CustomerSelectionCard(state = state) }
 
-        // هشدار بدهی مشتری (اگر انتخاب شده و بدهی دارد) بلافاصله بعد از انتخاب مشتری
         state.customer?.let { customer ->
             val debt = state.customerDebt(customer)
             val unpaidCount = state.customerUnpaidCount(customer)
@@ -285,136 +560,22 @@ private fun InvoiceCreateContent(
             }
         }
 
-        // ۴. حالت بارکدخوان رومیزی (فیلد focus‌شده که HID reader مستقیم در آن می‌نویسد)
         if (state.authState == AuthState.LOGGED_IN) {
             item { QuickScanBar(state = state, locked = invoiceLocked) }
         }
 
-        // ۵. افزودن کالا: انتخاب دستی، افزودن صوتی (میکروفون) و اسکن بارکد
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                AppButton(
-                    text = "افزودن کالا به فاکتور",
-                    onClick = { state.openSheet(AppSheetState.ProductPicker) },
-                    icon = DropIcons.Plus,
-                    enabled = !invoiceLocked,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    AppButton(
-                        text = "افزودن صوتی",
-                        onClick = { state.openSheet(AppSheetState.VoiceOrder) },
-                        icon = DropIcons.Mic,
-                        variant = AppButtonVariant.Soft,
-                        enabled = !invoiceLocked,
-                        modifier = Modifier.weight(1f)
-                    )
-                    AppButton(
-                        text = "اسکن بارکد",
-                        onClick = { state.startBarcodeScan(AppState.BarcodeScanMode.CART) },
-                        icon = DropIcons.Scan,
-                        variant = AppButtonVariant.Soft,
-                        enabled = !invoiceLocked,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-            }
-        }
+        item { InvoiceProductsSection(state = state, locked = invoiceLocked) }
+        item { InvoiceReviewSection(state = state, locked = invoiceLocked) }
 
-        // مشخصات فروشگاه از سطح اصلی پاسخ options
-        if (state.invoiceOptionsLoaded &&
-            (state.storeAddress.isNotBlank() || state.storePhone.isNotBlank())
-        ) {
-            item {
-                Text(
-                    text = listOf(state.storeAddress, state.storePhone)
-                        .filter { it.isNotBlank() }.joinToString(" • "),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colors.text3
-                )
-            }
-        }
-
-        // ۶. لیست اقلام سبد
-        if (state.cart.isEmpty()) {
-            item {
-                AppCard(modifier = Modifier.fillMaxWidth()) {
-                    EmptyState(
-                        entranceKey = "invoice:cart-empty",
-                        icon = DropIcons.History,
-                        message = "هنوز کالایی به فاکتور اضافه نشده است.",
-                        hint = "با «افزودن کالا»، «افزودن صوتی» یا «اسکن بارکد» قلم اضافه کنید."
-                    )
-                }
-            }
-        } else {
-            items(state.cart, key = { it.productId }) { line ->
-                val saleItem = state.productById(line.productId)
-                val thumbnailProduct = saleItem?.let { item ->
-                    state.products.firstOrNull { it.itemId == item.itemId }
-                } ?: saleItem
-                CartLineRow(
-                    line = line,
-                    product = saleItem,
-                    thumbnailProduct = thumbnailProduct,
-                    locked = invoiceLocked,
-                    onQuantityChange = { state.setCartQuantity(line.productId, it) },
-                    onRemove = { state.removeFromCart(line.productId) }
-                )
-            }
-        }
-
-        // ۷. تخفیف کل فاکتور (درصد)
-        item {
-            DiscountCard(state = state, locked = invoiceLocked)
-        }
-
-        // ۸. توضیحات فاکتور
-        item {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                Text(
-                    text = "توضیحات فاکتور",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = colors.text2
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                AppTextField(
-                    value = state.invoiceNotes,
-                    onValueChange = { state.invoiceNotes = it },
-                    placeholder = "توضیحات فاکتور (اختیاری)",
-                    maxLines = 3
-                )
-            }
-        }
-
-        // ۹. جمع‌بندی مبالغ فاکتور (جمع اقلام، تخفیف، مبلغ نهایی)
-        item {
-            InvoiceTotalsCard(state = state)
-        }
-
-        // ۱۰. یادآوری وضعیت پیش‌نویس — دکمهٔ ثبت در نوار چسبان پایین است
-        item {
-            Text(
-                text = "تا پیش از تأیید سرور، فاکتور فقط پیش‌نویس محلی است و شمارهٔ موقت دارد.",
-                style = MaterialTheme.typography.labelSmall,
-                color = colors.text3
-            )
-        }
-
-        // ۱۱. کارت پرداخت فقط بعد از ثبت قطعی
+        // پرداخت فقط بعد از ثبت قطعی سرور نشان داده می‌شود.
         if (state.officialNumber != null) {
             item { PaymentCard(state = state) }
         }
 
-        // ۱۲. پیش‌نویس‌های محلی
         if (state.authState == AuthState.LOGGED_IN) {
             item { DraftsSection(state = state, onViewAll = onViewAllInvoices) }
         }
 
-        // ۱۳. فهرست بدهکاران — ۵ بدهکار بزرگ برای دسترسی سریع و هشدار
         if (state.authState == AuthState.LOGGED_IN) {
             item {
                 val debtors = state.debtorsList().take(5)
@@ -426,12 +587,136 @@ private fun InvoiceCreateContent(
     }
 }
 
+/** بخش اقلام: سه راه ورودی در یک کارت و سپس سبد منظم. */
+@Composable
+private fun InvoiceProductsSection(state: AppState, locked: Boolean) {
+    val colors = LocalAppColors.current
+    InvoiceSectionCard(
+        title = "اقلام فاکتور",
+        subtitle = if (state.cart.isEmpty()) "هنوز کالایی اضافه نشده" else "${state.cartCount.num()} قلم در سبد",
+        icon = DropIcons.Basket,
+        action = {
+            InfoPill(
+                text = "${state.cart.size.num()} ردیف",
+                tint = colors.softFg,
+                background = colors.softBg
+            )
+        }
+    ) {
+        AppButton(
+            text = "افزودن کالا به فاکتور",
+            onClick = { state.openSheet(AppSheetState.ProductPicker) },
+            icon = DropIcons.Plus,
+            enabled = !locked,
+            modifier = Modifier.fillMaxWidth(),
+            minHeight = 46.dp
+        )
+        Spacer(modifier = Modifier.height(9.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            AppButton(
+                text = "افزودن صوتی",
+                onClick = { state.openSheet(AppSheetState.VoiceOrder) },
+                icon = DropIcons.Mic,
+                variant = AppButtonVariant.Soft,
+                enabled = !locked,
+                modifier = Modifier.weight(1f)
+            )
+            AppButton(
+                text = "اسکن بارکد",
+                onClick = { state.startBarcodeScan(AppState.BarcodeScanMode.CART) },
+                icon = DropIcons.Scan,
+                variant = AppButtonVariant.Soft,
+                enabled = !locked,
+                modifier = Modifier.weight(1f)
+            )
+        }
+        Spacer(modifier = Modifier.height(14.dp))
+        if (state.cart.isEmpty()) {
+            EmptyState(
+                entranceKey = "invoice:cart-empty",
+                icon = DropIcons.Basket,
+                message = "سبد فاکتور خالی است.",
+                hint = "با یکی از سه روش بالا، اولین کالا را اضافه کنید."
+            )
+        } else {
+            state.cart.forEachIndexed { index, line ->
+                val saleItem = state.productById(line.productId)
+                val thumbnailProduct = saleItem?.let { item ->
+                    state.products.firstOrNull { it.itemId == item.itemId }
+                } ?: saleItem
+                CartLineRow(
+                    line = line,
+                    product = saleItem,
+                    thumbnailProduct = thumbnailProduct,
+                    locked = locked,
+                    onQuantityChange = { state.setCartQuantity(line.productId, it) },
+                    onRemove = { state.removeFromCart(line.productId) }
+                )
+                if (index < state.cart.lastIndex) {
+                    Spacer(modifier = Modifier.height(9.dp))
+                    AppDivider(color = colors.border)
+                    Spacer(modifier = Modifier.height(9.dp))
+                }
+            }
+        }
+        if (state.invoiceOptionsLoaded &&
+            (state.storeAddress.isNotBlank() || state.storePhone.isNotBlank())
+        ) {
+            Spacer(modifier = Modifier.height(12.dp))
+            Text(
+                text = listOf(state.storeAddress, state.storePhone)
+                    .filter { it.isNotBlank() }.joinToString(" • "),
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.text3
+            )
+        }
+    }
+}
+
+/** تخفیف، توضیحات و جمع‌بندی در یک مرحلهٔ واحد قبل از ثبت. */
+@Composable
+private fun InvoiceReviewSection(state: AppState, locked: Boolean) {
+    val colors = LocalAppColors.current
+    InvoiceSectionCard(
+        title = "بررسی و ثبت",
+        subtitle = "تخفیف، توضیحات و مبلغ نهایی فاکتور",
+        icon = DropIcons.History
+    ) {
+        DiscountCard(state = state, locked = locked)
+        Spacer(modifier = Modifier.height(14.dp))
+        AppTextField(
+            value = state.invoiceNotes,
+            onValueChange = { state.invoiceNotes = it },
+            label = "توضیحات فاکتور (اختیاری)",
+            placeholder = "مثلاً توضیحات تحویل یا شرایط فروش",
+            maxLines = 3,
+            singleLine = false
+        )
+        Spacer(modifier = Modifier.height(14.dp))
+        if (state.cart.isNotEmpty()) {
+            InvoiceTotalsCard(state = state)
+            Spacer(modifier = Modifier.height(10.dp))
+            Text(
+                text = "تا پیش از تأیید سرور، فاکتور فقط پیش‌نویس محلی است و شمارهٔ موقت دارد.",
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.text3
+            )
+        } else {
+            Text(
+                text = "برای مشاهدهٔ جمع‌بندی و مبلغ نهایی، حداقل یک کالا اضافه کنید.",
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.text3
+            )
+        }
+    }
+}
+
 /**
- * نوار چسبان پایین صفحهٔ فاکتور: جمع کل + دکمهٔ اصلی.
- *
- * بیرون از لیست و درست بالای نویگیشن بار می‌نشیند تا برای دیدن مبلغ و ثبت فاکتور
- * نیازی به اسکرول نباشد. بعد از ثبت فاکتور، جای دکمهٔ ثبت، ماندهٔ فاکتور (با لمس،
- * شیت جزئیات و پرداخت باز می‌شود) و «فاکتور جدید» نمایش داده می‌شود.
+ * نوار چسبان پایین صفحهٔ فاکتور؛ یک کارت شناور با مبلغ و اقدام اصلی، نه یک
+ * نوار پراکنده که با لیست و داک تداخل بصری داشته باشد.
  */
 @Composable
 private fun InvoiceStickyBar(state: AppState) {
@@ -444,84 +729,92 @@ private fun InvoiceStickyBar(state: AppState) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(colors.surface)
+            .background(colors.background)
+            .padding(horizontal = 12.dp, vertical = 7.dp)
     ) {
-        AppDivider()
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(
-                    start = Dimens.ScreenPadding,
-                    end = Dimens.ScreenPadding,
-                    top = 9.dp,
-                    bottom = 9.dp
-                ),
-            verticalAlignment = Alignment.CenterVertically
+        androidx.compose.material3.Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(20.dp),
+            color = colors.surface,
+            contentColor = colors.text,
+            border = androidx.compose.foundation.BorderStroke(1.dp, colors.border),
+            shadowElevation = 5.dp
         ) {
-            if (issued) {
-                val remaining = state.currentInvoiceRemaining
-                val settled = remaining <= 0L
-                val invoiceId = state.lastInvoiceServerId
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(Dimens.RadiusControl))
-                        .clickable(enabled = invoiceId != null) {
-                            invoiceId?.let { state.openSheet(AppSheetState.InvoiceDetail(it)) }
-                        }
-                ) {
-                    Text(
-                        text = when {
-                            settled -> "مبلغ فاکتور"
-                            invoiceId != null -> "مانده (برای پرداخت بزنید)"
-                            else -> "مانده"
-                        },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colors.text3
-                    )
-                    StickyAmountText(
-                        amount = if (settled) state.currentInvoiceTotal else remaining,
-                        color = if (settled) colors.ok else colors.text
-                    )
-                }
-                AppButton(
-                    text = "فاکتور جدید",
-                    onClick = { state.startNewInvoice() },
-                    icon = DropIcons.Plus,
-                    variant = AppButtonVariant.Outline
-                )
-            } else {
-                Column(modifier = Modifier.weight(1f)) {
-                    val hasDiscount = state.cartDiscountRial > 0L
-                    Text(
-                        text = when {
-                            state.cart.isEmpty() -> "سبد خالی — کالا اضافه کنید"
-                            hasDiscount -> "مبلغ نهایی پس از تخفیف (${state.cartCount.num()} قلم)"
-                            else -> "جمع کل (${state.cartCount.num()} قلم)"
-                        },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colors.text3
-                    )
-                    StickyAmountText(
-                        amount = state.cartTotal,
-                        color = if (state.cart.isEmpty()) colors.text3 else colors.text
-                    )
-                    if (hasDiscount) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 11.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (issued) {
+                    val remaining = state.currentInvoiceRemaining
+                    val settled = remaining <= 0L
+                    val invoiceId = state.lastInvoiceServerId
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(Dimens.RadiusControl))
+                            .clickable(enabled = invoiceId != null) {
+                                invoiceId?.let { state.openSheet(AppSheetState.InvoiceDetail(it)) }
+                            }
+                    ) {
                         Text(
-                            text = "جمع اقلام ${state.cartSubtotal.moneyRial()} − تخفیف ${state.cartDiscountRial.moneyRial()} تومان",
+                            text = when {
+                                settled -> "مبلغ فاکتور"
+                                invoiceId != null -> "ماندهٔ قابل پرداخت"
+                                else -> "ماندهٔ فاکتور"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.text3
+                        )
+                        StickyAmountText(
+                            amount = if (settled) state.currentInvoiceTotal else remaining,
+                            color = if (settled) colors.ok else colors.text
+                        )
+                    }
+                    AppButton(
+                        text = "فاکتور جدید",
+                        onClick = { state.startNewInvoice() },
+                        icon = DropIcons.Plus,
+                        variant = AppButtonVariant.Outline,
+                        minHeight = 46.dp
+                    )
+                } else {
+                    Column(modifier = Modifier.weight(1f)) {
+                        val hasDiscount = state.cartDiscountRial > 0L
+                        Text(
+                            text = when {
+                                state.cart.isEmpty() -> "هنوز کالایی انتخاب نشده"
+                                hasDiscount -> "مبلغ نهایی پس از تخفیف"
+                                else -> "مبلغ نهایی فاکتور"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.text3
+                        )
+                        StickyAmountText(
+                            amount = state.cartTotal,
+                            color = if (state.cart.isEmpty()) colors.text3 else colors.primary
+                        )
+                        Text(
+                            text = if (hasDiscount) {
+                                "${state.cartCount.num()} قلم • تخفیف ${state.cartDiscountRial.moneyRial()} تومان"
+                            } else {
+                                "${state.cartCount.num()} قلم در سبد"
+                            },
                             style = MaterialTheme.typography.labelSmall,
                             color = colors.text3,
                             maxLines = 1
                         )
                     }
+                    Spacer(modifier = Modifier.width(10.dp))
+                    AppButton(
+                        text = if (submitting) "در حال ارسال…" else "ثبت فاکتور",
+                        onClick = { state.submitInvoice() },
+                        icon = DropIcons.Send,
+                        enabled = state.cart.isNotEmpty() && !submitting && optionsReady,
+                        minHeight = 46.dp
+                    )
                 }
-                AppButton(
-                    text = if (submitting) "در حال ارسال…" else "ثبت فاکتور",
-                    onClick = { state.submitInvoice() },
-                    icon = DropIcons.History,
-                    enabled = state.cart.isNotEmpty() && !submitting && optionsReady,
-                    minHeight = Dimens.ControlMinHeight
-                )
             }
         }
     }
@@ -549,87 +842,90 @@ private fun StickyAmountText(amount: Long, color: Color) {
     }
 }
 
-/** کارت انتخاب و نمایش مشتری (به‌عنوان یک کامپوننت جدا برای چیدمان بهتر) */
+/** کارت انتخاب مشتری و آدرس تحویل؛ تنها یک اقدام اصلی در هدر کارت. */
 @Composable
 private fun CustomerSelectionCard(state: AppState) {
     val colors = LocalAppColors.current
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Text(
-            text = "مشتری",
-            style = MaterialTheme.typography.labelMedium,
-            color = colors.text2
-        )
-        Spacer(modifier = Modifier.height(8.dp))
+    val customer = state.customer
+    InvoiceSectionCard(
+        title = "مشتری فاکتور",
+        subtitle = if (customer == null) "برای ثبت فاکتور یک مشتری انتخاب کنید" else "مشخصات و آدرس تحویل این فاکتور",
+        icon = DropIcons.User,
+        action = {
+            AppButton(
+                text = if (customer == null) "انتخاب" else "تغییر",
+                onClick = { state.openSheet(AppSheetState.CustomerPicker) },
+                variant = AppButtonVariant.Soft,
+                icon = if (customer == null) DropIcons.UserPlus else DropIcons.Edit,
+                minHeight = 36.dp
+            )
+        }
+    ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            val customer = state.customer
             Box(
                 modifier = Modifier
-                    .size(34.dp)
+                    .size(44.dp)
                     .clip(CircleShape)
-                    .background(colors.primary),
+                    .background(if (customer == null) colors.surface3 else colors.primary),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     text = customer?.name?.take(1) ?: "؟",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = Color.White
+                    style = MaterialTheme.typography.titleMedium,
+                    color = if (customer == null) colors.text3 else Color.White
                 )
             }
-            Spacer(modifier = Modifier.width(9.dp))
+            Spacer(modifier = Modifier.width(11.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = customer?.name ?: "انتخاب نشده",
+                    text = customer?.name ?: "مشتری انتخاب نشده",
                     style = MaterialTheme.typography.titleSmall,
-                    color = colors.text,
+                    color = if (customer == null) colors.text3 else colors.text,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+                Spacer(modifier = Modifier.height(3.dp))
                 val sub = when {
-                    customer == null -> "با لمس این بخش انتخاب کنید"
+                    customer == null -> "با لمس «انتخاب» از لیست مشتریان"
                     customer.phone.isNotBlank() && customer.address.isNotBlank() ->
                         "${customer.phone.fa()} • ${customer.address}"
                     customer.phone.isNotBlank() -> customer.phone.fa()
                     customer.address.isNotBlank() -> customer.address
-                    else -> "بدون شماره"
+                    else -> "بدون شماره و آدرس"
                 }
                 Text(
                     text = sub,
                     style = MaterialTheme.typography.labelSmall,
                     color = colors.text3,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            AppButton(
-                text = "انتخاب",
-                onClick = { state.openSheet(AppSheetState.CustomerPicker) },
-                variant = AppButtonVariant.Soft,
-                icon = DropIcons.User
-            )
         }
-        if (state.customer != null && (state.customer?.balance ?: 0L) > 0L) {
-            Spacer(modifier = Modifier.height(8.dp))
+        if (customer != null && (customer.balance ?: 0L) > 0L) {
+            Spacer(modifier = Modifier.height(10.dp))
             InfoPill(
-                text = "بدهکاری قبلی: ${(state.customer?.balance ?: 0L).moneyRial()} تومان",
+                text = "بدهکاری قبلی: ${customer.balance.moneyRial()} تومان",
                 tint = colors.warn,
                 background = colors.warnSoft
             )
         }
-        // فیلد آدرس تحویل — snapshot فقط روی همین فاکتور است.
-        Spacer(modifier = Modifier.height(10.dp))
+        Spacer(modifier = Modifier.height(13.dp))
         AppTextField(
             value = state.customerAddress,
             onValueChange = { state.customerAddress = it },
-            placeholder = "آدرس تحویل (اختیاری)",
-            maxLines = 3
+            label = "آدرس تحویل (اختیاری)",
+            placeholder = "آدرس یا نشانی تحویل کالا",
+            maxLines = 3,
+            singleLine = false
         )
-        if (state.customer != null) {
-            Spacer(modifier = Modifier.height(4.dp))
+        if (customer != null) {
+            Spacer(modifier = Modifier.height(7.dp))
             Text(
-                text = "آدرس وارد شده فقط روی همین فاکتور ذخیره می‌شود و برای تغییر دائمی پروفایل مشتری از لیست مشتریان اقدام کنید.",
+                text = "این آدرس فقط روی همین فاکتور ذخیره می‌شود؛ برای تغییر پروفایل مشتری از لیست مشتریان اقدام کنید.",
                 style = MaterialTheme.typography.labelSmall,
                 color = colors.text3
             )
@@ -658,10 +954,10 @@ private fun InvoiceListContent(
         contentPadding = PaddingValues(
             start = Dimens.ScreenPadding,
             end = Dimens.ScreenPadding,
-            top = 12.dp,
+            top = 16.dp,
             bottom = Dimens.BottomSafeSpace
         ),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
             InvoiceScreenHeader(
@@ -672,7 +968,7 @@ private fun InvoiceListContent(
         }
 
         item {
-            SectionHeader(
+            InvoiceSectionCard(
                 title = "فاکتورهای صادرشده",
                 subtitle = when {
                     state.serverInvoices.isEmpty() -> "از سرور دریافت می‌شود"
@@ -680,39 +976,38 @@ private fun InvoiceListContent(
                         "${matchingInvoices.size.num()} از ${state.serverInvoices.size.num()} فاکتور"
                     else -> "${state.serverInvoices.size.num()} فاکتور"
                 },
+                icon = DropIcons.History,
                 action = {
                     SquareIconButton(
                         icon = DropIcons.Refresh,
                         onClick = { state.refreshInvoices() },
                         contentDescription = "به‌روزرسانی فاکتورها",
-                        size = 34.dp,
+                        size = 36.dp,
                         tint = colors.text2,
                         background = colors.surface3
                     )
                 }
-            )
-        }
-
-        item {
-            AppSearchField(
-                value = invoiceSearchQuery,
-                onValueChange = { invoiceSearchQuery = it },
-                placeholder = "شماره فاکتور، نام مشتری یا شماره مشتری",
-                leadingIcon = DropIcons.Search,
-                trailing = if (invoiceSearchQuery.isNotBlank()) {
-                    {
-                        SquareIconButton(
-                            icon = DropIcons.Close,
-                            onClick = { invoiceSearchQuery = "" },
-                            contentDescription = "پاک کردن جست‌وجو",
-                            size = 30.dp,
-                            iconSize = 15.dp,
-                            tint = colors.text3,
-                            background = colors.surface3
-                        )
-                    }
-                } else null
-            )
+            ) {
+                AppSearchField(
+                    value = invoiceSearchQuery,
+                    onValueChange = { invoiceSearchQuery = it },
+                    placeholder = "شماره فاکتور، نام مشتری یا شماره مشتری",
+                    leadingIcon = DropIcons.Search,
+                    trailing = if (invoiceSearchQuery.isNotBlank()) {
+                        {
+                            SquareIconButton(
+                                icon = DropIcons.Close,
+                                onClick = { invoiceSearchQuery = "" },
+                                contentDescription = "پاک کردن جست‌وجو",
+                                size = 30.dp,
+                                iconSize = 15.dp,
+                                tint = colors.text3,
+                                background = colors.surface3
+                            )
+                        }
+                    } else null
+                )
+            }
         }
 
         if (state.invoicesLoading && state.serverInvoices.isEmpty()) {
@@ -777,38 +1072,16 @@ private fun PaymentCard(state: AppState) {
     val sending = state.paymentStatus == SyncStatus.PENDING ||
         state.paymentStatus == SyncStatus.SENDING
 
-    AppCard(
-        modifier = Modifier.fillMaxWidth(),
-        containerColor = if (settled) colors.okSoft else colors.surface2,
-        borderColor = if (settled) colors.ok.copy(alpha = 0.35f) else colors.border
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconTile(
-                icon = DropIcons.Card,
-                size = 38.dp,
-                iconSize = 18.dp,
-                tint = if (settled) colors.ok else colors.brand300,
-                background = colors.surface
-            )
-            Spacer(modifier = Modifier.width(9.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "پرداخت فاکتور",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = colors.text
-                )
-                Text(
-                    text = "شمارهٔ ${state.officialNumber.orEmpty().fa()}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colors.text3
-                )
-            }
+    InvoiceSectionCard(
+        title = "پرداخت فاکتور",
+        subtitle = "شمارهٔ ${state.officialNumber.orEmpty().fa()}",
+        icon = DropIcons.Card,
+        action = {
             if (state.paymentStatus != SyncStatus.NONE) {
                 SyncBadge(status = state.paymentStatus)
             }
         }
-
-        Spacer(modifier = Modifier.height(12.dp))
+    ) {
         AmountDisplay(
             amount = if (settled) "۰" else amountText,
             showCursor = !settled
@@ -946,6 +1219,7 @@ private fun DraftBanner(draftNumber: String?, officialNumber: String?, status: S
     }
 }
 
+/** یک ردیف سبد بدون کارت تو در تو؛ جداسازی با divider بخش اقلام انجام می‌شود. */
 @Composable
 private fun CartLineRow(
     line: CartLine,
@@ -956,43 +1230,41 @@ private fun CartLineRow(
     onRemove: () -> Unit
 ) {
     val colors = LocalAppColors.current
-    // ژست کشیدن برای حذف — قرارداد iOS؛ دکمهٔ حذف داخل کارت هم سر جای خودش می‌ماند
     AppSwipeToDelete(onAction = onRemove, modifier = Modifier.fillMaxWidth(), enabled = !locked) {
-        AppCard(
+        Row(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(Dimens.RadiusControl)
+            verticalAlignment = Alignment.CenterVertically
         ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
             if (thumbnailProduct != null) {
                 ProductImageThumbnail(
                     product = thumbnailProduct,
-                    size = 46.dp,
+                    size = 52.dp,
                     fallbackIcon = DropIcons.History
                 )
             } else {
-                IconTile(icon = DropIcons.History, size = 46.dp, iconSize = 20.dp)
+                IconTile(icon = DropIcons.History, size = 52.dp, iconSize = 22.dp)
             }
-            Spacer(modifier = Modifier.width(10.dp))
+            Spacer(modifier = Modifier.width(11.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = product?.name ?: "کالای حذف‌شده",
                     style = MaterialTheme.typography.titleSmall,
                     color = colors.text,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
-                Spacer(modifier = Modifier.height(2.dp))
+                Spacer(modifier = Modifier.height(3.dp))
                 Text(
                     text = "قیمت واحد: ${line.unitPrice.moneyRial()} تومان",
                     style = MaterialTheme.typography.labelSmall,
                     color = colors.text3
                 )
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(8.dp))
                 if (locked) {
-                    Text(
+                    InfoPill(
                         text = "تعداد: ${line.quantity.num()}",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = colors.text2
+                        tint = colors.text2,
+                        background = colors.surface3
                     )
                 } else {
                     QuantityStepper(
@@ -1009,7 +1281,9 @@ private fun CartLineRow(
                 Text(
                     text = (line.unitPrice * line.quantity).moneyRial(),
                     style = MaterialTheme.typography.titleMedium,
-                    color = colors.text
+                    color = colors.text,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = "تومان",
@@ -1017,49 +1291,51 @@ private fun CartLineRow(
                     color = colors.text3
                 )
                 if (!locked) {
-                    Spacer(modifier = Modifier.height(6.dp))
+                    Spacer(modifier = Modifier.height(7.dp))
                     SquareIconButton(
                         icon = DropIcons.Trash,
                         onClick = onRemove,
-                        contentDescription = "حذف",
-                        size = 30.dp,
+                        contentDescription = "حذف ${product?.name ?: "کالا"}",
+                        size = 32.dp,
+                        iconSize = 16.dp,
                         tint = colors.danger,
                         background = colors.dangerSoft
                     )
                 }
             }
         }
-        }
     }
 }
 
 @Composable
 private fun DraftsSection(state: AppState, onViewAll: () -> Unit) {
+    val colors = LocalAppColors.current
     val drafts = state.invoiceDrafts
-    Column(modifier = Modifier.fillMaxWidth()) {
-        SectionHeader(
-            title = "پیش‌نویس‌ها",
-            subtitle = if (drafts.isEmpty()) "پیش‌نویسی ثبت نشده" else "${drafts.size.num()} مورد",
-            action = { ViewAllPill(text = "همهٔ فاکتورها", onClick = onViewAll) }
-        )
-        Spacer(modifier = Modifier.height(8.dp))
+    InvoiceSectionCard(
+        title = "پیش‌نویس‌ها",
+        subtitle = if (drafts.isEmpty()) "پیش‌نویسی ثبت نشده" else "${drafts.size.num()} فاکتور در انتظار ادامه",
+        icon = DropIcons.Edit,
+        action = { ViewAllPill(text = "همهٔ فاکتورها", onClick = onViewAll) }
+    ) {
         if (drafts.isEmpty()) {
-            AppCard(modifier = Modifier.fillMaxWidth()) {
-                EmptyState(
-                    entranceKey = "invoice:drafts-empty",
-                    icon = DropIcons.Edit,
-                    message = "پیش‌نویسی وجود ندارد.",
-                    hint = "فاکتورهای ثبت‌شدهٔ آفلاین اینجا می‌مانند تا به سرور برسند."
-                )
-            }
+            EmptyState(
+                entranceKey = "invoice:drafts-empty",
+                icon = DropIcons.Edit,
+                message = "پیش‌نویسی وجود ندارد.",
+                hint = "فاکتورهای ثبت‌شدهٔ آفلاین اینجا می‌مانند تا به سرور برسند."
+            )
         } else {
-            drafts.forEach { draft ->
+            drafts.forEachIndexed { index, draft ->
                 DraftRow(
                     draft = draft,
                     onResume = { state.resumeDraft(draft.id) },
                     onDelete = { state.deleteDraft(draft.id) }
                 )
-                Spacer(modifier = Modifier.height(8.dp))
+                if (index < drafts.lastIndex) {
+                    Spacer(modifier = Modifier.height(9.dp))
+                    AppDivider(color = colors.border)
+                    Spacer(modifier = Modifier.height(9.dp))
+                }
             }
         }
     }
@@ -1073,51 +1349,51 @@ private fun DraftRow(
 ) {
     val colors = LocalAppColors.current
     val canEdit = draft.status != SyncStatus.PENDING && draft.status != SyncStatus.SENDING
-    // کشیدن کامل ردیف = حذف پیش‌نویس (فقط وقتی قابل ویرایش است؛ همان شرط دکمهٔ حذف)
     AppSwipeToDelete(onAction = onDelete, modifier = Modifier.fillMaxWidth(), enabled = canEdit) {
-        AppCard(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(Dimens.RadiusControl)
-        ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = draft.officialNumber?.let { "فاکتور ${it.fa()}" }
-                        ?: "پیش‌نویس ${draft.localNumber.fa()}",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = colors.text,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = "${draft.customerName} • ${draft.itemCount.num()} قلم • ${draft.total.moneyRial()} تومان",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colors.text3,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = draft.officialNumber?.let { "فاکتور ${it.fa()}" }
+                            ?: "پیش‌نویس ${draft.localNumber.fa()}",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = colors.text,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Text(
+                        text = "${draft.customerName} • ${draft.itemCount.num()} قلم • ${draft.total.moneyRial()} تومان",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.text3,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                SyncBadge(status = draft.status)
             }
-            SyncBadge(status = draft.status)
-        }
-        if (canEdit) {
-            Spacer(modifier = Modifier.height(8.dp))
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                AppButton(
-                    text = "ادامه و اصلاح",
-                    onClick = onResume,
-                    variant = AppButtonVariant.Soft,
-                    modifier = Modifier.weight(1f)
-                )
-                SquareIconButton(
-                    icon = DropIcons.Trash,
-                    onClick = onDelete,
-                    contentDescription = "حذف پیش‌نویس",
-                    size = 40.dp,
-                    tint = colors.danger,
-                    background = colors.dangerSoft
-                )
+            if (canEdit) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    AppButton(
+                        text = "ادامه و اصلاح",
+                        onClick = onResume,
+                        variant = AppButtonVariant.Soft,
+                        modifier = Modifier.weight(1f)
+                    )
+                    SquareIconButton(
+                        icon = DropIcons.Trash,
+                        onClick = onDelete,
+                        contentDescription = "حذف پیش‌نویس",
+                        size = 40.dp,
+                        tint = colors.danger,
+                        background = colors.dangerSoft
+                    )
+                }
             }
-        }
         }
     }
 }
@@ -1137,12 +1413,15 @@ private fun IssuedInvoiceRow(state: AppState, invoice: ServerInvoice, onClick: (
                 fromX = Motion.SlideOffset.dp
             )
             .bouncyClick(onClick = onClick),
-        shape = RoundedCornerShape(Dimens.RadiusControl)
+        shape = RoundedCornerShape(18.dp),
+        containerColor = colors.surface,
+        borderColor = colors.border,
+        elevation = 0.dp
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconTile(
                 icon = DropIcons.History,
-                size = 33.dp,
+                size = 38.dp,
                 iconSize = 17.dp
             )
             Spacer(modifier = Modifier.width(10.dp))
@@ -1285,8 +1564,8 @@ private fun IssuedInvoiceRow(state: AppState, invoice: ServerInvoice, onClick: (
 }
 
 /**
- * نوار «بارکدخوان رومیزی»: یک تاگل کوچک + یک فیلد همیشه focus‌شده که
- * بارکدخوان بلوتوث/HID مستقیم در آن می‌نویسد. با هر Enter یک `submitBarcode`
+ * نوار «بارکدخوان رومیزی»: یک تاگل کوچک + یک فیلد که هنگام فعال‌سازی فوکوس
+ * می‌گیرد و بارکدخوان بلوتوث/HID مستقیم در آن می‌نویسد. با هر Enter یک `submitBarcode`
  * صدا زده می‌شود و فیلد پاک می‌گردد، درست مثل صندوق فروشگاهی.
  */
 @Composable
@@ -1357,14 +1636,7 @@ private fun QuickScanBar(state: AppState, locked: Boolean) {
                         keyboardType = androidx.compose.ui.text.input.KeyboardType.Text,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .focusRequester(focusRequester)
-                            .onFocusChanged { fs ->
-                                // اگر focus را از دست داد (مثلاً روی دکمه زده شد)
-                                // دوباره focus را برگردان تا اسکن بعدی هم برسد.
-                                if (!fs.isFocused && state.quickScanMode && !locked) {
-                                    focusRequester.requestFocus()
-                                }
-                            },
+                            .focusRequester(focusRequester),
                         onDone = {
                             val raw = code.trim()
                             if (raw.isNotBlank()) {
@@ -1443,42 +1715,41 @@ private fun CustomerDebtBanner(
     }
 }
 
-/** فهرست کوتاه ۵ بدهکار بزرگ انتهای صفحه فاکتور */
+/** پنج بدهکار بزرگ در یک کارت فشرده برای دسترسی سریع به مشتری. */
 @Composable
 private fun TopDebtorsCard(
     debtors: List<Pair<com.hydro.salimvand.data.Customer, Long>>,
     onPick: (com.hydro.salimvand.data.Customer) -> Unit
 ) {
     val colors = LocalAppColors.current
-    AppCard(modifier = Modifier.fillMaxWidth()) {
-        Text(
-            text = "بدهکاران برتر",
-            style = MaterialTheme.typography.titleSmall,
-            color = colors.text
-        )
-        Spacer(modifier = Modifier.height(2.dp))
-        Text(
-            text = "برای صدور فاکتور جدید و یادآوری بدهی روی نام بزنید.",
-            style = MaterialTheme.typography.labelSmall,
-            color = colors.text3
-        )
-        Spacer(modifier = Modifier.height(10.dp))
+    InvoiceSectionCard(
+        title = "بدهکاران برتر",
+        subtitle = "برای یادآوری بدهی، مشتری را انتخاب کنید",
+        icon = DropIcons.Warning
+    ) {
         debtors.forEachIndexed { index, (customer, debt) ->
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(Dimens.RadiusBadge))
-                    .bouncyClick(scale = 0.9f) { onPick(customer) }
-                    .padding(horizontal = 4.dp, vertical = 6.dp),
+                    .clip(RoundedCornerShape(Dimens.RadiusControl))
+                    .bouncyClick(scale = 0.97f) { onPick(customer) }
+                    .padding(vertical = 7.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(9.dp)
             ) {
-                Text(
-                    text = "${index + 1}.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.text3,
-                    modifier = Modifier.width(22.dp)
-                )
+                Box(
+                    modifier = Modifier
+                        .size(25.dp)
+                        .clip(CircleShape)
+                        .background(colors.dangerSoft),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = (index + 1).fa(),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.danger
+                    )
+                }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = customer.name.ifBlank { "بدون نام" },
@@ -1489,7 +1760,7 @@ private fun TopDebtorsCard(
                     )
                     if (customer.phone.isNotBlank()) {
                         Text(
-                            text = customer.phone,
+                            text = customer.phone.fa(),
                             style = MaterialTheme.typography.labelSmall,
                             color = colors.text3
                         )
@@ -1502,78 +1773,77 @@ private fun TopDebtorsCard(
                 )
             }
             if (index < debtors.lastIndex) {
-                Spacer(modifier = Modifier.height(2.dp))
-                AppDivider(modifier = Modifier.padding(start = 26.dp))
-                Spacer(modifier = Modifier.height(2.dp))
+                AppDivider(color = colors.border)
             }
         }
     }
 }
 
-/** کارت درصد تخفیف کل فاکتور — دقیقاً مشابه پنل وب */
 @Composable
 private fun DiscountCard(state: AppState, locked: Boolean) {
     val colors = LocalAppColors.current
-    if (state.cart.isEmpty()) return // بدون قلم، تخفیف معنی ندارد
+    if (state.cart.isEmpty()) return
     var percentText by remember(state.invoiceDiscountPercent) {
         mutableStateOf(
             if (state.invoiceDiscountPercent > 0) state.invoiceDiscountPercent.toString() else ""
         )
     }
-    AppCard(modifier = Modifier.fillMaxWidth()) {
-        Text(
-            text = "تخفیف کل فاکتور",
-            style = MaterialTheme.typography.labelMedium,
-            color = colors.text2
-        )
-        Spacer(modifier = Modifier.height(8.dp))
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "تخفیف کل فاکتور",
+                style = MaterialTheme.typography.labelMedium,
+                color = colors.text2,
+                modifier = Modifier.weight(1f)
+            )
+            if (state.cartDiscountRial > 0L) {
+                InfoPill(
+                    text = "-${state.cartDiscountRial.moneyRial()} تومان",
+                    tint = colors.ok,
+                    background = colors.okSoft
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(9.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Box(modifier = Modifier.weight(1f)) {
-                AppTextField(
-                    value = percentText,
-                    onValueChange = { raw ->
-                        val digits = raw.normalizeDigits().filter(Char::isDigit)
-                        val parsed = digits.toIntOrNull() ?: 0
-                        val clamped = parsed.coerceIn(0, 100)
-                        percentText = if (clamped == 0) "" else clamped.toString()
-                        state.invoiceDiscountPercent = clamped
-                    },
-                    placeholder = "0",
-                    label = "درصد تخفیف (۰ تا ۱۰۰)",
-                    enabled = !locked,
-                    keyboardType = androidx.compose.ui.text.input.KeyboardType.Number
-                )
-            }
+            AppTextField(
+                value = percentText,
+                onValueChange = { raw ->
+                    val digits = raw.normalizeDigits().filter(Char::isDigit)
+                    val parsed = digits.toIntOrNull() ?: 0
+                    val clamped = parsed.coerceIn(0, 100)
+                    percentText = if (clamped == 0) "" else clamped.toString()
+                    state.invoiceDiscountPercent = clamped
+                },
+                placeholder = "بدون تخفیف",
+                label = "درصد تخفیف (۰ تا ۱۰۰)",
+                enabled = !locked,
+                keyboardType = androidx.compose.ui.text.input.KeyboardType.Number,
+                modifier = Modifier.weight(1f)
+            )
             Text(
                 text = "٪",
                 style = MaterialTheme.typography.titleMedium,
-                color = colors.text2
-            )
-        }
-        if (state.cartDiscountRial > 0L) {
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                text = "مبلغ تخفیف: ${state.cartDiscountRial.moneyRial()} تومان",
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.ok
+                color = colors.text2,
+                modifier = Modifier.padding(bottom = 10.dp)
             )
         }
     }
 }
 
-/** کارت خلاصهٔ مبالغ فاکتور پیش از ثبت: جمع اقلام، تخفیف و مبلغ نهایی */
+/** خلاصهٔ مبالغ داخل کارت بررسی؛ عدد نهایی با یک پنل روشن جدا می‌شود. */
 @Composable
 private fun InvoiceTotalsCard(state: AppState) {
     val colors = LocalAppColors.current
     if (state.cart.isEmpty()) return
-    AppCard(
-        modifier = Modifier.fillMaxWidth(),
-        containerColor = colors.surface2
-    ) {
+    Column(modifier = Modifier.fillMaxWidth()) {
         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 text = "جمع اقلام (${state.cartCount.num()} قلم)",
@@ -1588,7 +1858,7 @@ private fun InvoiceTotalsCard(state: AppState) {
             )
         }
         if (state.cartDiscountRial > 0L) {
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(8.dp))
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = "تخفیف (${state.invoiceDiscountPercent.num()}٪)",
@@ -1603,21 +1873,38 @@ private fun InvoiceTotalsCard(state: AppState) {
                 )
             }
         }
-        Spacer(modifier = Modifier.height(4.dp))
-        AppDivider()
-        Spacer(modifier = Modifier.height(4.dp))
-        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = "مبلغ نهایی",
-                style = MaterialTheme.typography.titleMedium,
-                color = colors.text,
-                modifier = Modifier.weight(1f)
-            )
-            Text(
-                text = "${state.cartTotal.moneyRial()} تومان",
-                style = MaterialTheme.typography.titleLarge,
-                color = colors.brand300
-            )
+        Spacer(modifier = Modifier.height(12.dp))
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(colors.brand50)
+                .padding(14.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "مبلغ نهایی قابل ثبت",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colors.brand700
+                    )
+                    Text(
+                        text = "پس از اعمال تخفیف",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.text3
+                    )
+                }
+                Text(
+                    text = "${state.cartTotal.moneyRial()} تومان",
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                    color = colors.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     }
 }

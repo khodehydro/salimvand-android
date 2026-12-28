@@ -3,6 +3,8 @@ package com.hydro.salimvand.ui.components
 import android.os.Build
 import android.view.View
 import android.view.Window
+import androidx.activity.OnBackPressedCallback
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import com.hydro.salimvand.ui.icons.DropIcons
 
 import androidx.compose.animation.AnimatedVisibility
@@ -47,6 +49,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -74,6 +77,7 @@ import com.hydro.salimvand.ui.theme.LocalAppColors
 import com.hydro.salimvand.ui.theme.Motion
 import com.hydro.salimvand.ui.theme.Zeynx
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /** نشان وضعیت یک عملیات — معادل SyncStatusBadge در نقشهٔ راه */
 @Composable
@@ -220,9 +224,9 @@ fun AppSheet(
     )
 
     ModalBottomSheet(
-        // Material's predictive-back dialog can retain its initial callback on
-        // Android 13+. Always use the latest owner callback; AppRoot also guards
-        // the non-idempotent InvoiceReturn submission.
+        // Keep the latest callback for scrim/swipe dismissal; AppRoot also
+        // guards the non-idempotent InvoiceReturn submission. Back is handled
+        // in this dialog's own dispatcher below.
         onDismissRequest = { dismissRequest.value() },
         // Do not put heightIn here: Material uses the incoming constraints for
         // its Hidden/Expanded anchors, and a 600dp outer cap would make those
@@ -252,10 +256,46 @@ fun AppSheet(
         // safe-drawing inset is applied inside the 600dp content cap. In
         // fitContent mode the same inset is applied without imposing that cap.
         contentWindowInsets = { WindowInsets(0) },
+        // Material has a separate predictive-back callback on Android 13+.
+        // Disable that callback and handle back in this dialog's dispatcher so
+        // a focused text field can consume the first press and then continue
+        // to the sheet/stage handler. Swipe and scrim still use SheetState's
+        // confirmValueChange guard below.
         properties = ModalBottomSheetProperties(
-            shouldDismissOnBackPress = dismissEnabled
+            shouldDismissOnBackPress = false
         )
     ) {
+        val sheetScope = rememberCoroutineScope()
+        val sheetDispatcherOwner = LocalOnBackPressedDispatcherOwner.current
+        val sheetBackCallback = remember(sheetDispatcherOwner, sheetState) {
+            object : OnBackPressedCallback(false) {
+                override fun handleOnBackPressed() {
+                    if (!dismissEnabledState.value ||
+                        sheetState.targetValue == SheetValue.Hidden
+                    ) return
+                    sheetScope.launch { sheetState.hide() }.invokeOnCompletion {
+                        if (!sheetState.isVisible) {
+                            dismissRequest.value()
+                        }
+                    }
+                }
+            }
+        }
+        SideEffect {
+            // SheetState.targetValue is not a composition-state contract. Keep
+            // the callback enabled for the sheet's lifetime and guard Hidden
+            // inside handleOnBackPressed instead of missing the initial show.
+            sheetBackCallback.isEnabled = dismissEnabledState.value
+        }
+        DisposableEffect(sheetDispatcherOwner, sheetBackCallback) {
+            // ModalBottomSheet gives its content the Activity lifecycle but the
+            // Dialog dispatcher. Register with the dispatcher's own owner so
+            // the callback is active in the correct window.
+            sheetDispatcherOwner?.let { owner ->
+                owner.onBackPressedDispatcher.addCallback(owner, sheetBackCallback)
+            }
+            onDispose { sheetBackCallback.remove() }
+        }
         KeepSheetWindowEdgeToEdge(colors.background)
         Column(
             modifier = Modifier
