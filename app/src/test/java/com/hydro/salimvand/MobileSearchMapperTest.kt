@@ -6,8 +6,10 @@ import com.hydro.salimvand.data.remote.EntityMapper
 import com.hydro.salimvand.data.remote.MobileBrandRef
 import com.hydro.salimvand.data.remote.MobileCategoryRef
 import com.hydro.salimvand.data.remote.MobileInventoryItem
+import com.hydro.salimvand.data.remote.MobileLocationRef
 import com.hydro.salimvand.data.remote.MobileProduct
 import com.hydro.salimvand.data.remote.MobileProductImage
+import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -177,5 +179,70 @@ class MobileSearchMapperTest {
         val named = EntityMapper.mobileProduct(product(), now = 1000L)
         assertTrue(named.id.isNotBlank() && named.name.isNotBlank())
         assertEquals("", blank.shelf)
+    }
+
+    @Test
+    fun `matched item supplies placement while product price stays authoritative`() {
+        val allItemsItem = MobileInventoryItem(
+            id = "item-all",
+            barcode = "000",
+            salePrice = "1000000",
+            brand = MobileBrandRef(id = "b1", name = "برند اول")
+        )
+        val matched = MobileInventoryItem(
+            id = "item-matched",
+            barcode = "626000000000042",
+            salePrice = "9000000",
+            purchasePrice = "8000000",
+            brand = MobileBrandRef(id = "b2", name = "برند دوم"),
+            locationId = "location-2",
+            basketId = "basket-2",
+            location = MobileLocationRef(
+                id = "location-2", code = "A2", name = "قفسهٔ دوم", type = "shelf"
+            ),
+            basket = MobileLocationRef(id = "basket-2", code = "B2", name = "سبد دوم")
+        )
+        val raw = product(items = listOf(allItemsItem)).copy(
+            price = "1500000",
+            matchedItems = listOf(matched)
+        )
+
+        val entity = EntityMapper.mobileProduct(raw, now = 1000L)
+        val view = EntityMapper.productView(entity)
+
+        assertEquals("item-matched", entity.itemId)
+        assertEquals("برند دوم", entity.brand)
+        assertEquals("قفسهٔ دوم", entity.shelf)
+        assertEquals("سبد دوم", entity.basket)
+        assertEquals("location-2", entity.locationId)
+        assertEquals("basket-2", entity.basketId)
+        assertEquals("location-2", view.locationId)
+        // matchedItems نمایش قلم مرتبط است، نه جایگزین price محصول.
+        assertEquals(1500000L, entity.sellPrice)
+        assertEquals(8000000L, entity.buyPrice)
+    }
+
+    @Test
+    fun `additive placement fields decode and unknown fields are ignored`() {
+        val decoded = Json { ignoreUnknownKeys = true }.decodeFromString(
+            MobileProduct.serializer(),
+            """
+                {
+                  "id": "p-1",
+                  "name": "کالا",
+                  "items": [],
+                  "matchedItems": [{
+                    "id": "item-1",
+                    "locationId": "location-1",
+                    "location": {"id": "location-1", "name": "قفسه", "type": "shelf"}
+                  }],
+                  "futureServerField": true
+                }
+            """.trimIndent()
+        )
+
+        assertEquals(1, decoded.matchedItems.size)
+        assertEquals("location-1", decoded.matchedItems.first().locationId)
+        assertEquals("قفسه", decoded.matchedItems.first().location?.name)
     }
 }

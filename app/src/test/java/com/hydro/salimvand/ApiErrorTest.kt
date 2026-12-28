@@ -24,6 +24,15 @@ class ApiErrorTest {
     }
 
     @Test
+    fun `پیام‌های آرایه‌ای اعتبارسنجی سرور هم به فارسی نمایش داده می‌شوند`() {
+        val e = ApiException(
+            400,
+            """{"statusCode":400,"message":["نام دسته الزامی است","کد دسته تکراری است"]}"""
+        )
+        assertEquals("نام دسته الزامی است، کد دسته تکراری است", e.serverMessage())
+    }
+
+    @Test
     fun `بدنهٔ غیر JSON رشتهٔ خالی می‌دهد تا پیام پیش‌فرض فارسی نمایش داده شود`() {
         val e = ApiException(500, "Internal Server Error")
         assertEquals("", e.serverMessage())

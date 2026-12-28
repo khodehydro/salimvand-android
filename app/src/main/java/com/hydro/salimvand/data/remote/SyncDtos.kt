@@ -74,6 +74,17 @@ data class UserDto(
     val displayName: String get() = name.ifBlank { username }
 }
 
+// ---------- پوشش استاندارد پاسخ ----------
+
+/** envelope مشترک سرور؛ data می‌تواند object یا array باشد. */
+@Serializable
+data class ApiEnvelope<T>(
+    val ok: Boolean = true,
+    val data: T? = null,
+    val hasMore: Boolean = false,
+    val nextCursor: String? = null
+)
+
 // ---------- بوت‌استرپ ----------
 
 @Serializable
@@ -91,12 +102,33 @@ data class BootstrapData(
 )
 
 @Serializable
+data class CategoryCreateRequest(
+    val name: String,
+    val code: String,
+    val parentId: String? = null,
+    val sort: Int? = null
+)
+
+@Serializable
+data class BrandCreateRequest(val name: String)
+
+@Serializable
+data class SupplierCreateRequest(
+    val name: String,
+    val mobile: String? = null,
+    val phone: String? = null
+)
+
+@Serializable
 data class CategoryDto(
     val id: String = "",
     val name: String = "",
     val icon: String? = null,
     val updatedAt: String? = null,
-    val deletedAt: String? = null
+    val deletedAt: String? = null,
+    val code: String? = null,
+    val parentId: String? = null,
+    val sort: Int? = null
 )
 
 @Serializable

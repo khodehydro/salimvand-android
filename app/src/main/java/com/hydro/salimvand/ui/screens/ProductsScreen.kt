@@ -12,6 +12,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.animation.core.TwoWayConverter
 import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -24,11 +26,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -36,12 +35,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -55,8 +56,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -80,16 +81,22 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import androidx.core.content.ContextCompat
 import coil.compose.AsyncImage
+import com.hydro.salimvand.data.Brand
 import com.hydro.salimvand.data.Category
 import com.hydro.salimvand.data.InventorySummary
 import com.hydro.salimvand.data.Product
+import com.hydro.salimvand.data.Shelf
 import com.hydro.salimvand.data.ProductSort
 import com.hydro.salimvand.data.StockFilter
 import com.hydro.salimvand.data.StockMode
+import com.hydro.salimvand.data.remote.MobileProductSearchCriteria
+import com.hydro.salimvand.data.remote.MobileProductSearchContract
 import com.hydro.salimvand.data.search.FaSearch
 import com.hydro.salimvand.data.voice.VoiceProductMatcher
 import com.hydro.salimvand.data.voice.VoiceSearchQuery
@@ -99,10 +106,15 @@ import com.hydro.salimvand.state.AppState
 import com.hydro.salimvand.state.AuthState
 import com.hydro.salimvand.ui.components.AppHeader
 import com.hydro.salimvand.ui.components.AppCard
-import com.hydro.salimvand.ui.components.AppDivider
-import com.hydro.salimvand.ui.components.AppFilterChip
 import com.hydro.salimvand.ui.components.AppSearchField
+import com.hydro.salimvand.ui.components.ClearFiltersBar
+import com.hydro.salimvand.ui.components.ProductFilterDialog
+import com.hydro.salimvand.ui.components.ProductFilterOption
+import com.hydro.salimvand.ui.components.ProductFilterSelection
+import com.hydro.salimvand.ui.components.ShineOverlay
 import com.hydro.salimvand.ui.components.EmptyState
+import com.hydro.salimvand.ui.components.OneShotEntranceRegistry
+import com.hydro.salimvand.ui.components.rememberHeroBlobProgress
 import com.hydro.salimvand.ui.components.InfoPill
 import com.hydro.salimvand.ui.components.HeroPill
 import com.hydro.salimvand.ui.components.QuickActionTile
@@ -115,10 +127,10 @@ import com.hydro.salimvand.ui.components.webEnter
 import com.hydro.salimvand.ui.icons.categoryIcon
 import com.hydro.salimvand.ui.theme.Dimens
 import com.hydro.salimvand.ui.theme.LocalAppColors
+import com.hydro.salimvand.ui.theme.LocalFastDemo
 import com.hydro.salimvand.ui.theme.Motion
 import com.hydro.salimvand.ui.theme.Zeynx
-import com.hydro.salimvand.ui.components.ViewAllPill
-import com.hydro.salimvand.ui.voice.VoiceSearchController
+import com.hydro.salimvand.ui.voice.VoiceSearchSession
 import com.hydro.salimvand.util.fa
 import com.hydro.salimvand.util.moneyRial
 import com.hydro.salimvand.util.normalizeDigits
@@ -132,141 +144,248 @@ private data class VoiceFilterProducts(
 )
 
 /** تب ۱: محصولات و موجودی */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun ProductsScreen(state: AppState, listState: LazyListState) {
+fun ProductsScreen(
+    state: AppState,
+    listState: LazyListState,
+    voiceSession: VoiceSearchSession
+) {
     var query by rememberSaveable { mutableStateOf("") }
     var categoryId by rememberSaveable { mutableStateOf("all") }
     var stockFilter by rememberSaveable { mutableStateOf(StockFilter.ALL) }
     var shelfFilter by rememberSaveable { mutableStateOf("all") }
-    var shelfFilterVisible by rememberSaveable { mutableStateOf(false) }
     var brandFilter by rememberSaveable { mutableStateOf("all") }
-    var brandFilterVisible by rememberSaveable { mutableStateOf(false) }
+    var nameFilter by rememberSaveable { mutableStateOf("") }
+    var minPriceToman by rememberSaveable { mutableStateOf("") }
+    var maxPriceToman by rememberSaveable { mutableStateOf("") }
     var sort by rememberSaveable { mutableStateOf(ProductSort.NAME) }
+    /** sort فقط بعد از Apply دیالوگ صریح می‌شود؛ سرچ ساده relevance سرور را نگه می‌دارد. */
+    var sortExplicit by rememberSaveable { mutableStateOf(false) }
+    var filterDialogVisible by rememberSaveable { mutableStateOf(false) }
     /** عبارت جست‌وجوی صوتی (پاک‌شده با پارسر فارسی)؛ null یعنی جست‌وجوی صوتی فعال نیست */
     var voiceQuery by rememberSaveable { mutableStateOf<String?>(null) }
-    var voiceListening by remember { mutableStateOf(false) }
-    var voicePartial by remember { mutableStateOf("") }
-    var voiceError by remember { mutableStateOf<String?>(null) }
+    val voiceListening = voiceSession.listening
+    val voicePartial = voiceSession.partial
+    val voiceError = voiceSession.error
 
     val colors = LocalAppColors.current
     val context = LocalContext.current
-
-    // میکروفون سرچ‌باکس: یک عبارت می‌شنود و همان را در فیلد جست‌وجو می‌گذارد
-    val voiceController = remember {
-        VoiceSearchController(
-            context,
-            object : VoiceSearchController.Listener {
-                override fun onListeningChanged(listening: Boolean) {
-                    voiceListening = listening
-                    if (!listening) voicePartial = ""
-                }
-
-                override fun onPartial(text: String) {
-                    voicePartial = text
-                }
-
-                override fun onResult(text: String) {
-                    voiceError = null
-                    voicePartial = ""
-                    val phrase = VoiceSearchQuery.phrase(text)
-                    if (phrase.isBlank()) {
-                        voiceError = "چیزی برای جست‌وجو تشخیص داده نشد؛ دوباره بگویید."
-                        return
-                    }
-                    query = phrase
-                    voiceQuery = phrase
-                }
-
-                override fun onError(message: String) {
-                    voicePartial = ""
-                    voiceError = message
-                }
-            }
-        )
-    }
-    DisposableEffect(Unit) {
-        onDispose { voiceController.release() }
-    }
 
     val micPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
         if (granted) {
-            voiceController.start()
+            voiceSession.start()
         } else {
-            voiceError = "بدون دسترسی میکروفون، جست‌وجوی صوتی ممکن نیست."
+            voiceSession.showError("بدون دسترسی میکروفون، جست‌وجوی صوتی ممکن نیست.")
         }
     }
 
     fun toggleVoiceSearch() {
-        if (voiceListening) {
-            voiceController.stop()
+        if (voiceSession.listening) {
+            voiceSession.stop()
             return
         }
-        voiceError = null
-        if (!voiceController.available) {
-            voiceError = "تشخیص گفتار روی این دستگاه در دسترس نیست."
+        voiceSession.clearError()
+        if (!voiceSession.available) {
+            voiceSession.showError("تشخیص گفتار روی این دستگاه در دسترس نیست.")
             return
         }
         val granted = ContextCompat.checkSelfPermission(
             context, Manifest.permission.RECORD_AUDIO
         ) == PackageManager.PERMISSION_GRANTED
-        if (granted) voiceController.start() else micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        if (granted) voiceSession.start() else micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
     }
 
+    // نتیجهٔ مشترک ناوبری/سرچ‌باکس؛ اگر تب محصولات در حال حاضر compose نباشد هم محفوظ می‌ماند.
+    LaunchedEffect(voiceSession.result) {
+        val text = voiceSession.result ?: return@LaunchedEffect
+        voiceSession.clearResult()
+        val phrase = VoiceSearchQuery.phrase(text)
+        if (phrase.isBlank()) {
+            voiceSession.showError("چیزی برای جست‌وجو تشخیص داده نشد؛ دوباره بگویید.")
+            return@LaunchedEffect
+        }
+        query = phrase
+        voiceQuery = phrase
+    }
+
+    /** پاک‌کردن همهٔ محدودیت‌ها؛ همین عمل از ردیف فیلتر و dialog در دسترس است. */
+    fun clearProductFilters() {
+        categoryId = "all"
+        stockFilter = StockFilter.ALL
+        shelfFilter = "all"
+        brandFilter = "all"
+        nameFilter = ""
+        minPriceToman = ""
+        maxPriceToman = ""
+        sort = ProductSort.NAME
+        sortExplicit = false
+        voiceQuery = null
+        query = ""
+        filterDialogVisible = false
+    }
+
+    val hasActiveFilters = categoryId != "all" ||
+        stockFilter != StockFilter.ALL ||
+        shelfFilter != "all" ||
+        brandFilter != "all" ||
+        nameFilter.isNotBlank() ||
+        minPriceToman.isNotBlank() ||
+        maxPriceToman.isNotBlank() ||
+        sortExplicit || sort != ProductSort.NAME ||
+        query.isNotBlank() ||
+        voiceQuery != null
+
     // آمار انبار یک بار پس از آماده شدن داده گرفته می‌شود
-    LaunchedEffect(state.dataLoaded) {
+    LaunchedEffect(state.dataLoaded, state.isRefreshing, state.inventorySummarySettled, state.inventorySummary) {
         if (state.dataLoaded && state.inventorySummary == null &&
+            !state.inventorySummarySettled && !state.isRefreshing &&
             state.authState == AuthState.LOGGED_IN
         ) {
             state.loadSummary()
         }
     }
 
-    // جست‌وجوی هوشمند سرور (قرارداد docs/android-product-search-guide): مکث
-    // تایپ ۳۰۰ms داخل خود state مدیریت می‌شود؛ آفلاین/خطا → فیلتر محلی روی کش.
-    LaunchedEffect(query) {
-        val q = query.normalizeDigits().trim()
-        // دست‌کاری دستی عبارت (نه نتیجهٔ صوتی) حالت جست‌وجوی صوتی را تمام می‌کند
-        if (voiceQuery != null && q != voiceQuery) voiceQuery = null
-        state.searchMobileProducts(q)
-    }
-
-    // بخش فیلتر روی Main thread اجرا می‌شود. نسخهٔ قبلی در حلقهٔ تک‌تک محصول‌ها
-    // کل فهرست قفسه‌ها را filter می‌کرد؛ برای کاتالوگ بزرگ، لود و اسکرول را سنگین
-    // می‌کرد. lookup قفسه یک‌بار ساخته می‌شود و سپس membership آن O(1) است.
-    val q = query.normalizeDigits().trim()
-    // نتایج آنلاین فقط وقتی نمایش داده می‌شوند که به همین عبارت تعلق داشته باشند؛
-    // در غیر این صورت (مکث debounce، خطا یا آفلاین) کش محلی فیلتر می‌شود.
-    val serverActive = q.isNotEmpty() &&
-        state.mobileSearchQuery == q &&
-        !state.mobileSearchFromCache
-
+    val q = query.normalizeDigits().trim().take(100)
     val shelvesSnapshot = state.shelves.toList()
+    val brandsSnapshot = state.brands.toList()
     val categoriesSnapshot = state.categories.toList()
     val categoriesById = remember(categoriesSnapshot) { categoriesSnapshot.associateBy(Category::id) }
+    // فقط دسته‌هایی در فیلتر نمایش داده می‌شوند که دست‌کم یک محصول برایشان ثبت شده است.
+    // نتایج سرور نیز در نظر گرفته می‌شوند تا فهرست فیلتر از کش محلی ناقص نماند.
+    val filterCategoryIds = remember(state.products, state.serverProducts) {
+        (state.products + state.serverProducts)
+            .map { it.categoryId }
+            .filter { it.isNotBlank() }
+            .toSet()
+    }
+    val filterCategories = remember(categoriesSnapshot, filterCategoryIds) {
+        categoriesSnapshot
+            .filter { it.id != "all" && it.id.isNotBlank() && it.id in filterCategoryIds }
+            .map { ProductFilterOption(value = it.id, label = it.name) }
+    }
+
+    // انتخابِ سرور با id است؛ مقدار demo/قدیمی (کد یا نام) فقط fallback محلی دارد.
+    val selectedShelf = shelvesSnapshot.firstOrNull { shelf ->
+        shelfFilter != "all" &&
+            (shelf.id == shelfFilter || shelf.key == shelfFilter ||
+                shelf.code == shelfFilter || shelf.name == shelfFilter)
+    }
+    val selectedBrand: Brand? = brandsSnapshot.firstOrNull { brand ->
+        brandFilter != "all" && (brand.id == brandFilter || brand.name == brandFilter)
+    }
+    val minPriceRial = MobileProductSearchContract.tomanToRial(minPriceToman)
+    val maxPriceRial = MobileProductSearchContract.tomanToRial(maxPriceToman)
+    val invalidPriceInput = (minPriceToman.isNotBlank() && minPriceRial == null) ||
+        (maxPriceToman.isNotBlank() && maxPriceRial == null)
+    val minPriceValue = minPriceRial?.toLongOrNull()
+    val maxPriceValue = maxPriceRial?.toLongOrNull()
+    val invalidPriceRange = minPriceValue != null && maxPriceValue != null &&
+        minPriceValue > maxPriceValue
+    val serverEligible = categoryId == "all" ||
+        (state.categoriesFromServer && MobileProductSearchContract.isServerId(categoryId))
+    val shelfEligible = shelfFilter == "all" ||
+        MobileProductSearchContract.isServerId(selectedShelf?.id)
+    val brandEligible = brandFilter == "all" ||
+        MobileProductSearchContract.isServerId(selectedBrand?.id)
+    val canSearchServer = serverEligible && shelfEligible && brandEligible &&
+        !invalidPriceInput && !invalidPriceRange
+    val searchCriteria = MobileProductSearchCriteria(
+        query = q,
+        categoryId = categoryId.takeIf { it != "all" && state.categoriesFromServer },
+        brandId = selectedBrand?.id?.takeIf { it.isNotBlank() },
+        locationId = selectedShelf?.id?.takeIf { it.isNotBlank() },
+        stock = stockFilter,
+        nameQuery = nameFilter,
+        minPriceRial = minPriceRial,
+        maxPriceRial = maxPriceRial,
+        sort = if (sortExplicit) sort else null
+    ).normalized()
+
+    LaunchedEffect(query) {
+        // دست‌کاری دستی عبارت (نه نتیجهٔ صوتی) حالت جست‌وجوی صوتی را تمام می‌کند
+        if (voiceQuery != null && q != voiceQuery) voiceQuery = null
+    }
+    LaunchedEffect(searchCriteria, canSearchServer) {
+        if (canSearchServer) state.searchMobileProducts(searchCriteria)
+        else state.clearMobileSearch()
+    }
+
+    // پاسخ آنلاین فقط برای همین criteria و بعد از پاسخ واقعی معتبر است؛ q خالی
+    // هم می‌تواند نتیجهٔ فیلترشده و صفحه‌بندی‌شدهٔ سرور باشد.
+    val serverActive = canSearchServer &&
+        state.mobileSearchReady &&
+        state.mobileSearchCriteria == searchCriteria &&
+        !state.mobileSearchFromCache
     val filterResult = remember(
         state.products,
         state.serverProducts,
         shelvesSnapshot,
+        brandsSnapshot,
+        canSearchServer,
         serverActive,
         q,
         categoryId,
         stockFilter,
         shelfFilter,
         brandFilter,
+        nameFilter,
+        minPriceToman,
+        maxPriceToman,
         sort,
         voiceQuery
     ) {
+        // نتایج سرور از قبل فیلتر و مرتب‌سازی سراسری شده‌اند؛ اعمال دوبارهٔ فیلتر
+        // محلی روی صفحات بارگذاری‌شده، total و ترتیب را خراب می‌کند.
+        if (serverActive) {
+            return@remember VoiceFilterProducts(state.serverProducts, relaxed = false)
+        }
         val spoken = voiceQuery
-        val matchingShelfValues = if (shelfFilter == "all") {
-            emptySet()
+        val matchingLocations = if (shelfFilter == "all") {
+            emptyList()
         } else {
-            shelvesSnapshot.asSequence()
-                .filter { it.code == shelfFilter || it.name == shelfFilter }
-                .flatMap { sequenceOf(it.code, it.name) }
-                .filter { it.isNotBlank() }
-                .toSet()
+            val root = selectedShelf
+            if (root == null) {
+                emptyList()
+            } else {
+                val locations = mutableListOf(root)
+                if (root.id.isNotBlank() && !root.isBasket) {
+                    val ids = mutableSetOf(root.id)
+                    var changed = true
+                    while (changed) {
+                        changed = false
+                        shelvesSnapshot.forEach { candidate ->
+                            if (candidate !in locations && candidate.id.isNotBlank() &&
+                                candidate.parentId in ids
+                            ) {
+                                locations += candidate
+                                ids += candidate.id
+                                changed = true
+                            }
+                        }
+                    }
+                }
+                locations
+            }
+        }
+        val matchingLocationIds = buildSet {
+            if (selectedShelf == null) add(shelfFilter)
+            matchingLocations.map { it.id }.filter { it.isNotBlank() }.forEach { add(it) }
+        }
+        val matchingShelfValues = buildSet {
+            if (selectedShelf == null) add(shelfFilter)
+            matchingLocations.forEach { location ->
+                listOf(location.code, location.name, location.key)
+                    .filter { it.isNotBlank() }.forEach { add(it) }
+            }
+        }
+        val matchingBrandValues = buildSet {
+            if (brandFilter != "all") {
+                add(brandFilter)
+                selectedBrand?.name?.takeIf { it.isNotBlank() }?.let { add(it) }
+            }
         }
         // جست‌وجوی صوتی مثل جست‌وجوی دستی است: **همهٔ** واژه‌های گفته‌شده باید در
         // کالا باشند («شمع پژو» یعنی شمع‌های پژو، نه هر کالای پژو). فقط اگر با
@@ -303,43 +422,77 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
             }
         }
         val voiceList = voiceMatch?.products
-        val list = voiceList ?: if (serverActive) {
-            // نتایج آنلاین موتور جست‌وجوی سرور — در بخش ۳ راهنما ترتیب همان رتبه‌بندی است
-            state.serverProducts
-        } else {
-            // حالت آفلاین/خطا: همان قرارداد توکنی سرور روی کش محلی اجرا می‌شود
-            // (هر توکن باید جایی در نام/کد/شماره فنی/بارکد/برند باشد).
+        val baseList = voiceList ?: run {
+            // حالت آفلاین/خطا یا انتخاب صرفاً محلی: همان قرارداد توکنی سرور روی کش.
             state.products.filter { product ->
-                val matchesQuery = q.isEmpty() || FaSearch.matchesAllTokens(
+                q.isEmpty() || FaSearch.matchesAllTokens(
                     q, product.name, product.code, product.partNumber, product.barcode,
                     product.brand, product.shelf, product.basket
                 )
-                val matchesCategory = categoryId == "all" || product.categoryId == categoryId
-                val matchesBrand = brandFilter == "all" || product.brand == brandFilter
-                val matchesStock = when (stockFilter) {
-                    StockFilter.ALL -> true
-                    StockFilter.LOW -> product.stock > 0 && product.stock <= product.minStock
-                    StockFilter.OUT -> product.stock <= 0
-                }
-                val matchesShelf = shelfFilter == "all" ||
-                    product.shelf == shelfFilter || product.shelf in matchingShelfValues
-                matchesQuery && matchesCategory && matchesBrand && matchesStock && matchesShelf
             }
         }
-        // وقتی نتایج آنلاین است، ترتیب همان رتبه‌بندی مرتبط‌سازی سرور می‌ماند؛
-        // در حالت صوتی ترتیب بر اساس میزان تطبیق با گفتهٔ کاربر است.
-        val ordered = if (spoken != null && !serverActive) {
+        // ورودی dialog به تومان است؛ دامین محصول ریال است و تبدیل فقط در این
+        // مقایسه انجام می‌شود. ورودی خالی یعنی آن حد اعمال نشده است.
+        val localMinPriceRial = MobileProductSearchContract.tomanToRial(minPriceToman)
+            ?.toLongOrNull()
+        val localMaxPriceRial = MobileProductSearchContract.tomanToRial(maxPriceToman)
+            ?.toLongOrNull()
+        val nameTokens = FaSearch.tokens(nameFilter)
+        val list = baseList.filter { product ->
+            val matchesCategory = categoryId == "all" || product.categoryId == categoryId
+            val matchesBrand = brandFilter == "all" || product.brand in matchingBrandValues
+            val matchesStock = when (stockFilter) {
+                StockFilter.ALL -> true
+                StockFilter.LOW -> product.stock > 0 && product.stock <= product.minStock
+                StockFilter.OUT -> product.stock <= 0
+            }
+            val matchesShelf = shelfFilter == "all" ||
+                product.locationId in matchingLocationIds ||
+                product.shelf in matchingShelfValues || product.basket in matchingShelfValues ||
+                product.warehouse in matchingShelfValues
+            val matchesName = nameFilter.isBlank() ||
+                (nameTokens.isNotEmpty() && FaSearch.matchesAllTokens(nameTokens, product.name))
+            val matchesPrice = (localMinPriceRial == null || product.sellPrice >= localMinPriceRial) &&
+                (localMaxPriceRial == null || product.sellPrice <= localMaxPriceRial)
+            matchesCategory && matchesBrand && matchesStock && matchesShelf &&
+                matchesName && matchesPrice
+        }
+        // در حالت صوتی تا وقتی کاربر مرتب‌سازی دیگری انتخاب نکرده، ترتیب
+        // میزان تطبیق با گفتهٔ کاربر باقی می‌ماند. نتایج آنلاین زودتر برگشته‌اند.
+        val ordered = if (spoken != null && sort == ProductSort.NAME) {
             list
         } else when (sort) {
-            ProductSort.NAME -> if (serverActive) list else list.sortedBy { it.name }
+            ProductSort.NAME -> list.sortedBy { it.name }
             ProductSort.STOCK -> list.sortedByDescending { it.stock }
+            ProductSort.STOCK_ASC -> list.sortedBy { it.stock }
             ProductSort.PRICE -> list.sortedByDescending { it.sellPrice }
+            ProductSort.PRICE_ASC -> list.sortedBy { it.sellPrice }
         }
         // relaxed بیرون از این بلوک لازم است، پس همراه نتیجه برگردانده می‌شود
         VoiceFilterProducts(products = ordered, relaxed = voiceMatch?.relaxed == true)
     }
 
     val filtered = filterResult.products
+    val productIndexById = remember(filtered) {
+        filtered.mapIndexed { index, product -> product.id to index }.toMap()
+    }
+    // stagger باید نسبت به ردیف‌های visible باشد، نه index مطلق محصول؛
+    // هنگام scroll سریع ردیف‌های با index بزرگ تا ۱.۵ ثانیه صبر نکنند.
+    val firstVisibleProductIndex by remember(listState, productIndexById) {
+        derivedStateOf {
+            listState.layoutInfo.visibleItemsInfo
+                .mapNotNull { item -> productIndexById[item.key] }
+                .minOrNull() ?: 0
+        }
+    }
+    // در مسیر سرور، total از خود سرور است؛ این پرچم فقط برای پیام حالت خالی است.
+    val serverFiltersActive = categoryId != "all" ||
+        stockFilter != StockFilter.ALL ||
+        shelfFilter != "all" ||
+        brandFilter != "all" ||
+        nameFilter.isNotBlank() ||
+        minPriceToman.isNotBlank() ||
+        maxPriceToman.isNotBlank()
 
     /** نتیجهٔ صوتی با اشتراک کامل واژه‌ها نبود و نزدیک‌ترین‌ها نشان داده می‌شوند */
     val voiceRelaxed = filterResult.relaxed
@@ -347,13 +500,19 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
     // پیش از این spinner حتی وقتی refresh خاموش بود نیز هر فریم composition کل
     // صفحهٔ محصولات را invalid می‌کرد. انیمیشن فقط هنگام refresh واقعی ساخته می‌شود.
     val refreshAngle = if (state.isRefreshing) RefreshSpinnerAngle() else 0f
-    // شش skeleton نباید شش infinite transition مستقل بسازند.
-    val skeletonAlpha = if (!state.dataLoaded) SkeletonPulseAlpha() else 0.5f
+    // شش skeleton نباید شش infinite transition مستقل بسازند. pulse فقط در
+    // نخستین دیدن loading اجرا می‌شود؛ بازگشت به تب skeleton را ثابت نشان می‌دهد.
+    val fastDemo = LocalFastDemo.current
+    val skeletonWasSeen = remember("products:initial-loading", state.dataLoaded) {
+        if (!state.dataLoaded) OneShotEntranceRegistry.claim("products:initial-loading") else false
+    }
+    val skeletonAlpha = if (!state.dataLoaded && skeletonWasSeen && !fastDemo) {
+        SkeletonPulseAlpha()
+    } else {
+        0.5f
+    }
 
     var moneyHidden by rememberSaveable { mutableStateOf(false) }
-    val categoryCounts = remember(state.products) {
-        state.products.groupingBy { it.categoryId }.eachCount()
-    }
     // کارت لایم و نوار آمار نباید به رسیدن خلاصهٔ سرور گره بخورند: اگر درخواست
     // آمار نیامد/خطا شد، همان اعداد از کش محلی محصولات مشتق می‌شوند تا بالای
     // صفحه همیشه عین تصویر ساخته شود؛ خلاصهٔ سرور که رسید جایگزین می‌شود.
@@ -368,6 +527,7 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
         )
     }
     val effectiveSummary = state.inventorySummary ?: derivedSummary
+    val fallbackReady = state.dataLoaded && state.inventorySummarySettled
 
     // بدون پس‌زمینهٔ مات: سطح واحدِ هدر+پوسته در AppRoot کشیده می‌شود و
     // پس‌زمینهٔ بدنه هم در ریشهٔ AppRoot است؛ رنگِ اینجا پوسته را می‌پوشاند
@@ -401,26 +561,11 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .animateContentSize(tween(durationMillis = 500, easing = Motion.WebSpring))
+                                .animateContentSize(tween(durationMillis = Motion.ExpandMillis, easing = Motion.WebSpring))
                         ) {
-                            val blobTransition = rememberInfiniteTransition(label = "heroBlobs")
-                            val blobProgress by blobTransition.animateFloat(
-                                initialValue = 0f,
-                                targetValue = 1f,
-                                animationSpec = infiniteRepeatable(
-                                    animation = tween(durationMillis = 7000, easing = Motion.WebEaseInOut),
-                                    repeatMode = RepeatMode.Reverse
-                                ),
-                                label = "blobOne"
-                            )
-                            val blobProgressTwo by blobTransition.animateFloat(
-                                initialValue = 1f,
-                                targetValue = 0f,
-                                animationSpec = infiniteRepeatable(
-                                    animation = tween(durationMillis = 7000, easing = Motion.WebEaseInOut),
-                                    repeatMode = RepeatMode.Reverse
-                                ),
-                                label = "blobTwo"
+                            val (blobProgress, blobProgressTwo) = rememberHeroBlobProgress(
+                                fastDemo = fastDemo,
+                                label = "heroBlobs"
                             )
                             Canvas(modifier = Modifier.matchParentSize()) {
                                 val w = size.width
@@ -527,11 +672,12 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
                                 AppHeader(
                                     title = "سلیم‌وند",
                                     subtitle = "موجودی و کاتالوگ کالا",
-                                    darkTheme = state.darkTheme,
-                                    onToggleTheme = { state.toggleTheme() },
                                     pendingCount = state.pendingCount + state.openConflictCount,
                                     onPendingClick = { state.openSheet(AppSheetState.Queue) },
-                                    onLogout = { state.logout() }
+                                    onSettingsClick = { state.openSheet(AppSheetState.Settings) },
+                                    onLogout = { state.logout() },
+                                    fastDemo = state.fastDemo,
+                                    entranceKey = "products:header"
                                 )
                                 // ۲) میانه — کارت داخلی
                                 Column(
@@ -545,10 +691,14 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
                                 ) {
                                     InventorySummaryCard(
                                         summary = summary,
+                                        exactSaleValue = state.inventorySummary?.saleValue,
+                                        fallbackReady = fallbackReady,
                                         moneyHidden = moneyHidden,
                                         expanded = heroExpanded,
                                         onToggleHidden = { moneyHidden = !moneyHidden },
-                                        onBarcodeScan = { state.openSheet(AppSheetState.Barcode) },
+                                        onBarcodeScan = {
+                                            state.startBarcodeScan(AppState.BarcodeScanMode.LOOKUP)
+                                        },
                                         onVoiceSearch = { toggleVoiceSearch() },
                                         onNewProduct = { state.tab = AppTab.CREATE },
                                         onNewInvoice = { state.tab = AppTab.INVOICE },
@@ -566,7 +716,7 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
                                 ) {
                                     val chevronRotation by animateFloatAsState(
                                         targetValue = if (heroExpanded) 180f else 0f,
-                                        animationSpec = tween(durationMillis = 500, easing = Motion.WebSpring),
+                                        animationSpec = tween(durationMillis = Motion.ExpandMillis, easing = Motion.WebSpring),
                                         label = "chevronRotation"
                                     )
                                     Icon(
@@ -617,7 +767,7 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
                                     onClick = {
                                         voiceQuery = null
                                         query = ""
-                                        voiceError = null
+                                        voiceSession.clearError()
                                     },
                                     contentDescription = "پاک کردن جست‌وجوی صوتی",
                                     size = 26.dp,
@@ -638,9 +788,17 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
                     }
                 }
 
-                // ============ جست‌وجو روی بدنهٔ تیره ============
-                item(key = "search") {
-                    Column(modifier = Modifier.padding(horizontal = Dimens.ScreenPadding)) {
+                // ============ جست‌وجو روی بدنهٔ روشن ============
+                // تا رسیدن به بالای لیست مثل بقیهٔ آیتم‌ها اسکرول می‌شود؛ سپس sticky
+                // می‌ماند و ردیف محصولات زیر آن ادامه می‌یابد.
+                stickyHeader(key = "search") {
+                    Column(
+                        modifier = Modifier
+                            .statusBarAwareStickyOffset(listState = listState, headerKey = "search")
+                            .fillMaxWidth()
+                            .background(colors.background)
+                            .padding(horizontal = Dimens.ScreenPadding)
+                    ) {
                         // سرچ یکپارچه: تایپ دستی، جست‌وجوی صوتی و اسکن بارکد در یک پیل واحد
                         AppSearchField(
                             value = query,
@@ -662,18 +820,34 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
                                     Spacer(modifier = Modifier.width(4.dp))
                                     SquareIconButton(
                                         icon = DropIcons.Scan,
-                                        onClick = { state.openSheet(AppSheetState.Barcode) },
-                                        contentDescription = "جست‌وجو با بارکد",
+                                        onClick = {
+                                            state.startBarcodeScan(AppState.BarcodeScanMode.LOOKUP)
+                                        },
+                                        contentDescription = "جست‌وجو با بارکد دوربین گوشی",
                                         size = 38.dp,
                                         iconSize = 19.dp,
                                         tint = Zeynx.LimeCard,
                                         background = Zeynx.Black
                                     )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    SquareIconButton(
+                                        icon = DropIcons.Filter,
+                                        onClick = { filterDialogVisible = true },
+                                        contentDescription = "فیلتر و مرتب‌سازی",
+                                        size = 38.dp,
+                                        iconSize = 19.dp,
+                                        tint = if (hasActiveFilters) Color.White else Zeynx.LimeCard,
+                                        background = if (hasActiveFilters) colors.primary else Zeynx.Black
+                                    )
                                 }
                             }
                         )
 
-// وضعیت زندهٔ میکروفون / خطای تشخیص گفتار
+                        if (hasActiveFilters) {
+                            ClearFiltersBar(onClear = { clearProductFilters() })
+                        }
+
+                        // وضعیت زندهٔ میکروفون / خطای تشخیص گفتار
                         if (voiceListening || voicePartial.isNotBlank()) {
                             Spacer(modifier = Modifier.height(6.dp))
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -704,182 +878,8 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
                     }
                 }
 
-                // ============ دسته‌بندی‌ها (معادل Favourite Contacts تصویر) ============
-                item(key = "categories-header") {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = Dimens.ScreenPadding)
-                            .padding(top = 6.dp)
-                            .webEnter(delayMillis = 450, durationMillis = 700, fromY = 22.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "دسته‌بندی‌ها",
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                fontSize = 13.5.sp,
-                                lineHeight = 18.sp,
-                                fontWeight = FontWeight.SemiBold
-                            ),
-                            color = colors.text
-                        )
-                        Spacer(modifier = Modifier.weight(1f))
-                        ViewAllPill(text = "همهٔ دسته‌ها", onClick = { categoryId = "all" })
-                    }
-                }
-
-                item(key = "categories") {
-                    Box(modifier = Modifier.fillMaxWidth()) {
-                    LazyRow(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .webEnter(delayMillis = 450, durationMillis = 700, fromY = 22.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        contentPadding = PaddingValues(horizontal = Dimens.ScreenPadding, vertical = 2.dp)
-                    ) {
-                        // کارت خط‌چین «همه» — معادل دکمهٔ + تصویر مرجع
-                        item(key = "category-all") {
-                            // دکمهٔ «+» خط‌چین — معادل دقیق دکمهٔ Add مرجع (۴۳×۴۵، شعاع ۱۰،
-                            // پر #142004، حاشیهٔ خط‌چین #8a9c4c با الگوی ۳/۲٫۶)
-                            Box(
-                                modifier = Modifier
-                                    .size(width = 43.dp, height = 45.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(colors.surface)
-                                    .dashedRoundedBorder(colors.border2, corner = 10.dp)
-                                    .bouncyClick(scale = 0.9f, onClick = { categoryId = "all" }),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = DropIcons.Plus,
-                                    contentDescription = "همهٔ دسته‌ها",
-                                    tint = colors.primary,
-                                    modifier = Modifier.size(17.dp)
-                                )
-                            }
-                        }
-                        items(categoriesSnapshot, key = { it.id }) { category ->
-                            CategoryContactCard(
-                                category = category,
-                                count = categoryCounts[category.id] ?: 0,
-                                selected = categoryId == category.id,
-                                entranceDelayMillis = 550 + categoriesSnapshot.indexOf(category) * 120,
-                                onClick = { categoryId = category.id }
-                            )
-                        }
-                    }
-                    // محوِ لبهٔ انتهای نوار — .fade مرجع (گرادیان به رنگ بدنه)
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.CenterEnd)
-                            .width(35.dp)
-                            .height(45.dp)
-                            .background(
-                                Brush.horizontalGradient(
-                                    listOf(Color.Transparent, colors.background)
-                                )
-                            )
-                    )
-                    }
-                }
-
-                // فیلترهای موجودی/قفسه/برند/مرتب‌سازی همراه فهرست حرکت می‌کنند
-                item(key = "stock-filters") {
-                    LazyRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(7.dp),
-                        contentPadding = PaddingValues(horizontal = Dimens.ScreenPadding, vertical = 4.dp)
-                    ) {
-                        item {
-                            AppFilterChip(
-                                text = "همه",
-                                selected = stockFilter == StockFilter.ALL,
-                                onClick = { stockFilter = StockFilter.ALL }
-                            )
-                        }
-                        item {
-                            AppFilterChip(
-                                text = "کمبود موجودی",
-                                icon = DropIcons.TrendingDown,
-                                selected = stockFilter == StockFilter.LOW,
-                                onClick = { stockFilter = StockFilter.LOW }
-                            )
-                        }
-                        item {
-                            AppFilterChip(
-                                text = "ناموجود",
-                                icon = DropIcons.Error,
-                                selected = stockFilter == StockFilter.OUT,
-                                onClick = { stockFilter = StockFilter.OUT }
-                            )
-                        }
-                        item {
-                            AppFilterChip(
-                                text = if (shelfFilter == "all") "قفسه" else "قفسهٔ ${shelfFilter.fa()}",
-                                icon = DropIcons.Box,
-                                selected = shelfFilter != "all",
-                                onClick = {
-                                    shelfFilterVisible = !shelfFilterVisible
-                                    if (!shelfFilterVisible) shelfFilter = "all"
-                                }
-                            )
-                        }
-                        if (state.brands.isNotEmpty()) {
-                            item {
-                                AppFilterChip(
-                                    text = if (brandFilter == "all") "برند" else brandFilter,
-                                    selected = brandFilter != "all",
-                                    onClick = {
-                                        brandFilterVisible = !brandFilterVisible
-                                        if (!brandFilterVisible) brandFilter = "all"
-                                    }
-                                )
-                            }
-                        }
-                        item {
-                            AppFilterChip(
-                                text = "مرتب: ${sort.label}",
-                                selected = false,
-                                onClick = {
-                                    sort = when (sort) {
-                                        ProductSort.NAME -> ProductSort.STOCK
-                                        ProductSort.STOCK -> ProductSort.PRICE
-                                        ProductSort.PRICE -> ProductSort.NAME
-                                    }
-                                }
-                            )
-                        }
-                    }
-                }
-
-                if (shelfFilterVisible) {
-                    item(key = "shelf-grid") {
-                        Box(modifier = Modifier.padding(horizontal = Dimens.ScreenPadding)) {
-                            ShelfFilterGrid(
-                                shelves = state.shelves.filter { it.isTransferTarget }.map { it.code },
-                                selected = shelfFilter,
-                                onSelect = { shelfFilter = it },
-                                onClear = { shelfFilter = "all" }
-                            )
-                        }
-                    }
-                }
-
-                if (brandFilterVisible && state.brands.isNotEmpty()) {
-                    item(key = "brand-grid") {
-                        Box(modifier = Modifier.padding(horizontal = Dimens.ScreenPadding)) {
-                            ShelfFilterGrid(
-                                shelves = state.brands.map { it.name },
-                                selected = brandFilter,
-                                onSelect = { brandFilter = it },
-                                onClear = { brandFilter = "all" }
-                            )
-                        }
-                    }
-                }
-
                 // جست‌وجوی آنلاین در جریان است (نتیجهٔ سرور هنوز برای این عبارت نیامده)
-                if (q.isNotEmpty() && state.mobileSearchLoading) {
+                if (state.mobileSearchLoading) {
                     item(key = "mobile-search-loading") {
                         Row(
                             modifier = Modifier
@@ -932,7 +932,7 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
                                                 else -> "${filtered.size.num()} کالا"
                                             }
                                         )
-                                        if (q.isNotEmpty()) {
+                                        if (q.isNotEmpty() || serverActive || state.mobileSearchFromCache) {
                                             append(" • ")
                                             append(if (serverActive) "نتایج سرور" else "از کش محلی")
                                         }
@@ -945,21 +945,6 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
                                 )
                             }
                             Spacer(modifier = Modifier.width(8.dp))
-                            ViewAllPill(
-                                text = "حذف فیلترها",
-                                onClick = {
-                                    categoryId = "all"
-                                    stockFilter = StockFilter.ALL
-                                    shelfFilter = "all"
-                                    shelfFilterVisible = false
-                                    brandFilter = "all"
-                                    brandFilterVisible = false
-                                    sort = ProductSort.NAME
-                                    voiceQuery = null
-                                    query = ""
-                                }
-                            )
-                            Spacer(modifier = Modifier.width(7.dp))
                             SquareIconButton(
                                 icon = DropIcons.Refresh,
                                 onClick = { state.refreshProducts() },
@@ -987,15 +972,22 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
                     item(key = "empty") {
                         Box(modifier = Modifier.padding(horizontal = Dimens.ScreenPadding)) {
                             EmptyState(
+                                entranceKey = "products:empty-results",
                                 icon = DropIcons.Search,
                                 message = when {
-                                    serverActive -> "کالایی با این عبارت در سرور پیدا نشد."
+                                    serverActive && serverFiltersActive ->
+                                        "کالایی با این فیلترها در سرور پیدا نشد."
+                                    serverActive && q.isNotEmpty() ->
+                                        "کالایی با این عبارت در سرور پیدا نشد."
+                                    serverActive -> "کالایی در سرور پیدا نشد."
                                     q.isNotEmpty() -> "کالایی با این عبارت در کش محلی پیدا نشد."
                                     else -> "کالایی با این فیلترها پیدا نشد."
                                 },
                                 hint = when {
                                     voiceQuery != null ->
                                         "با میکروفون دوباره و شمرده‌تر بگویید، یا فیلترها را تغییر دهید."
+                                    serverActive && serverFiltersActive ->
+                                        "فیلترها را تغییر دهید."
                                     serverActive ->
                                         "عبارت کوتاه‌تر یا واژه‌های دیگری از نام/کد/بارکد کالا را امتحان کنید."
                                     else -> "فیلترها را تغییر دهید یا عبارت جست‌وجو را پاک کنید."
@@ -1013,8 +1005,10 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .webEnter(
-                                    delayMillis = (700 + index * 90).coerceAtMost(1500),
-                                    durationMillis = 600,
+                                    entranceKey = "products:product:${product.id}",
+                                    delayMillis = (index - firstVisibleProductIndex)
+                                        .coerceIn(0, 4) * 60,
+                                    durationMillis = 350,
                                     fromX = 34.dp
                                 )
                         ) {
@@ -1048,20 +1042,8 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
                     }
                 }
 
-                // گزارش فروش امروز (کش محلی؛ برای پایان شیفت) — تهِ فهرست می‌نشیند
-                // تا جریان دسته‌بندی ← کالاها مثل مرجع مستقیم بماند
-                if (state.authState == AuthState.LOGGED_IN) {
-                    item(key = "daily-report") {
-                        Box(modifier = Modifier.padding(horizontal = Dimens.ScreenPadding)) {
-                            DailyReportCard(state = state)
-                        }
-                    }
-                }
-
-                // صفحه‌بندی نتایج آنلاین: رسیدن به انتهای فهرست، صفحهٔ بعد را می‌گیرد.
-                if (serverActive && filtered.isNotEmpty() &&
-                    state.mobileSearchPage < state.mobileSearchTotalPages
-                ) {
+                // صفحه‌بندی نتایج آنلاین با همان criteria صفحهٔ اول ادامه می‌یابد.
+                if (serverActive && state.mobileSearchPage < state.mobileSearchTotalPages) {
                     item(key = "mobile-search-load-more-${state.mobileSearchPage}") {
                         Box(modifier = Modifier.padding(horizontal = Dimens.ScreenPadding)) {
                             LaunchedEffect(Unit) { state.loadMoreMobileSearch() }
@@ -1076,6 +1058,85 @@ fun ProductsScreen(state: AppState, listState: LazyListState) {
             }
         }
     }
+
+    if (filterDialogVisible) {
+        val brandOptions = buildList {
+            val labels = mutableSetOf<String>()
+            brandsSnapshot.filter { it.id.isNotBlank() && it.name.isNotBlank() }.forEach { brand ->
+                labels += brand.name
+                add(ProductFilterOption(value = brand.id, label = brand.name))
+            }
+            (state.products.map { it.brand } + state.serverProducts.map { it.brand })
+                .filter { it.isNotBlank() }
+                .forEach { name ->
+                    if (labels.add(name)) add(ProductFilterOption(value = name, label = name))
+                }
+        }.distinctBy { it.value to it.label }
+        ProductFilterDialog(
+            initial = ProductFilterSelection(
+                stockFilter = stockFilter,
+                shelfFilter = selectedShelf?.let { shelf -> shelf.id.ifBlank { shelf.key } } ?: shelfFilter,
+                brandFilter = selectedBrand?.id?.takeIf { it.isNotBlank() } ?: brandFilter,
+                categoryFilter = categoryId,
+                nameFilter = nameFilter,
+                minPriceToman = minPriceToman,
+                maxPriceToman = maxPriceToman,
+                sort = sort
+            ),
+            shelves = shelvesSnapshot,
+            brands = brandOptions,
+            categories = filterCategories,
+            onDismiss = { filterDialogVisible = false },
+            onApply = { selection ->
+                stockFilter = selection.stockFilter
+                shelfFilter = selection.shelfFilter
+                brandFilter = selection.brandFilter
+                categoryId = selection.categoryFilter
+                nameFilter = selection.nameFilter.trim()
+                minPriceToman = selection.minPriceToman
+                maxPriceToman = selection.maxPriceToman
+                sort = selection.sort
+                sortExplicit = true
+                filterDialogVisible = false
+            }
+        )
+    }
+}
+
+/**
+ * هدر sticky را پایین status bar نگه می‌دارد، بدون اینکه padding جریان عادی لیست تغییر کند.
+ * offsetِ status bar و موقعیت آیتم جست‌وجو در فاز placement خوانده می‌شوند تا با
+ * تغییر density/size کهنه نمانند و اسکرول فقط layout هدر را invalid کند.
+ */
+@Composable
+private fun Modifier.statusBarAwareStickyOffset(
+    listState: LazyListState,
+    headerKey: Any
+): Modifier {
+    // getterِ statusBars composable است؛ شیء inset را اینجا می‌گیریم و فقط
+    // مقدار pixel را در فاز placement می‌خوانیم.
+    val statusBars = WindowInsets.statusBars
+    val searchOffsetState = remember(listState, headerKey) {
+        derivedStateOf {
+            listState.layoutInfo.visibleItemsInfo
+                .firstOrNull { item -> item.key == headerKey }
+                ?.offset
+        }
+    }
+    return this
+        .offset {
+            // هر دو read در placement انجام می‌شوند؛ density واقعی همین layout
+            // استفاده می‌شود و اسکرول composition هدر را دوباره اجرا نمی‌کند.
+            val statusBarTopPx = statusBars.getTop(this)
+            val offset = searchOffsetState.value
+            val stickyOffset = if (offset == null || offset > statusBarTopPx) {
+                0
+            } else {
+                statusBarTopPx - offset
+            }
+            IntOffset(x = 0, y = stickyOffset)
+        }
+        .zIndex(1f)
 }
 
 /** ردیف پایین فهرست نتایج آنلاین: دریافت خودکار صفحهٔ بعد با تلاش دوبارهٔ دستی روی خطا */
@@ -1218,7 +1279,7 @@ private fun ProductSkeleton(alpha: Float) {
             Box(
                 modifier = Modifier
                     .size(width = 64.dp, height = 58.dp)
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(RoundedCornerShape(Dimens.RadiusControl))
                     .background(tone)
             )
         }
@@ -1226,136 +1287,7 @@ private fun ProductSkeleton(alpha: Float) {
 }
 
 /**
- * حاشیهٔ خط‌چین (برای کارت «+» ابتدای دسته‌ها — معادل تصویر مرجع).
- */
-private fun Modifier.dashedRoundedBorder(
-    color: Color,
-    corner: androidx.compose.ui.unit.Dp = 16.dp
-): Modifier = drawBehind {
-    drawRoundRect(
-        color = color,
-        style = Stroke(
-            width = 1.2.dp.toPx(),
-            pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f))
-        ),
-        cornerRadius = CornerRadius(corner.toPx())
-    )
-}
-
-/**
- * کارت دسته در ردیف دسته‌بندی‌ها — پورت مستقیم چیپ مخاطب مرجع (.chip):
- * ارتفاع ۴۵، شعاع ۱۱، پس‌زمینهٔ ‎#152104‎، پدینگ ‎7/9‎، آواتار دایره‌ای ۳۰،
- * نام ۱۲٫۵/۱۴ سفید و تعداد ۹٫۵/۱۲ با رنگ ‎#a9b291‎. ورود با anim-slide
- * (از ‎+34px‎، تأخیر ‎.55s + ‏.12s×index‎) مثل چیپ‌های مرجع.
- */
-@Composable
-private fun CategoryContactCard(
-    category: Category,
-    count: Int,
-    selected: Boolean,
-    entranceDelayMillis: Int = 550,
-    onClick: () -> Unit
-) {
-    val colors = LocalAppColors.current
-    val shape = RoundedCornerShape(11.dp)
-    Row(
-        modifier = Modifier
-            .clip(shape)
-            .background(colors.surface)
-            .border(
-                if (selected) 1.5.dp else 1.dp,
-                if (selected) colors.primary else Color.Transparent,
-                shape
-            )
-            .bouncyClick(scale = 0.9f, onClick = onClick)
-            .height(45.dp)
-            .padding(start = 7.dp, end = 9.dp)
-            .webEnter(delayMillis = entranceDelayMillis, durationMillis = 600, fromX = 34.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(
-            modifier = Modifier
-                .size(30.dp)
-                .clip(CircleShape)
-                .background(colors.surface3),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = categoryIcon(category.icon),
-                contentDescription = null,
-                tint = colors.primary,
-                modifier = Modifier.size(17.dp)
-            )
-        }
-        Spacer(modifier = Modifier.width(8.dp))
-        Column {
-            Text(
-                text = category.name,
-                style = MaterialTheme.typography.labelMedium.copy(
-                    fontSize = 13.5.sp,
-                    lineHeight = 17.sp,
-                    fontWeight = FontWeight.Medium
-                ),
-                color = colors.text,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = "${count.num()} کالا",
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 10.5.sp,
-                    lineHeight = 14.sp
-                ),
-                color = colors.text3,
-                maxLines = 1
-            )
-        }
-    }
-}
-
-@Composable
-private fun ShelfFilterGrid(
-    shelves: List<String>,
-    selected: String,
-    onSelect: (String) -> Unit,
-    onClear: () -> Unit
-) {
-    val colors = LocalAppColors.current
-    AppCard(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(10.dp)) {
-        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = "انتخاب قفسه",
-                style = MaterialTheme.typography.labelMedium,
-                color = colors.text2,
-                modifier = Modifier.weight(1f)
-            )
-            AppFilterChip(text = "همهٔ قفسه‌ها", selected = selected == "all", onClick = onClear)
-        }
-        Spacer(modifier = Modifier.height(8.dp))
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            shelves.chunked(4).forEach { row ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    row.forEach { shelf ->
-                        Box(modifier = Modifier.weight(1f)) {
-                            AppFilterChip(
-                                text = shelf.fa(),
-                                selected = selected == shelf,
-                                onClick = { onSelect(if (selected == shelf) "all" else shelf) },
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-/**
- * ردیف کالا روی بدنهٔ تیره — هم‌ابعاد ردیف تراکنش مرجع (.tx):
+ * ردیف کالا روی بدنهٔ روشن — هم‌ابعاد ردیف تراکنش مرجع (.tx):
  * کاشی ۳۳→۳۶ با شعاع ۱۰، فاصلهٔ ۱۳ تا متن، نام و کد در دو خط (‏۱۰٫۸/‏۹٫۸)،
  * مبلغ و موجودی راست‌چین در انتها. دکمه‌های ‎+/−‎ موجودی و بج‌های کالا
  * اقتباس انباری‌اند و در یک ردیف فشرده زیر خط دوم می‌نشینند تا ارتفاع
@@ -1383,7 +1315,7 @@ private fun ProductCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onOpen)
+            .bouncyClick(scale = 0.9f, onClick = onOpen)
     ) {
         Row(
             modifier = Modifier.padding(
@@ -1564,7 +1496,7 @@ private fun ProductThumb(product: Product, category: Category?) {
     Box(
         modifier = Modifier
             .size(42.dp)
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(Dimens.RadiusTxIcon))
             .background(Zeynx.TileDark),
         contentAlignment = Alignment.Center
     ) {
@@ -1601,8 +1533,8 @@ private fun ProductThumb(product: Product, category: Category?) {
 
 /**
  * کارت موجودی لایم — پورت مستقیم کارت Total Balance در WalletApp.tsx:
- * برچسب ۱۱ در پدینگ ‎24×17‎، عدد ۳۲٫۳/۶۰۰ با اعشار کوچک‌تر و شمارش صعودی
- * ‎countTo (۱۶۰۰ms، تأخیر ۳۵۰ms، ‎1-(1-t)^4‎)‎، دکمهٔ چشمِ مربع‌گردِ ‎20×20‎
+ * برچسب ۱۱ در پدینگ ‎24×17‎، عدد ۳۲٫۳/۶۰۰ با اعشار کوچک‌تر و انیمیشنِ
+ * ‎QuartOut‎ به سمت خلاصهٔ سرور (بدون تأخیر)، دکمهٔ چشمِ مربع‌گردِ ‎20×20‎
  * شعاع ۶ با پس‌زمینهٔ ‎#c4e23c‎ (نه دایره!)، پیل درصدِ ‎41×14.5‎، چهار اکشن
  * با anim-pop، موج درخشش ::after هر ۶ ثانیه، و باکس‌های درآمد/هزینه هنگام
  * گسترش با شورون. اعداد انبار (خرید/فروش) جای Income/Expense نشسته‌اند.
@@ -1611,6 +1543,8 @@ private fun ProductThumb(product: Product, category: Category?) {
 @Composable
 private fun InventorySummaryCard(
     summary: InventorySummary,
+    exactSaleValue: Long?,
+    fallbackReady: Boolean,
     moneyHidden: Boolean,
     expanded: Boolean,
     onToggleHidden: () -> Unit,
@@ -1621,56 +1555,197 @@ private fun InventorySummaryCard(
     onRefresh: () -> Unit
 ) {
     val colors = LocalAppColors.current
-    val cardShape = RoundedCornerShape(25.dp)
+    val cardShape = RoundedCornerShape(
+        topStart = Dimens.RadiusCard,
+        topEnd = Dimens.RadiusCard,
+        bottomStart = Dimens.RadiusCardBottom,
+        bottomEnd = Dimens.RadiusCardBottom
+    )
 
-    // شمارش صعودی عدد — countTo در مرجع از مقدار فعلی تا هدف، ۱۶۰۰ms
-    val countAnimatable = remember { Animatable(0f) }
-    LaunchedEffect(summary.saleValue) {
-        countAnimatable.animateTo(
-            targetValue = summary.saleValue.toFloat(),
-            animationSpec = tween(durationMillis = 1600, delayMillis = 350, easing = Motion.QuartOut)
+    // عدد بزرگ فقط وقتی از سرور exact می‌شود انیمیت می‌شود. animatable با
+    // countKey و مقدار صفر ساخته می‌شود؛ fallback محلی جداگانه و مستقیم است.
+    val countKey = "products:inventory-summary:value"
+    val fastDemo = LocalFastDemo.current
+    val countAnimatable = remember(countKey) {
+        // Animatable استاندارد بردار داخلی را Float نگه می‌دارد؛ نوع عمومی و
+        // هدف انیمیشن را Double نگه می‌داریم و پایان را با snapTo دقیق می‌کنیم.
+        Animatable<Double, AnimationVector1D>(
+            initialValue = 0.0,
+            typeConverter = TwoWayConverter<Double, AnimationVector1D>(
+                convertToVector = { AnimationVector1D(it.toFloat()) },
+                convertFromVector = { it.value.toDouble() }
+            )
         )
     }
-    val displayedSale = countAnimatable.value.roundToLong().moneyRial()
+    val countAnimationStarted = remember(countKey) {
+        mutableStateOf(false)
+    }
+    // مقدار نهایی exact جدا از بردار Float انیمیشن نگهداری می‌شود تا مبلغ بزرگ
+    // بعد از snap به‌دلیل roundingِ Float پایین‌تر یا بالاتر از مقدار سرور نرود.
+    val settledExact = remember(countKey) {
+        mutableStateOf<Long?>(null)
+    }
+    // پس از اولین نمایش فالبک، مقدار آن در refreshهای موقت هم نگه داشته می‌شود;
+    // null یعنی هنوز هیچ فالبکی نمایش داده نشده است.
+    val lastFallbackSaleValue = remember(countKey) {
+        mutableStateOf<Long?>(null)
+    }
+    val displayedFallbackSaleValue = if (fallbackReady) {
+        summary.saleValue
+    } else {
+        lastFallbackSaleValue.value ?: 0L
+    }
+    // شروع هر تween با تغییر exact از مقدار فعلی animatable ثبت می‌شود؛ state
+    // قبلی settledExact ممکن است هنوز مقدار هدف قبلی را نگه داشته باشد.
+    val animationStartValue = remember(countKey, exactSaleValue) {
+        mutableStateOf(countAnimatable.value)
+    }
 
-    // موج درخشش کارت — .card:after در مرجع: چرخهٔ ۶s، عبور نور در ۳۰٪ اول
-    val shineTransition = rememberInfiniteTransition(label = "cardShine")
-    val shineProgress by shineTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = keyframes {
-                durationMillis = 6000
-                0f at 0
-                1f at 1800
-                1f at 6000
-            },
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "cardShineProgress"
-    )
+    // fallback پیش از settle شدن exact مستقیم نمایش داده می‌شود. animatable هم
+    // روی همان مقدار snap می‌شود تا اولین exact بعدی از صفر یا مقدار قدیمی شروع نشود.
+    // countAnimationStarted عمداً در این مسیر تغییر نمی‌کند.
+    LaunchedEffect(
+        exactSaleValue,
+        fallbackReady,
+        summary.saleValue,
+        displayedFallbackSaleValue,
+        fastDemo
+    ) {
+        if (fastDemo || exactSaleValue != null) return@LaunchedEffect
+        settledExact.value = null
+        if (fallbackReady) {
+            lastFallbackSaleValue.value = summary.saleValue
+        }
+        // بدون animate: fallbackِ همین نمایش، مبنای مقدار animatable است.
+        // در refresh موقت، lastFallbackSaleValue از بازگشت به صفر جلوگیری می‌کند.
+        countAnimatable.snapTo(displayedFallbackSaleValue.toDouble())
+    }
+
+    LaunchedEffect(exactSaleValue, countKey, fastDemo) {
+        val exactValue = exactSaleValue
+        if (exactValue == null) {
+            settledExact.value = null
+            return@LaunchedEffect
+        }
+        // با تغییر هدف، مقدار exact قبلی دیگر معتبر نیست و مقدار انیمیشن نمایش داده می‌شود.
+        // شروع واقعی را بلافاصله قبل از animateTo از animatable می‌گیریم؛ fallback
+        // شاید در همین cycle با snapTo روی مقدار فعلی نشسته باشد.
+        animationStartValue.value = countAnimatable.value
+        settledExact.value = null
+        val targetValue = exactValue.toDouble()
+        if (fastDemo) {
+            countAnimatable.snapTo(targetValue)
+        } else if (!countAnimationStarted.value) {
+            countAnimationStarted.value = true
+            if (OneShotEntranceRegistry.claim(countKey)) {
+                // اولین سرور: از مقدار فعلی (fallback یا صفر) به هدف صعودی می‌شود.
+                countAnimatable.animateTo(
+                    targetValue = targetValue,
+                    animationSpec = tween(durationMillis = 1600, easing = Motion.QuartOut)
+                )
+            } else {
+                // composition دیگری قبلاً claim کرده؛ انیمیشن را تکرار نمی‌کنیم.
+                countAnimatable.snapTo(targetValue)
+            }
+        } else if (countAnimatable.value == targetValue) {
+            countAnimatable.snapTo(targetValue)
+        } else {
+            // به‌روزرسانی‌های بعدی از مقدار فعلی به هدف جدید؛ هرگز صفر نیست.
+            countAnimatable.animateTo(
+                targetValue = targetValue,
+                animationSpec = tween(durationMillis = 400, easing = Motion.QuartOut)
+            )
+        }
+        // پس از پایان animateTo/snapTo، exact اصلی Long را به‌عنوان نتیجه قطعی ثبت می‌کنیم.
+        countAnimatable.snapTo(targetValue)
+        settledExact.value = exactValue
+    }
+    val displayedSaleValue = if (fastDemo) {
+        exactSaleValue ?: summary.saleValue
+    } else if (exactSaleValue == null) {
+        displayedFallbackSaleValue
+    } else {
+        val exactValue = exactSaleValue
+        if (settledExact.value == exactValue) {
+            // مقدار نهایی دقیقاً همان Long سرور است، نه مقدار بردار Float.
+            exactValue
+        } else {
+            val targetValue = exactValue.toDouble()
+            val startValue = animationStartValue.value
+            val animatedValue = countAnimatable.value
+            // QuartOut صعودی/نزولی است؛ این clamp از عبور Float از هدف جلوگیری می‌کند.
+            val clampedValue = if (targetValue >= startValue) {
+                animatedValue.coerceIn(startValue, targetValue)
+            } else {
+                animatedValue.coerceIn(targetValue, startValue)
+            }
+            val roundedValue = clampedValue.roundToLong()
+            // حتی roundingِ Long-to-Double در مبالغ بسیار بزرگ هم نمی‌تواند از هدف عبور کند.
+            if (targetValue >= startValue) {
+                roundedValue.coerceAtMost(exactValue)
+            } else {
+                roundedValue.coerceAtLeast(exactValue)
+            }
+        }
+    }
+    val displayedSale = displayedSaleValue.moneyRial()
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .webEnter(delayMillis = 80, durationMillis = 800, fromY = 30.dp, fromScale = 0.92f, easing = Motion.WebSpring)
+            .webEnter(
+                entranceKey = "products:inventory-summary",
+                delayMillis = Motion.CardDelayMillis,
+                durationMillis = Motion.CardMillis,
+                fromY = Motion.CardOffset.dp,
+                fromScale = Motion.CardScale,
+                easing = Motion.WebSpring
+            )
     ) {
         Surface(
             modifier = Modifier.fillMaxWidth(),
             shape = cardShape,
-            color = Zeynx.CardOnShell,
+            color = Color.Transparent,
             contentColor = Zeynx.CardAmount,
             shadowElevation = 0.dp,
             tonalElevation = 0.dp
         ) {
-            Column(
-                modifier = Modifier.padding(
-                    start = 24.dp,
-                    end = 24.dp,
-                    top = 17.dp,
-                    bottom = if (expanded) 14.dp else 23.dp
-                )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(cardShape)
             ) {
+                Canvas(modifier = Modifier.matchParentSize()) {
+                    drawRect(
+                        brush = Brush.linearGradient(
+                            colors = listOf(
+                                Zeynx.CardGradientTop,
+                                Zeynx.CardGradientMiddle,
+                                Zeynx.CardGradientBottom
+                            ),
+                            start = Offset.Zero,
+                            end = Offset(size.width, size.height)
+                        ),
+                        size = size
+                    )
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(Zeynx.CardGradientGlow, Color.Transparent),
+                            center = Offset(size.width * 0.88f, 0f),
+                            radius = size.width * 0.8f
+                        ),
+                        radius = size.width * 0.8f,
+                        center = Offset(size.width * 0.88f, 0f)
+                    )
+                }
+                Column(
+                    modifier = Modifier.padding(
+                        start = 24.dp,
+                        end = 24.dp,
+                        top = 17.dp,
+                        bottom = if (expanded) 14.dp else 23.dp
+                    )
+                ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
@@ -1755,7 +1830,7 @@ private fun InventorySummaryCard(
                     Box(
                         modifier = Modifier
                             .size(20.dp)
-                            .clip(RoundedCornerShape(6.dp))
+                            .clip(RoundedCornerShape(Dimens.RadiusEye))
                             .background(Zeynx.LimeDeep)
                             .bouncyClick(scale = 0.9f, onClick = onToggleHidden),
                         contentAlignment = Alignment.Center
@@ -1803,34 +1878,38 @@ private fun InventorySummaryCard(
                         label = "اسکن بارکد",
                         onClick = onBarcodeScan,
                         modifier = Modifier.weight(1f),
-                        entranceIndex = 0
+                        entranceIndex = 0,
+                        entranceKey = "products:quick-action:scan"
                     )
                     QuickActionTile(
                         icon = DropIcons.Mic,
                         label = "جست‌وجوی صوتی",
                         onClick = onVoiceSearch,
                         modifier = Modifier.weight(1f),
-                        entranceIndex = 1
+                        entranceIndex = 1,
+                        entranceKey = "products:quick-action:voice"
                     )
                     QuickActionTile(
                         icon = DropIcons.Plus,
                         label = "محصول جدید",
                         onClick = onNewProduct,
                         modifier = Modifier.weight(1f),
-                        entranceIndex = 2
+                        entranceIndex = 2,
+                        entranceKey = "products:quick-action:new-product"
                     )
                     QuickActionTile(
                         icon = DropIcons.Card,
                         label = "فاکتور جدید",
                         onClick = onNewInvoice,
                         modifier = Modifier.weight(1f),
-                        entranceIndex = 3
+                        entranceIndex = 3,
+                        entranceKey = "products:quick-action:new-invoice"
                     )
                 }
                 // باکس‌های گسترش‌یافتهٔ کارت — معادل Income/Expense در مرجع (ارتفاع ۵۰، شعاع ۱۴)
                 AnimatedVisibility(
                     visible = expanded,
-                    enter = expandVertically(tween(durationMillis = 500, easing = Motion.WebSpring)) +
+                    enter = expandVertically(tween(durationMillis = Motion.ExpandMillis, easing = Motion.WebSpring)) +
                         fadeIn(tween(durationMillis = 400)),
                     exit = shrinkVertically(tween(durationMillis = 400, easing = Motion.WebSpring)) +
                         fadeOut(tween(durationMillis = 300))
@@ -1883,28 +1962,11 @@ private fun InventorySummaryCard(
                         }
                     }
                 }
+                }
             }
         }
         // لایهٔ درخشش روی کارت (بدون گرفتن لمس؛ دکمه‌ها زیر آن می‌مانند)
-        Canvas(
-            modifier = Modifier
-                .matchParentSize()
-                .clip(cardShape)
-        ) {
-            val bandStartX = -size.width * 0.65f + shineProgress * size.width * 2.3f
-            drawRect(
-                brush = Brush.linearGradient(
-                    colors = listOf(
-                        Color.Transparent,
-                        Color.White.copy(alpha = 0.5f),
-                        Color.Transparent
-                    ),
-                    start = Offset(bandStartX, 0f),
-                    end = Offset(bandStartX + size.width * 0.55f, size.height)
-                ),
-                size = size
-            )
-        }
+        ShineOverlay(shape = cardShape, modifier = Modifier.matchParentSize())
     }
 }
 
@@ -1913,7 +1975,7 @@ private fun InventorySummaryCard(
 private fun ExpandedAmountBox(label: String, value: String, modifier: Modifier = Modifier) {
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(Dimens.RadiusExpandedBox))
             .background(Zeynx.ExpandedBox)
             .padding(horizontal = 14.dp, vertical = 8.dp)
     ) {
@@ -1977,80 +2039,4 @@ private fun ExpandedStat(
         )
     }
 }
-
-/** کارت گزارش پایان روز (شیفت جاری) — کاملاً از کش محلی */
-@Composable
-private fun DailyReportCard(state: AppState) {
-    val colors = LocalAppColors.current
-    // محاسبه در هر ترکیب مجدد انجام می‌شود (لیست‌ها معمولاً کوچک و < ۱۰۰۰ رکورد هستند)
-    val report = state.dailyReport()
-    AppCard(modifier = Modifier.fillMaxWidth()) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "گزارش فروش امروز",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = colors.text
-                )
-                Text(
-                    text = if (report.invoiceCount == 0) {
-                        "امروز هنوز فاکتوری ثبت نشده است."
-                    } else {
-                        "محاسبه از کش محلی — برای پایان شیفت"
-                    },
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colors.text3
-                )
-            }
-            InfoPill(text = "${report.invoiceCount} فاکتور")
-        }
-        if (report.invoiceCount == 0) {
-            return@AppCard
-        }
-        Spacer(modifier = Modifier.height(10.dp))
-        ReportRow(label = "فروش ناخالص (جمع اقلام)", value = report.grossSales, color = colors.text2)
-        if (report.totalDiscount > 0L) {
-            Spacer(modifier = Modifier.height(4.dp))
-            ReportRow(label = "تخفیف داده شده", value = -report.totalDiscount, color = colors.ok)
-        }
-        Spacer(modifier = Modifier.height(4.dp))
-        ReportRow(
-            label = "فروش خالص",
-            value = report.netSales,
-            color = colors.text,
-            bold = true
-        )
-        if (report.returnsDeducted > 0L) {
-            Spacer(modifier = Modifier.height(4.dp))
-            ReportRow(label = "کسر مرجوعی‌ها", value = -report.returnsDeducted, color = colors.warn)
-        }
-        Spacer(modifier = Modifier.height(6.dp))
-        AppDivider()
-        Spacer(modifier = Modifier.height(6.dp))
-        ReportRow(label = "دریافتی امروز", value = report.paidTotal, color = colors.brand300)
-        Spacer(modifier = Modifier.height(4.dp))
-        ReportRow(label = "نسیه جدید", value = report.newDebt, color = colors.danger)
-    }
-}
-
-@Composable
-private fun ReportRow(label: String, value: Long, color: Color, bold: Boolean = false) {
-    val sign = if (value < 0) "− " else ""
-    val abs = kotlin.math.abs(value)
-    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            text = label,
-            style = if (bold) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodySmall,
-            color = color,
-            modifier = Modifier.weight(1f)
-        )
-        Text(
-            text = "$sign${abs.moneyRial()} تومان",
-            style = if (bold) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodyMedium,
-            color = color
-        )
-    }
-}
-
-
 

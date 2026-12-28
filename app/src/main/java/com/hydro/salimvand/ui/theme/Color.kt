@@ -4,9 +4,9 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
 
 /**
- * پالت ثابتِ کروم (هدر، داک، پوستهٔ کارت) — در هر دو تم روشن و تیره ثابت می‌ماند:
- * هدر و داک همیشه سرمه‌ایِ رنگ شاخص برنامه‌اند و لایمِ مرجع با سرمه‌ای جایگزین شده است.
- * فقط بدنهٔ محتوا با تم تغییر می‌کند (روشن: سفید، تیره: خاکستری روشن — پایین فایل).
+ * پالت ثابتِ کروم (هدر، داک، پوستهٔ کارت) — همیشه سرمه‌ایِ رنگ شاخص برنامه است:
+ * هدر و داک سرمه‌ای‌اند و لایمِ مرجع با سرمه‌ای جایگزین شده است.
+ * بدنهٔ محتوا هم همیشه با پالت روشن نمایش داده می‌شود.
  * ساختار و منحنی‌های مرجع (WalletApp.tsx) حفظ شده‌اند؛ فقط رنگ سطوح عوض شده است:
  *  - پوسته/هدر/داک: گرادیان سرمه‌ای تا ‎#071C30‎
  *  - کارت داخلی نزدیک به پوسته (جای کارت ‎#DFF26F‎ مرجع): ‎#EDF1F5‎ با متن سرمه‌ای
@@ -24,11 +24,14 @@ object Zeynx {
     val PaleCard = Color(0xFFEDF1F5)
     /** نام قدیمی کارت روشن — همان سطح روشن (سازگاری فراخوان‌ها) */
     val LimeCard = Color(0xFFEDF1F5)
-    /**
-     * زمینهٔ کارت داخلی روی پوسته — آبیِ روشنِ نزدیک به گرادیان پوسته،
-     * مثل نسبت کارت ‎#DFF26F‎ به پوستهٔ لایم در مرجع (نه سفیدِ جدا از پوسته).
-     */
-    val CardOnShell = Color(0xFF35648C)
+    /** سرمه‌ای برند کمی روشن‌تر از ‎#071C30‎ برای کارت‌های داخلی روی پوسته. */
+    val CardOnShell = Color(0xFF0D273D)
+
+    /** گرادیان بسیار نزدیک به سرمه‌ای برند برای کارت موجودی؛ متن روشن حفظ شده است. */
+    val CardGradientTop = Color(0xFF0D273D)
+    val CardGradientMiddle = Color(0xFF0B2438)
+    val CardGradientBottom = Color(0xFF091F32)
+    val CardGradientGlow = Color(0x26FFFFFF)
 
     /** توقف‌های گرادیان پوسته — معادل ‎linear-gradient(160deg,…)‎ مرجع با سرمه‌ای */
     val LimeHeroTop = Color(0xFF0E2E49)
@@ -78,8 +81,8 @@ object Zeynx {
     val CardLabel = Color(0xFFD7E5F2)
     val CardAmount = Color(0xFFFFFFFF)
     val ActionLabel = Color(0xFFEAF2F8)
-    /** باکس‌های گسترش‌یافتهٔ کارت — آبی تیره‌تر از کارت به‌جای ‎#C9E542‎ مرجع */
-    val ExpandedBox = Color(0xFF274B68)
+    /** باکس‌های گسترش‌یافتهٔ کارت — سرمه‌ای کمی روشن‌تر از زمینهٔ کارت */
+    val ExpandedBox = Color(0xFF102C44)
 
     /** حاشیه‌ها و خط‌چین‌ها (کاربردهای بدنه از رنگ تم می‌گیرند؛ این‌ها جایگزین ثابت‌اند) */
     val ViewAllBorder = Color(0xFFA9BCCD)
@@ -118,8 +121,7 @@ object Brand {
 }
 
 /**
- * توکن‌های تم. هدر و داک در هر دو تم ثابت و سرمه‌ای‌اند (Zeynx)؛ فقط بدنه
- * تغییر می‌کند: تم روشن = سفید، تم تیره = خاکستری روشن، با متن سرمه‌ای در هر دو.
+ * توکن‌های ثابت تم روشن. هدر و داک سرمه‌ای‌اند (Zeynx) و بدنه سفید است.
  */
 @Immutable
 data class AppColors(
@@ -154,8 +156,7 @@ data class AppColors(
     val warnSoft: Color,
     val danger: Color,
     val dangerSoft: Color,
-    val infoSoft: Color,
-    val isDark: Boolean
+    val infoSoft: Color
 ) {
     // چیپِ انتخاب‌شده با رنگ شاخص برنامه: زمینهٔ سرمه‌ای، متن سفید
     val chipActiveBg: Color get() = primary
@@ -204,43 +205,5 @@ val LightAppColors = AppColors(
     warnSoft = Color(0xFFFAEED3),
     danger = Color(0xFFC23B3B),
     dangerSoft = Color(0xFFFBE9E9),
-    infoSoft = Color(0xFFE3EDF7),
-    isDark = false
-)
-
-/** تم تیره: بدنهٔ خاکستری روشن، کارت‌های سفید، متن سرمه‌ای (هدر و داک همچنان ثابت سرمه‌ای). */
-val DarkAppColors = AppColors(
-    brand950 = Brand.C950,
-    brand900 = Brand.C900,
-    brand850 = Brand.C800,
-    brand800 = Brand.C800,
-    brand700 = Brand.C700,
-    brand600 = Brand.C600,
-    brand500 = Brand.C500,
-    brand400 = Brand.C400,
-    brand300 = Color(0xFF1F5C8B),
-    brand200 = Brand.C200,
-    brand100 = Brand.C100,
-    brand50 = Brand.C50,
-    background = Color(0xFFDDE3EA),
-    surface = Color(0xFFFFFFFF),
-    surface2 = Color(0xFFEBEEF3),
-    surface3 = Color(0xFFD3DCE7),
-    border = Color(0xFFB4C2D4),
-    border2 = Color(0xFF8499B0),
-    text = Color(0xFF071C30),
-    text2 = Color(0xFF33475E),
-    text3 = Color(0xFF66798F),
-    primary = Brand.C900,
-    primaryHover = Brand.C700,
-    primaryFg = Color(0xFFFFFFFF),
-    link = Color(0xFF14507A),
-    ok = Color(0xFF177245),
-    okSoft = Color(0xFFE1F0E6),
-    warn = Color(0xFFA96A12),
-    warnSoft = Color(0xFFFAEED3),
-    danger = Color(0xFFC23B3B),
-    dangerSoft = Color(0xFFFBE9E9),
-    infoSoft = Color(0xFFE3EDF7),
-    isDark = true
+    infoSoft = Color(0xFFE3EDF7)
 )

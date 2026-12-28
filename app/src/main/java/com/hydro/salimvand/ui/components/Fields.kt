@@ -1,6 +1,8 @@
 package com.hydro.salimvand.ui.components
 import com.hydro.salimvand.ui.icons.DropIcons
 
+import androidx.activity.OnBackPressedCallback
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -27,15 +29,27 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreInterceptKeyBeforeSoftKeyboard
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -60,7 +74,7 @@ import com.hydro.salimvand.ui.theme.Motion
 import com.hydro.salimvand.util.fa
 
 /** فیلد متنی — معادل .search-field و فرم‌های پنل وب */
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalComposeUiApi::class)
 @Composable
 fun AppTextField(
     value: String,
@@ -82,11 +96,22 @@ fun AppTextField(
     containerColor: Color? = null,
     /** حاشیهٔ فیلد؛ فیلد جست‌وجوی کپسولی iOS-گونه بدون حاشیه است */
     showBorder: Boolean = true,
-    /** با فشردن Enter/تمام: برای بارکدخوان‌های بلوتوثی و دستی که Enter می‌فرستند */
+    /** با فشردن Enter/تمام؛ برای ورود دستی کد یا تأیید فرم استفاده می‌شود. */
     onDone: (() -> Unit)? = null
 ) {
     val colors = LocalAppColors.current
-    var focused by remember { mutableStateOf(false) }
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val inputDismissController = LocalInputDismissController.current
+    val inputFieldRegistration = remember { InputFieldRegistration() }
+    DisposableEffect(inputDismissController) {
+        inputDismissController?.registerTextInput(inputFieldRegistration)
+        onDispose { inputDismissController?.unregisterTextInput(inputFieldRegistration) }
+    }
+    // State قابل‌دسترسی برای callback بک نگه داشته می‌شود؛ callback نباید با هر
+    // recomposition به اول صف برگردد یا وضعیت فوکوس را از دست بدهد.
+    val focusedState = remember { mutableStateOf(false) }
+    val focused = focusedState.value
+    val backCallback = rememberTextFieldBackCallback(focusedState)
     // یک قرارداد مرکزی برای تمام فرم‌های برنامه: با focus گرفتن هر فیلد، نزدیک‌ترین
     // والد scrollable آن فیلد را بالای کیبورد می‌آورد (صفحه یا AppSheet).
     val bringIntoViewRequester = remember { BringIntoViewRequester() }
@@ -104,7 +129,20 @@ fun AppTextField(
     Column(
         modifier = modifier
             .fillMaxWidth()
+            .registerInputField(inputFieldRegistration)
             .bringIntoViewRequester(bringIntoViewRequester)
+            .onPreInterceptKeyBeforeSoftKeyboard { event ->
+                // با کیبورد باز، رویداد Back قبل از dispatcher به IME می‌رسد.
+                // روی KeyUp اقدام می‌کنیم تا KeyDown و KeyUp یک back واحد باشند.
+                if (event.key == Key.Back && focusedState.value) {
+                    if (event.type == KeyEventType.KeyUp) {
+                        backCallback.handleOnBackPressed()
+                    }
+                    true
+                } else {
+                    false
+                }
+            }
     ) {
         if (label != null) {
             Text(
@@ -123,7 +161,7 @@ fun AppTextField(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 44.dp)
+                    .heightIn(min = 42.dp)
                     .padding(horizontal = 14.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(9.dp)
@@ -151,11 +189,15 @@ fun AppTextField(
                         modifier = Modifier
                             .fillMaxWidth()
                             .onFocusChanged {
-                                focused = it.isFocused
+                                focusedState.value = it.isFocused
                                 if (it.isFocused) {
                                     coroutineScope.launch {
                                         bringIntoViewRequester.bringIntoView()
                                     }
+                                } else {
+                                    // با clearFocus از لمس بیرون یا change focus،
+                                    // کیبورد هم بلافاصله بسته می‌شود.
+                                    keyboardController?.hide()
                                 }
                             },
                         textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.text),
@@ -191,6 +233,62 @@ fun AppTextField(
 }
 
 /**
+ * بک یک فیلد فوکوس‌شده، قبل از اینکه IME یا شیت آن را مصرف کند.
+ *
+ * callback روی dispatcher پنجرهٔ فعلی (Activity یا Dialog شیت) ثبت می‌شود.
+ * اولین back فقط فوکوس و کیبورد را می‌بندد و توسط همین callback مصرف می‌شود؛
+ * بنابراین navigation به عقب فقط برای back بعدی یا زمانی که ورودی فعال نیست انجام می‌شود.
+ */
+@Composable
+private fun rememberTextFieldBackCallback(
+    focusedState: MutableState<Boolean>
+): OnBackPressedCallback {
+    val dispatcherOwner = LocalOnBackPressedDispatcherOwner.current
+    val dispatcher = dispatcherOwner?.onBackPressedDispatcher
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
+    val currentKeyboardController = rememberUpdatedState(keyboardController)
+    val currentFocusManager = rememberUpdatedState(focusManager)
+    val handlingBack = remember { mutableStateOf(false) }
+
+    val callback = remember(dispatcher) {
+        object : OnBackPressedCallback(false) {
+            override fun handleOnBackPressed() {
+                if (!focusedState.value || handlingBack.value) return
+                handlingBack.value = true
+                // بعد از مصرف back اول، callback غیرفعال می‌ماند تا back بعدی
+                // به navigation برسد؛ با focus دوباره توسط SideEffect فعال می‌شود.
+                isEnabled = false
+                try {
+                    // return از handleOnBackPressed یعنی event توسط فیلد مصرف
+                    // شده است؛ نباید dispatcher را برای navigation فراخوانی کنیم.
+                    focusedState.value = false
+                    currentKeyboardController.value?.hide()
+                    currentFocusManager.value.clearFocus()
+                } finally {
+                    handlingBack.value = false
+                }
+            }
+        }
+    }
+
+    DisposableEffect(dispatcherOwner, callback, focusedState.value) {
+        // Use the same owner as the dispatcher. This matters inside a
+        // ModalBottomSheet, whose Dialog has its own dispatcher/lifecycle.
+        // Re-register on focus change so this callback stays ahead of older
+        // screen/sheet handlers when the user starts editing.
+        dispatcherOwner?.let { owner ->
+            owner.onBackPressedDispatcher.addCallback(owner, callback)
+        }
+        onDispose { callback.remove() }
+    }
+    SideEffect {
+        callback.isEnabled = focusedState.value && !handlingBack.value
+    }
+    return callback
+}
+
+/**
  * فیلد جست‌وجوی iOS-گونه: کپسول کامل (قرارداد UISearchTextField) توپُر روی
  * رنگ ثانویهٔ گروه و بدون حاشیه — روی یک سطح هم‌رنگ، فیلد به‌جای خطِ دور
  * با «پُر بودن» از پس‌زمینه جدا می‌شود.
@@ -219,8 +317,8 @@ fun AppSearchField(
         enabled = enabled,
         keyboardType = keyboardType,
         onDone = onDone,
-        shape = RoundedCornerShape(percent = 50),
-        containerColor = colors.surface3,
+        shape = RoundedCornerShape(Dimens.RadiusControl),
+        containerColor = colors.surface,
         showBorder = false
     )
 }

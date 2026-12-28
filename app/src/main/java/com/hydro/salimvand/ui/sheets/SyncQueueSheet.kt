@@ -32,7 +32,10 @@ import com.hydro.salimvand.ui.components.InfoPill
 import com.hydro.salimvand.ui.components.SectionHeader
 import com.hydro.salimvand.ui.components.SheetHeader
 import com.hydro.salimvand.ui.components.SyncBadge
+import com.hydro.salimvand.ui.components.webEnter
+import com.hydro.salimvand.ui.theme.Dimens
 import com.hydro.salimvand.ui.theme.LocalAppColors
+import com.hydro.salimvand.ui.theme.Motion
 import com.hydro.salimvand.util.num
 import com.hydro.salimvand.util.timeFa
 
@@ -62,6 +65,7 @@ fun SyncQueueContent(state: AppState) {
         ) {
             QueueStat(
                 label = "در صف ارسال",
+                entranceKey = "sync-queue:stat:pending",
                 value = state.pendingCount.num(),
                 icon = DropIcons.Clock,
                 tint = colors.brand300,
@@ -70,6 +74,7 @@ fun SyncQueueContent(state: AppState) {
             )
             QueueStat(
                 label = "تضادها",
+                entranceKey = "sync-queue:stat:conflicts",
                 value = conflicts.count { it.isOpen }.num(),
                 icon = DropIcons.Warning,
                 tint = colors.warn,
@@ -78,6 +83,7 @@ fun SyncQueueContent(state: AppState) {
             )
             QueueStat(
                 label = "ثبت‌شده",
+                entranceKey = "sync-queue:stat:applied",
                 value = operations.count { it.status == SyncStatus.APPLIED }.num(),
                 icon = DropIcons.Check,
                 tint = colors.ok,
@@ -110,6 +116,7 @@ fun SyncQueueContent(state: AppState) {
 
         if (operations.isEmpty()) {
             EmptyState(
+                entranceKey = "sync-queue:empty",
                 icon = DropIcons.Check,
                 message = "همهٔ تغییرها با سرور همگام است.",
                 hint = "عملیات جدید ابتدا در این صف قرار می‌گیرد و سپس ارسال می‌شود."
@@ -167,6 +174,7 @@ fun SyncQueueContent(state: AppState) {
 @Composable
 private fun QueueStat(
     label: String,
+    entranceKey: String,
     value: String,
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     tint: Color,
@@ -174,9 +182,17 @@ private fun QueueStat(
     modifier: Modifier = Modifier
 ) {
     val colors = LocalAppColors.current
-    AppCard(modifier = modifier, contentPadding = androidx.compose.foundation.layout.PaddingValues(10.dp)) {
+    AppCard(
+        modifier = modifier.webEnter(
+            entranceKey = entranceKey,
+            durationMillis = Motion.PopMillis,
+            fromScale = Motion.PopScale,
+            easing = Motion.WebPop
+        ),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(10.dp)
+    ) {
         Column(horizontalAlignment = Alignment.Start) {
-            IconTile(icon = icon, size = 30.dp, iconSize = 15.dp, tint = tint, background = background)
+            IconTile(icon = icon, size = 33.dp, iconSize = 17.dp, tint = tint, background = background)
             Spacer(modifier = Modifier.height(6.dp))
             Text(text = value, style = MaterialTheme.typography.titleMedium, color = colors.text)
             Text(text = label, style = MaterialTheme.typography.labelSmall, color = colors.text3, maxLines = 1)
@@ -188,8 +204,14 @@ private fun QueueStat(
 private fun OperationRow(state: AppState, operation: OperationLog) {
     val colors = LocalAppColors.current
     AppCard(
-        modifier = Modifier.fillMaxWidth(),
-        shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .webEnter(
+                entranceKey = "sync-queue:operation:${operation.operationId}",
+                durationMillis = Motion.SlideMillis,
+                fromX = Motion.SlideOffset.dp
+            ),
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(Dimens.RadiusControl),
         containerColor = colors.surface2,
         borderColor = Color.Transparent,
         contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 11.dp)
@@ -261,7 +283,13 @@ private fun ConflictCard(state: AppState, conflict: SyncConflict) {
     val resolving = conflict.status == "resolving"
 
     AppCard(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .webEnter(
+                entranceKey = "sync-queue:conflict:${conflict.id}",
+                durationMillis = Motion.SlideMillis,
+                fromX = Motion.SlideOffset.dp
+            ),
         containerColor = colors.warnSoft,
         borderColor = colors.warn.copy(alpha = 0.35f)
     ) {

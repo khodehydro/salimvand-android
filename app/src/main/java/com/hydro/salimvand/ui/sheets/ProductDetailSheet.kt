@@ -53,8 +53,11 @@ import com.hydro.salimvand.ui.components.SheetHeader
 import com.hydro.salimvand.ui.components.StockLevel
 import com.hydro.salimvand.ui.components.StockProgress
 import com.hydro.salimvand.ui.components.SyncBadge
+import com.hydro.salimvand.ui.components.webEnter
 import com.hydro.salimvand.ui.icons.categoryIcon
+import com.hydro.salimvand.ui.theme.Dimens
 import com.hydro.salimvand.ui.theme.LocalAppColors
+import com.hydro.salimvand.ui.theme.Motion
 import com.hydro.salimvand.util.dateTimeFa
 import com.hydro.salimvand.util.fa
 import com.hydro.salimvand.util.money
@@ -122,21 +125,23 @@ fun ProductDetailContent(state: AppState, productId: String) {
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             AppCard(modifier = Modifier.weight(1f)) {
-                DetailRow(label = "شماره قطعه", value = product.partNumber.ifEmpty { "—" })
-                DetailRow(label = "بارکد", value = product.barcode.ifEmpty { "—" })
-                DetailRow(label = "قفسه", value = product.shelf.fa().ifEmpty { "—" })
+                DetailRow(label = "شماره قطعه", value = product.partNumber.ifEmpty { "—" }, productId = productId, fieldKey = "part-number")
+                DetailRow(label = "بارکد", value = product.barcode.ifEmpty { "—" }, productId = productId, fieldKey = "barcode")
+                DetailRow(label = "قفسه", value = product.shelf.fa().ifEmpty { "—" }, productId = productId, fieldKey = "shelf")
                 if (product.basket.isNotBlank()) {
-                    DetailRow(label = "سبد", value = product.basket.fa())
+                    DetailRow(label = "سبد", value = product.basket.fa(), productId = productId, fieldKey = "basket")
                 }
                 if (product.warehouse.isNotBlank()) {
-                    DetailRow(label = "انبار", value = product.warehouse.fa())
+                    DetailRow(label = "انبار", value = product.warehouse.fa(), productId = productId, fieldKey = "warehouse")
                 }
-                DetailRow(label = "واحد", value = product.unit)
-                DetailRow(label = "برند", value = product.brand.ifEmpty { "—" })
+                DetailRow(label = "واحد", value = product.unit, productId = productId, fieldKey = "unit")
+                DetailRow(label = "برند", value = product.brand.ifEmpty { "—" }, productId = productId, fieldKey = "brand")
                 DetailRow(
                     label = if (product.supplierName.contains(" · ")) "تأمین‌کنندگان" else "تأمین‌کننده",
                     value = product.supplierName.ifBlank { "ثبت نشده" },
-                    last = true
+                    last = true,
+                    productId = productId,
+                    fieldKey = "supplier"
                 )
             }
             if (detailImage.isNotBlank()) {
@@ -146,7 +151,7 @@ fun ProductDetailContent(state: AppState, productId: String) {
                     contentDescription = product.name,
                     modifier = Modifier
                         .size(96.dp)
-                        .clip(RoundedCornerShape(14.dp))
+                        .clip(RoundedCornerShape(Dimens.RadiusControl))
                         .background(colors.surface2)
                         .clickable { showImagePreview = true },
                     contentScale = ContentScale.Crop,
@@ -169,7 +174,7 @@ fun ProductDetailContent(state: AppState, productId: String) {
                     modifier = Modifier
                         .fillMaxWidth()
                         .aspectRatio(1f)
-                        .clip(RoundedCornerShape(20.dp))
+                        .clip(RoundedCornerShape(Dimens.RadiusCard))
                         .background(colors.surface2)
                         .clickable { showImagePreview = false },
                     contentScale = ContentScale.Fit,
@@ -315,9 +320,24 @@ fun ProductDetailContent(state: AppState, productId: String) {
 }
 
 @Composable
-private fun DetailRow(label: String, value: String, last: Boolean = false) {
+private fun DetailRow(
+    label: String,
+    value: String,
+    last: Boolean = false,
+    productId: String,
+    fieldKey: String
+) {
     val colors = LocalAppColors.current
-    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .webEnter(
+                entranceKey = "product-detail:${productId}:row:${fieldKey}",
+                durationMillis = Motion.SlideMillis,
+                fromX = Motion.SlideOffset.dp
+            ),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
         Text(
             text = label,
             style = MaterialTheme.typography.bodyMedium,
@@ -512,7 +532,7 @@ fun PriceHistoryContent(state: AppState, productId: String) {
                             modifier = Modifier
                                 .fillMaxWidth(0.65f)
                                 .height(14.dp)
-                                .clip(RoundedCornerShape(6.dp))
+                                .clip(RoundedCornerShape(Dimens.RadiusBadge))
                                 .background(colors.surface3)
                         )
                         Spacer(modifier = Modifier.height(8.dp))
@@ -520,7 +540,7 @@ fun PriceHistoryContent(state: AppState, productId: String) {
                             modifier = Modifier
                                 .fillMaxWidth(0.42f)
                                 .height(10.dp)
-                                .clip(RoundedCornerShape(6.dp))
+                                .clip(RoundedCornerShape(Dimens.RadiusBadge))
                                 .background(colors.surface3)
                         )
                     }
@@ -528,6 +548,7 @@ fun PriceHistoryContent(state: AppState, productId: String) {
             }
             state.productPriceHistory.isEmpty() -> {
                 EmptyState(
+                    entranceKey = "product-detail:${productId}:price-history-empty",
                     icon = DropIcons.History,
                     message = "تغییر قیمتی ثبت نشده است.",
                     hint = "هر تغییر واقعی قیمت فروش، پس از تأیید سرور در این بخش ثبت می‌شود."
@@ -538,7 +559,7 @@ fun PriceHistoryContent(state: AppState, productId: String) {
                     state.productPriceHistory.forEach { entry ->
                         AppCard(
                             modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(14.dp),
+                            shape = RoundedCornerShape(Dimens.RadiusControl),
                             containerColor = colors.surface2,
                             borderColor = Color.Transparent,
                             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 11.dp)
@@ -631,7 +652,7 @@ fun TransactionsContent(state: AppState, productId: String) {
                             modifier = Modifier
                                 .fillMaxWidth(0.6f)
                                 .height(13.dp)
-                                .clip(RoundedCornerShape(6.dp))
+                                .clip(RoundedCornerShape(Dimens.RadiusBadge))
                                 .background(colors.surface3)
                         )
                         Spacer(modifier = Modifier.height(8.dp))
@@ -639,7 +660,7 @@ fun TransactionsContent(state: AppState, productId: String) {
                             modifier = Modifier
                                 .fillMaxWidth(0.4f)
                                 .height(10.dp)
-                                .clip(RoundedCornerShape(6.dp))
+                                .clip(RoundedCornerShape(Dimens.RadiusBadge))
                                 .background(colors.surface3)
                         )
                     }
@@ -647,6 +668,7 @@ fun TransactionsContent(state: AppState, productId: String) {
             }
             state.productTransactions.isEmpty() -> {
                 EmptyState(
+                    entranceKey = "product-detail:${productId}:transactions-empty",
                     icon = DropIcons.History,
                     message = "تاریخچه‌ای ثبت نشده است.",
                     hint = "تغییرات موجودی این کالا پس از ثبت در سرور اینجا دیده می‌شود."
@@ -656,8 +678,14 @@ fun TransactionsContent(state: AppState, productId: String) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     state.productTransactions.forEach { tx ->
                         AppCard(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .webEnter(
+                                    entranceKey = "product-detail:${productId}:transaction:${tx.id.ifBlank { tx.createdAt.toString() }}",
+                                    durationMillis = Motion.SlideMillis,
+                                    fromX = Motion.SlideOffset.dp
+                                ),
+                            shape = RoundedCornerShape(Dimens.RadiusControl),
                             containerColor = colors.surface2,
                             borderColor = Color.Transparent,
                             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 11.dp)
@@ -719,7 +747,8 @@ fun TransactionsContent(state: AppState, productId: String) {
 fun BarcodeContent(state: AppState) {
     val colors = LocalAppColors.current
     var code by remember { mutableStateOf(state.barcodeLastQuery) }
-    LaunchedEffect(Unit) { state.clearBarcode() }
+    // نتیجهٔ lookupBarcode قبل از باز شدن این شیت تنظیم شده است؛ پاک کردن آن
+    // در LaunchedEffect نتیجهٔ اسکن محلی را بلافاصله از بین می‌برد.
 
     Column {
         SheetHeader(
@@ -743,7 +772,7 @@ fun BarcodeContent(state: AppState) {
         Spacer(modifier = Modifier.height(10.dp))
 
         AppButton(
-            text = "اسکن با دوربین",
+            text = "اسکن با دوربین گوشی",
             onClick = { state.startBarcodeScan(AppState.BarcodeScanMode.LOOKUP) },
             icon = DropIcons.Scan,
             variant = AppButtonVariant.Soft,
@@ -771,15 +800,24 @@ fun BarcodeContent(state: AppState) {
         }
 
         state.barcodeResult?.let { product ->
-            AppCard(modifier = Modifier.fillMaxWidth()) {
+            AppCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .webEnter(
+                        entranceKey = "barcode:product:${product.id}",
+                        durationMillis = Motion.SlideMillis,
+                        fromX = Motion.SlideOffset.dp
+                    ),
+                shape = RoundedCornerShape(Dimens.RadiusControl)
+            ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconTile(
                         icon = categoryIcon(
                             state.categoryById(product.categoryId)?.icon
                                 ?: com.hydro.salimvand.data.CategoryIcon.ALL
                         ),
-                        size = 44.dp,
-                        iconSize = 20.dp
+                        size = 33.dp,
+                        iconSize = 17.dp
                     )
                     Spacer(modifier = Modifier.width(10.dp))
                     Column(modifier = Modifier.weight(1f)) {

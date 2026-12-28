@@ -22,6 +22,14 @@ class InventorySupplierSummaryTest {
     }
 
     @Test
+    fun emptyAssignmentsClearTheCachedSummary() {
+        val summary = summarizeInventorySuppliers(emptyList())
+
+        assertEquals("", summary.supplierId)
+        assertEquals("", summary.supplierName)
+    }
+
+    @Test
     fun preservesSingleSupplierAcrossMultipleInventoryRows() {
         val summary = summarizeInventorySuppliers(
             listOf(

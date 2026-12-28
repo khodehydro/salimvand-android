@@ -17,6 +17,10 @@ android {
         versionCode = 1
         versionName = "1.0"
 
+        // Identifies the dedicated fastDemo build variant at compile time.
+        // Runtime offline demo mode is controlled separately by FastDemo.
+        buildConfigField("Boolean", "FAST_DEMO", "false")
+
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -30,6 +34,23 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+        }
+
+        /**
+         * A separate Android Studio build variant for a non-debuggable demo build.
+         * It uses the normal repository/API so displayed data comes from the real backend.
+         * Select `fastDemo` in Build Variant, then run `assembleFastDemo`.
+         */
+        create("fastDemo") {
+            isDebuggable = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
+            buildConfigField("Boolean", "FAST_DEMO", "true")
+            matchingFallbacks += listOf("release", "debug")
         }
     }
     compileOptions {

@@ -44,7 +44,10 @@ import com.hydro.salimvand.ui.components.InfoPill
 import com.hydro.salimvand.ui.components.QuantityStepper
 import com.hydro.salimvand.ui.components.SheetHeader
 import com.hydro.salimvand.ui.components.SquareIconButton
+import com.hydro.salimvand.ui.components.webEnter
+import com.hydro.salimvand.ui.theme.Dimens
 import com.hydro.salimvand.ui.theme.LocalAppColors
+import com.hydro.salimvand.ui.theme.Motion
 import com.hydro.salimvand.util.fa
 import com.hydro.salimvand.util.normalizeDigits
 import com.hydro.salimvand.util.num
@@ -139,6 +142,7 @@ fun StockSheetContent(
         if (mode == StockMode.TRANSFER) {
             ShelfDestinationPicker(
                 state = state,
+                productId = productId,
                 currentShelf = currentShelfCode,
                 destination = destination,
                 onSelect = { destination = it }
@@ -232,7 +236,14 @@ fun StockSheetContent(
         Spacer(modifier = Modifier.height(14.dp))
 
         AppCard(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .webEnter(
+                    entranceKey = "stock:${productId}:summary",
+                    durationMillis = Motion.SlideMillis,
+                    fromX = Motion.SlideOffset.dp
+                ),
+            shape = androidx.compose.foundation.shape.RoundedCornerShape(Dimens.RadiusControl),
             containerColor = colors.surface2,
             contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp)
         ) {
@@ -431,6 +442,7 @@ private fun BasketDestinationPicker(
 @Composable
 private fun ShelfDestinationPicker(
     state: AppState,
+    productId: String,
     currentShelf: String,
     destination: String,
     onSelect: (String) -> Unit
@@ -448,7 +460,8 @@ private fun ShelfDestinationPicker(
 
     // انبار خودش مقصد انتقال نیست؛ بقیهٔ انواع مکان (قفسه/راهرو/طبقه/جعبه) مقصدند.
     // هیچ سقف/فیلتر دیگری اعمال نمی‌شود تا فهرست با فرم ایجاد محصول یکی باشد.
-    val locations = state.shelves.filter { it.isTransferTarget }
+    val locations = com.hydro.salimvand.data.LocationOrder.sortFlat(state.shelves)
+        .filter { it.isTransferTarget }
     val warehouseNames = state.shelves
         .filter { it.isWarehouse }
         .associate { it.id to it.name.ifBlank { it.code } }
@@ -485,7 +498,16 @@ private fun ShelfDestinationPicker(
     Spacer(modifier = Modifier.height(8.dp))
 
     if (!state.shelvesFromServer || locations.isEmpty()) {
-        AppCard(modifier = Modifier.fillMaxWidth()) {
+        AppCard(
+            modifier = Modifier
+                .fillMaxWidth()
+                .webEnter(
+                    entranceKey = "stock:${productId}:shelf-destination",
+                    durationMillis = Motion.SlideMillis,
+                    fromX = Motion.SlideOffset.dp
+                ),
+            shape = androidx.compose.foundation.shape.RoundedCornerShape(Dimens.RadiusControl)
+        ) {
             Text(
                 text = state.shelvesError
                     ?: "فهرست مکان‌های سرور دریافت نشده است. قفسه‌ها باید در سرور ساخته شوند تا انتقال ممکن شود.",

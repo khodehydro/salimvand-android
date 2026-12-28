@@ -74,13 +74,19 @@ object EntityMapper {
         val obj = raw as? JsonObject
         val scopes = scopes(raw)
 
-        // شناسهٔ محصول (ردیف موجودی: productId؛ محصول ساده: id)
+        // شناسهٔ محصول (ردیف موجودی: productId؛ در payload تودرتو idِ product،
+        // و برای محصول ساده idِ خود ردیف).
+        val nestedProductId = (raw as? JsonObject)
+            ?.let { JsonPick.child(it, "product") }
+            ?.let(::idOf).orEmpty()
         val id = pickText(scopes, "productId", "product_id")
+            ?: nestedProductId.ifBlank { null }
             ?: JsonPick.text(raw, "id", "_id").orEmpty()
 
         // در ردیف موجودی، شناسهٔ خودِ ردیف همان itemId است (برای inventory.* لازم است)
         val isInventoryRow = JsonPick.text(raw, "productId", "product_id") != null ||
-            JsonPick.count(raw, *STOCK_KEYS) != null
+            JsonPick.count(raw, *STOCK_KEYS) != null ||
+            (raw as? JsonObject)?.let { JsonPick.child(it, "product") is JsonObject } == true
         val itemId = itemByProduct[id]
             ?: JsonPick.text(raw, "itemId", "inventoryItemId", "inventory_item_id").orEmpty()
                 .ifBlank { if (isInventoryRow) JsonPick.text(raw, "id", "_id").orEmpty() else "" }
@@ -189,7 +195,7 @@ object EntityMapper {
             unit = pickText(scopes, "unit", "unitName", "uom").orEmpty().ifBlank { "عدد" },
             status = pickText(scopes, "status", "state") ?: "active",
             itemId = itemId,
-            locationId = JsonPick.text(raw, "locationId", "location_id").orEmpty()
+            locationId = pickText(scopes, "locationId", "location_id", "shelfId").orEmpty()
                 .ifBlank { idOf(locationNode) },
             imageUrl = absImageUrl(directImage ?: arrayImage),
             // اگر سرور thumbUrl نداد (endpoint های قدیمی/غیر sync)، خودمان با
@@ -199,7 +205,7 @@ object EntityMapper {
             },
             description = pickText(scopes, "description", "desc", "details", "comment").orEmpty(),
             updatedAt = now,
-            deletedAt = deletedAt(raw, now),
+            deletedAt = productDeletedAt(raw, now),
             isLocalDraft = false
         )
     }
@@ -208,24 +214,33 @@ object EntityMapper {
      * نگاشت ردیف جست‌وجوی هوشمند موبایل (GET /mobile/products/search و
      * /mobile/products/barcode/{barcode}) به موجودیت کش.
      *
-     * این ردیف‌ها محصول‌محورند و اطلاعات قفسه/مکان/تأمین‌کننده ندارند؛ در مخزن
-     * فقط وقتی در کش نیستند insert می‌شوند (CatalogDao.insertProductsIfAbsent)
-     * تا ردیف کاملِ همگام‌شده از /inventory/items بازنویسی نشود.
+     * `matchedItems` قلم مرتبط با فیلتر فعلی است؛ اگر خالی باشد از اولین قلم
+     * `items` استفاده می‌کنیم. قیمت نمایش محصول از `price` سرور (ارزان‌ترین
+     * قیمت فعال) گرفته می‌شود، نه لزوماً قیمت همان قلم نمایشی.
      *
-     * مبالغ طبق قرارداد سرور رشتهٔ عددی ریال‌اند (مقادیر BigInt) و با
-     * toLongOrNull خوانده می‌شوند؛ واحد پول ریال است و تبدیل به تومان فقط در UI.
+     * در مخزن فقط وقتی در کش نیستند insert می‌شوند
+     * (CatalogDao.insertProductsIfAbsent) تا ردیف کاملِ همگام‌شده از
+     * /inventory/items بازنویسی نشود. مبالغ رشتهٔ عددی ریال‌اند و با
+     * toLongOrNull خوانده می‌شوند؛ تبدیل به تومان فقط در UI انجام می‌شود.
      */
     fun mobileProduct(raw: MobileProduct, now: Long): ProductEntity {
-        val item = raw.items.firstOrNull()
+        val item = raw.matchedItems.firstOrNull() ?: raw.items.firstOrNull()
         val primaryImage = raw.images.firstOrNull { it.isPrimary } ?: raw.images.firstOrNull()
         // imageUrl مطلق است، اما path نسبی هم می‌آید؛ هر دو با absImageUrl به URL کامل تبدیل می‌شوند
         val directImage = primaryImage?.imageUrl?.takeIf { it.isNotBlank() } ?: primaryImage?.path
         val imageUrl = absImageUrl(directImage)
         val thumb = absImageUrl(primaryImage?.thumbUrl)
-        val sellPrice = item?.salePrice?.toLongOrNull() ?: raw.price?.toLongOrNull() ?: 0L
+        val sellPrice = raw.price?.toLongOrNull() ?: item?.salePrice?.toLongOrNull() ?: 0L
         val buyPrice = item?.purchasePrice?.toLongOrNull() ?: 0L
-        val brand = raw.brands.firstOrNull()?.name?.takeIf { it.isNotBlank() }
-            ?: item?.brand?.name.orEmpty()
+        val brand = item?.brand?.name?.takeIf { it.isNotBlank() }
+            ?: raw.brands.firstOrNull()?.name?.takeIf { it.isNotBlank() }
+            .orEmpty()
+        val location = item?.location
+        val basket = item?.basket
+        val shelf = location?.name?.takeIf { it.isNotBlank() }
+            ?: location?.code.orEmpty()
+        val basketName = basket?.name?.takeIf { it.isNotBlank() }
+            ?: basket?.code.orEmpty()
         return ProductEntity(
             id = raw.id,
             name = raw.name,
@@ -234,11 +249,12 @@ object EntityMapper {
             barcode = item?.barcode.orEmpty(),
             categoryId = raw.category?.id.orEmpty(),
             brand = brand,
-            // جست‌وجوی موبایل قفسه/مکان/تأمین‌کننده نمی‌دهد؛ خالی می‌ماند تا cache واقعی حفظ شود
-            shelf = "",
+            shelf = shelf,
+            // پاسخ mobile فقط نام مکان والد را ندارد؛ warehouse را حدس نمی‌زنیم.
             warehouse = "",
-            basket = "",
-            basketId = "",
+            basket = basketName,
+            basketId = item?.basketId?.takeIf { it.isNotBlank() }
+                ?: basket?.id.orEmpty(),
             supplierId = "",
             supplierName = "",
             buyPrice = buyPrice,
@@ -249,7 +265,8 @@ object EntityMapper {
             unit = "عدد",
             status = raw.status.ifBlank { "active" },
             itemId = item?.id.orEmpty(),
-            locationId = "",
+            locationId = item?.locationId?.takeIf { it.isNotBlank() }
+                ?: location?.id.orEmpty(),
             imageUrl = imageUrl,
             thumbUrl = thumb.ifBlank { thumbFromImageUrl(imageUrl) },
             description = "",
@@ -293,6 +310,7 @@ object EntityMapper {
         thumbUrl = entity.thumbUrl,
         basket = entity.basket,
         basketId = entity.basketId,
+        locationId = entity.locationId,
         pendingImagePath = entity.pendingImagePath,
         description = entity.description,
         priceUpdatedAtJalali = entity.priceUpdatedAtJalali
@@ -322,7 +340,9 @@ object EntityMapper {
         locationId = cached.locationId,
         supplierId = cached.supplierId,
         supplierName = cached.supplierName,
-        pendingImagePath = cached.pendingImagePath
+        pendingImagePath = cached.pendingImagePath,
+        pendingOperationId = cached.pendingOperationId,
+        isLocalDraft = cached.isLocalDraft
     )
 
     // ------------------------------------------------------------------ دسته و مکان
@@ -362,12 +382,17 @@ object EntityMapper {
         }
         val name = JsonPick.text(raw, "name", "title", "label").orEmpty()
         val hint = JsonPick.text(raw, "icon", "code", "slug")
+        val parentId = JsonPick.text(raw, "parentId", "parent_id")
+            ?.takeIf { it.isNotBlank() }
         return CategoryEntity(
             id = JsonPick.text(raw, "id", "_id").orEmpty().ifBlank { name },
             name = name,
             icon = categoryIconFor(name, hint),
             updatedAt = now,
-            deletedAt = deletedAt(raw, now)
+            deletedAt = deletedAt(raw, now),
+            code = JsonPick.text(raw, "code").orEmpty(),
+            parentId = parentId,
+            sort = JsonPick.count(raw, "sort") ?: 0
         )
     }
 
@@ -724,4 +749,17 @@ object EntityMapper {
     }
 
     private fun deletedAt(raw: JsonElement, now: Long): Long? = if (isDeleted(raw)) now else null
+
+    /**
+     * حذف محصول در payload موجودی می‌تواند روی خود ردیف (`deletedAt`/`isActive`)
+     * یا روی relation محصول (`product.deletedAt`) باشد. همین سیاست را typed mapper
+     * هم به‌کار می‌برد تا دو مسیر decode رفتار یکسانی داشته باشند.
+     */
+    private fun productDeletedAt(raw: JsonElement, now: Long): Long? {
+        if (isDeleted(raw)) return now
+        val obj = raw as? JsonObject ?: return null
+        if (JsonPick.text(raw, "isActive")?.toBooleanStrictOrNull() == false) return now
+        val nestedProduct = JsonPick.child(obj, "product") ?: return null
+        return if (isDeleted(nestedProduct)) now else null
+    }
 }

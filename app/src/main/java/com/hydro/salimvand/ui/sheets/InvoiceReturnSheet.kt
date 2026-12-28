@@ -23,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.shape.RoundedCornerShape
 import com.hydro.salimvand.data.InvoiceItemView
 import com.hydro.salimvand.state.AppState
 import com.hydro.salimvand.ui.components.AppButton
@@ -34,7 +35,10 @@ import com.hydro.salimvand.ui.components.EmptyState
 import com.hydro.salimvand.ui.components.InfoPill
 import com.hydro.salimvand.ui.components.SheetHeader
 import com.hydro.salimvand.ui.components.bouncyClick
+import com.hydro.salimvand.ui.components.webEnter
+import com.hydro.salimvand.ui.theme.Dimens
 import com.hydro.salimvand.ui.theme.LocalAppColors
+import com.hydro.salimvand.ui.theme.Motion
 import com.hydro.salimvand.util.fa
 import com.hydro.salimvand.util.moneyRial
 import com.hydro.salimvand.util.normalizeDigits
@@ -137,6 +141,7 @@ fun InvoiceReturnContent(state: AppState, invoiceId: String) {
                 )
             }
             invoice == null -> EmptyState(
+                entranceKey = "invoice-return:${invoiceId}:not-found",
                 icon = DropIcons.History,
                 message = "فاکتور انتخاب‌شده پیدا نشد.",
                 hint = "از فهرست فاکتورهای صادرشده دوباره انتخاب کنید."
@@ -158,11 +163,13 @@ fun InvoiceReturnContent(state: AppState, invoiceId: String) {
                 )
             }
             invoice.status.equals("voided", ignoreCase = true) -> EmptyState(
+                entranceKey = "invoice-return:${invoiceId}:voided",
                 icon = DropIcons.History,
                 message = "این فاکتور باطل شده است.",
                 hint = "فاکتور باطل‌شده قابل مرجوعی نیست."
             )
             returnableItems.isEmpty() -> EmptyState(
+                entranceKey = "invoice-return:${invoiceId}:no-returnable",
                 icon = DropIcons.History,
                 message = "قلم قابل مرجوعی باقی نمانده است.",
                 hint = "همهٔ اقلام این فاکتور قبلاً به‌طور کامل مرجوع شده‌اند."
@@ -183,6 +190,7 @@ fun InvoiceReturnContent(state: AppState, invoiceId: String) {
 
                 returnableItems.forEach { item ->
                     ReturnableInvoiceItemCard(
+                        invoiceId = invoiceId,
                         item = item,
                         selected = item.id == selectedLineId,
                         onClick = { selectedLineId = item.id }
@@ -192,7 +200,14 @@ fun InvoiceReturnContent(state: AppState, invoiceId: String) {
 
                 selectedItem?.let { item ->
                     AppCard(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .webEnter(
+                                entranceKey = "invoice-return:${invoiceId}:details:${item.id}",
+                                durationMillis = Motion.SlideMillis,
+                                fromX = Motion.SlideOffset.dp
+                            ),
+                        shape = RoundedCornerShape(Dimens.RadiusControl),
                         containerColor = colors.surface2
                     ) {
                         Text(
@@ -231,7 +246,7 @@ fun InvoiceReturnContent(state: AppState, invoiceId: String) {
                                             AppButtonVariant.Outline
                                         },
                                         modifier = Modifier.weight(1f),
-                                        minHeight = 38.dp
+                                        minHeight = Dimens.ControlMinHeight
                                     )
                                 }
                                 if (row.size == 1) Spacer(modifier = Modifier.weight(1f))
@@ -317,6 +332,7 @@ fun InvoiceReturnContent(state: AppState, invoiceId: String) {
 
 @Composable
 private fun ReturnableInvoiceItemCard(
+    invoiceId: String,
     item: InvoiceItemView,
     selected: Boolean,
     onClick: () -> Unit
@@ -325,7 +341,13 @@ private fun ReturnableInvoiceItemCard(
     AppCard(
         modifier = Modifier
             .fillMaxWidth()
+            .webEnter(
+                entranceKey = "invoice-return:${invoiceId}:item:${item.id.ifBlank { item.inventoryItemId }.ifBlank { item.productId }.ifBlank { "unknown" }}",
+                durationMillis = Motion.SlideMillis,
+                fromX = Motion.SlideOffset.dp
+            )
             .bouncyClick(onClick = onClick),
+        shape = RoundedCornerShape(Dimens.RadiusControl),
         containerColor = if (selected) colors.softBg else colors.surface,
         borderColor = if (selected) colors.brand400 else colors.border,
         elevation = if (selected) 2.dp else 0.dp

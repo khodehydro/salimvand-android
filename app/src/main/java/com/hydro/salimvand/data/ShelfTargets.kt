@@ -50,9 +50,9 @@ object ShelfTargets {
      */
     fun basketsOf(shelves: List<Shelf>, shelfId: String?): List<Shelf> =
         if (shelfId.isNullOrBlank()) emptyList()
-        else shelves
-            .filter { it.isBasket && it.parentId == shelfId }
-            .sortedBy { it.key.lowercase() }
+        else LocationOrder.sortFlat(
+            shelves.filter { it.isBasket && it.parentId == shelfId }
+        )
 
     /**
      * اعتبارسنجی سبد مقصد: باید سبد باشد و والدش همان قفسهٔ انتخابی باشد.

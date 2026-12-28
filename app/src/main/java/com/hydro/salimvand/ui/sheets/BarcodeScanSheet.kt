@@ -76,13 +76,14 @@ import com.hydro.salimvand.util.moneyRial
  * اسکن بارکد کالا با دوربین — مثل بارکدخوان فروشگاهی:
  * هر اسکن یک عدد به فاکتور اضافه می‌کند و اسکن تکراری تعداد همان ردیف را بیشتر
  * می‌کند. دوربین پیوسته نگاه می‌کند، بعد از هر خواندن بوق/لرزش می‌دهد و بلافاصله
- * ادامه می‌دهد؛ هیچ تأیید میانی لازم نیست. بارکدخوان دستی/بلوتوثی (HID) هم از
- * کادر پایین پشتیبانی می‌شود.
+ * ادامه می‌دهد؛ هیچ تأیید میانی لازم نیست. دوربین موبایل مسیر اصلی اسکن است و
+ * ورود دستی کد فقط به‌عنوان گزینهٔ اختیاری در پایین قرار دارد.
  */
 @Composable
 fun BarcodeScanContent(state: AppState) {
     val colors = LocalAppColors.current
     val context = LocalContext.current
+    val lookupMode = state.barcodeScanMode == AppState.BarcodeScanMode.LOOKUP
 
     var cameraEnabled by remember { mutableStateOf(true) }
     var cameraError by remember { mutableStateOf<String?>(null) }
@@ -172,8 +173,12 @@ fun BarcodeScanContent(state: AppState) {
 
     Column {
         SheetHeader(
-            title = "اسکن بارکد",
-            subtitle = "هر اسکن یک عدد به فاکتور اضافه می‌کند؛ اسکن تکراری تعداد را بیشتر می‌کند",
+            title = if (lookupMode) "جست‌وجو با دوربین بارکد" else "اسکن بارکد",
+            subtitle = if (lookupMode) {
+                "بارکد را مقابل دوربین گوشی بگیرید تا کالا جست‌وجو شود"
+            } else {
+                "بارکد را مقابل دوربین گوشی بگیرید؛ اسکن تکراری تعداد همان قلم را بیشتر می‌کند"
+            },
             onClose = {
                 state.clearBarcodeFeedback()
                 state.closeSheet()
@@ -187,21 +192,30 @@ fun BarcodeScanContent(state: AppState) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = if (state.barcodeScanLines.isEmpty()) "هنوز چیزی اسکن نشده"
-                        else "${state.barcodeScanLines.size.toString().fa()} قلم در فاکتور",
+                        text = if (lookupMode) {
+                            "جست‌وجوی بارکد با دوربین گوشی"
+                        } else if (state.barcodeScanLines.isEmpty()) {
+                            "هنوز چیزی اسکن نشده"
+                        } else {
+                            "${state.barcodeScanLines.size.toString().fa()} قلم در فاکتور"
+                        },
                         style = MaterialTheme.typography.titleSmall,
                         color = colors.text
                     )
                     Text(
-                        text = if (state.barcodeScanLines.isEmpty())
+                        text = if (lookupMode) {
+                            "بعد از خواندن کد، نتیجه در شیت جست‌وجو نمایش داده می‌شود"
+                        } else if (state.barcodeScanLines.isEmpty()) {
                             "بارکد کالا را مقابل دوربین بگیرید"
-                        else "جمع تعداد: ${state.barcodeScanQuantityTotal.toString().fa()} عدد" +
-                            " • جمع مبلغ: ${state.barcodeScanLines.sumOf { it.unitPrice * it.quantity }.moneyRial()} تومان",
+                        } else {
+                            "جمع تعداد: ${state.barcodeScanQuantityTotal.toString().fa()} عدد" +
+                                " • جمع مبلغ: ${state.barcodeScanLines.sumOf { it.unitPrice * it.quantity }.moneyRial()} تومان"
+                        },
                         style = MaterialTheme.typography.labelSmall,
                         color = colors.text3
                     )
                 }
-                if (state.barcodeScanBusy) {
+                if (!lookupMode && state.barcodeScanBusy) {
                     CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                     Spacer(modifier = Modifier.width(8.dp))
                 }
@@ -223,21 +237,21 @@ fun BarcodeScanContent(state: AppState) {
                 initialValue = 0f,
                 targetValue = 1f,
                 animationSpec = infiniteRepeatable(
-                    animation = tween(durationMillis = 1600, easing = Motion.WebEaseInOut),
+                    animation = tween(durationMillis = Motion.ScanMillis, easing = Motion.WebEaseInOut),
                     repeatMode = RepeatMode.Reverse
                 ),
                 label = "scanLineProgress"
             )
             BoxWithConstraints(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(16f / 9f)
-                    .clip(RoundedCornerShape(Dimens.RadiusCard))
+                    .size(210.dp)
+                    .align(Alignment.CenterHorizontally)
+                    .clip(RoundedCornerShape(Dimens.RadiusFinder))
                     .background(Color.Black),
                 contentAlignment = Alignment.Center
             ) {
                 AndroidView(
-                    modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f),
+                    modifier = Modifier.fillMaxSize(),
                     factory = { ctx ->
                         TextureView(ctx).apply {
                             surfaceTextureListener = object : TextureView.SurfaceTextureListener {
@@ -272,17 +286,16 @@ fun BarcodeScanContent(state: AppState) {
                     modifier = Modifier
                         .align(Alignment.Center)
                         .fillMaxSize()
-                        .padding(horizontal = 26.dp, vertical = 18.dp)
-                        .border(2.dp, colors.primary, RoundedCornerShape(28.dp))
+                        .border(2.dp, Zeynx.LimeCard, RoundedCornerShape(Dimens.RadiusFinder))
                 )
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
-                        .offset(y = 18.dp + (maxHeight - 38.dp) * scanProgress)
+                        .offset(y = 18.dp + 170.dp * scanProgress)
                         .fillMaxWidth()
-                        .padding(horizontal = 40.dp)
+                        .padding(horizontal = 14.dp)
                         .height(2.dp)
-                        .background(colors.primary)
+                        .background(Zeynx.LimeCard)
                 )
                 Text(
                     text = "بارکد را داخل خط وسط نگه دارید",
@@ -291,7 +304,7 @@ fun BarcodeScanContent(state: AppState) {
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .padding(bottom = 8.dp)
-                        .clip(RoundedCornerShape(8.dp))
+                        .clip(RoundedCornerShape(Dimens.RadiusBadge))
                         .background(Color(0x99000000))
                         .padding(horizontal = 8.dp, vertical = 3.dp)
                 )
@@ -410,7 +423,7 @@ fun BarcodeScanContent(state: AppState) {
         }
 
         // اقلام اسکن‌شدهٔ همین جلسه — برای اصلاح تعداد یا حذف
-        if (state.barcodeScanLines.isNotEmpty()) {
+        if (!lookupMode && state.barcodeScanLines.isNotEmpty()) {
             Spacer(modifier = Modifier.height(12.dp))
             Text(
                 text = "اسکن‌شده‌ها",
@@ -454,16 +467,16 @@ fun BarcodeScanContent(state: AppState) {
 
         Spacer(modifier = Modifier.height(12.dp))
 
-        // بارکدخوان دستی/بلوتوثی (HID) یا ورود دستی کد
+        // ورود دستی کد، فقط به‌عنوان گزینهٔ اختیاری؛ دوربین موبایل لازم و کافی است.
         AppCard(modifier = Modifier.fillMaxWidth()) {
             Text(
-                text = "بارکدخوان دستی / بلوتوثی",
+                text = "ورود دستی کد (اختیاری)",
                 style = MaterialTheme.typography.titleSmall,
                 color = colors.text
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "اگر بارکدخوان بلوتوثی دارید، روی کادر زیر بزنید و اسکن کنید (هر اسکن یک عدد).",
+                text = "برای اسکن با گوشی، دوربین بالا کافی است؛ این کادر فقط برای وارد کردن کد به‌صورت دستی است.",
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.text3
             )
@@ -503,13 +516,15 @@ fun BarcodeScanContent(state: AppState) {
 
         Spacer(modifier = Modifier.height(10.dp))
         AppButton(
-            text = "پایان اسکن و بازگشت به فاکتور",
+            text = "انصراف",
             onClick = {
                 state.clearBarcodeFeedback()
                 state.closeSheet()
             },
-            icon = DropIcons.Check,
-            modifier = Modifier.fillMaxWidth()
+            icon = DropIcons.Close,
+            modifier = Modifier
+                .width(160.dp)
+                .align(Alignment.CenterHorizontally)
         )
     }
 }

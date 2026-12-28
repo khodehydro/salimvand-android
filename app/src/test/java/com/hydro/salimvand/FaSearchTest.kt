@@ -101,4 +101,25 @@ class FaSearchTest {
         assertEquals(listOf("سقف", "سمند"), FaSearch.tokens("  سقف   سمند  "))
         assertEquals(listOf("206", "دستگیره"), FaSearch.tokens("۲۰۶ دستگیره"))
     }
+
+    @Test
+    fun `punctuation-only local name filter does not match everything`() {
+        val nameFilter = "!!!"
+        val nameTokens = FaSearch.tokens(nameFilter)
+
+        assertTrue(nameTokens.isEmpty())
+        // خود FaSearch برای q خالی true می‌ماند؛ guard محلی nameFilter است.
+        assertTrue(FaSearch.matchesAllTokens(nameTokens, "هر کالایی"))
+        assertFalse(
+            nameFilter.isBlank() ||
+                (nameTokens.isNotEmpty() && FaSearch.matchesAllTokens(nameTokens, "هر کالایی"))
+        )
+        val blankNameFilter = ""
+        val blankNameTokens = FaSearch.tokens(blankNameFilter)
+        assertTrue(
+            blankNameFilter.isBlank() ||
+                (blankNameTokens.isNotEmpty() &&
+                    FaSearch.matchesAllTokens(blankNameTokens, "هر کالایی"))
+        )
+    }
 }

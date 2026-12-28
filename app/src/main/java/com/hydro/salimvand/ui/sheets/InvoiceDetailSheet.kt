@@ -27,6 +27,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.shape.RoundedCornerShape
+import com.hydro.salimvand.data.InvoicePublicLink
 import com.hydro.salimvand.data.PaymentMethod
 import com.hydro.salimvand.state.AppState
 import com.hydro.salimvand.state.ToastKind
@@ -37,8 +39,11 @@ import com.hydro.salimvand.ui.components.AppTextField
 import com.hydro.salimvand.ui.components.EmptyState
 import com.hydro.salimvand.ui.components.InfoPill
 import com.hydro.salimvand.ui.components.copyTextToClipboard
+import com.hydro.salimvand.ui.components.webEnter
 import com.hydro.salimvand.ui.components.SheetHeader
+import com.hydro.salimvand.ui.theme.Dimens
 import com.hydro.salimvand.ui.theme.LocalAppColors
+import com.hydro.salimvand.ui.theme.Motion
 import com.hydro.salimvand.util.dateTimeFa
 import com.hydro.salimvand.util.fa
 import com.hydro.salimvand.util.money
@@ -48,6 +53,7 @@ import com.hydro.salimvand.util.normalizeDigits
 import com.hydro.salimvand.util.rialToTomanText
 import com.hydro.salimvand.util.num
 import com.hydro.salimvand.util.InvoiceShare
+import com.hydro.salimvand.util.Jalali
 import com.hydro.salimvand.util.ThermalPrinter
 import android.content.pm.PackageManager
 import androidx.core.content.ContextCompat
@@ -150,6 +156,7 @@ fun InvoiceDetailContent(state: AppState, invoiceId: String) {
         }
         if (invoice == null) {
             EmptyState(
+                entranceKey = "invoice-detail:${invoiceId}:empty",
                 icon = DropIcons.History,
                 message = "فاکتور پیدا نشد.",
                 hint = "فهرست فاکتورها را به‌روزرسانی کنید."
@@ -184,7 +191,10 @@ fun InvoiceDetailContent(state: AppState, invoiceId: String) {
 
         Spacer(modifier = Modifier.height(10.dp))
 
-        AppCard(modifier = Modifier.fillMaxWidth()) {
+        AppCard(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(Dimens.RadiusControl)
+        ) {
             if (invoice.items.isEmpty()) {
                 Text(
                     text = "اقلام این فاکتور در دسترس نیست.",
@@ -194,7 +204,14 @@ fun InvoiceDetailContent(state: AppState, invoiceId: String) {
             } else {
                 invoice.items.forEachIndexed { index, item ->
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .webEnter(
+                                entranceKey = "invoice-detail:${invoiceId}:item:${item.id.ifBlank { item.inventoryItemId }.ifBlank { item.productId }.ifBlank { "unknown" }}",
+                                delayMillis = index * 70,
+                                durationMillis = Motion.SlideMillis,
+                                fromX = Motion.SlideOffset.dp
+                            ),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
@@ -233,7 +250,10 @@ fun InvoiceDetailContent(state: AppState, invoiceId: String) {
 
         Spacer(modifier = Modifier.height(8.dp))
 
-        AppCard(modifier = Modifier.fillMaxWidth()) {
+        AppCard(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(Dimens.RadiusControl)
+        ) {
             // جمع اقلام (subtotal) – با safe fallback برای cacheهای قدیمی که subtotal ندارند
             InvoiceTotalRow(
                 label = "جمع اقلام",
@@ -289,7 +309,11 @@ fun InvoiceDetailContent(state: AppState, invoiceId: String) {
 
         if (invoice.returns.isNotEmpty()) {
             Spacer(modifier = Modifier.height(8.dp))
-            AppCard(modifier = Modifier.fillMaxWidth(), containerColor = colors.surface2) {
+            AppCard(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(Dimens.RadiusControl),
+                containerColor = colors.surface2
+            ) {
                 Text(
                     text = "سوابق مرجوعی",
                     style = MaterialTheme.typography.titleSmall,
@@ -387,19 +411,31 @@ fun InvoiceDetailContent(state: AppState, invoiceId: String) {
 
         Spacer(modifier = Modifier.height(10.dp))
         InvoicePublicLinkCard(
-            url = state.publicInvoiceLink(invoice.id)?.url,
+            link = state.publicInvoiceLink(invoice.id),
             loading = state.isInvoicePublicLinkLoading(invoice.id),
-            onCreate = { state.loadInvoicePublicLink(invoice.id) },
+            onCheck = { state.loadInvoicePublicLink(invoice.id) },
+            onCreate = { state.issueInvoicePublicLink(invoice.id) },
             onRegenerate = { state.regenerateInvoicePublicLink(invoice.id) },
             onCopy = { url ->
-                copyTextToClipboard(context, "لینک فاکتور ${invoice.number}", url)
-                state.showToast("لینک فاکتور کپی شد.", ToastKind.Success)
+                if (state.publicInvoiceLink(invoice.id)?.url == url) {
+                    copyTextToClipboard(context, "لینک فاکتور ${invoice.number}", url)
+                    state.showToast("لینک فاکتور کپی شد.", ToastKind.Success)
+                } else {
+                    state.showToast(
+                        "لینک فاکتور منقضی یا نامعتبر است؛ ابتدا آن را بررسی کنید.",
+                        ToastKind.Error
+                    )
+                }
             }
         )
 
         if (invoice.remaining > 0L) {
             Spacer(modifier = Modifier.height(10.dp))
-            AppCard(modifier = Modifier.fillMaxWidth(), containerColor = colors.surface2) {
+            AppCard(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(Dimens.RadiusControl),
+                containerColor = colors.surface2
+            ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = "پرداخت مانده",
@@ -470,14 +506,17 @@ fun InvoiceDetailContent(state: AppState, invoiceId: String) {
 
 @Composable
 private fun InvoicePublicLinkCard(
-    url: String?,
+    link: InvoicePublicLink?,
     loading: Boolean,
+    onCheck: () -> Unit,
     onCreate: () -> Unit,
     onRegenerate: () -> Unit,
     onCopy: (String) -> Unit
 ) {
     val colors = LocalAppColors.current
-    var regenerateConfirmationVisible by remember(url) { mutableStateOf(false) }
+    val expiryDate = link?.expiresAt?.let { Jalali.fromIso(it) }.orEmpty()
+    var regenerateConfirmationVisible by remember(link?.url) { mutableStateOf(false) }
+    var createConfirmationVisible by remember(link?.url) { mutableStateOf(false) }
     if (regenerateConfirmationVisible) {
         AlertDialog(
             onDismissRequest = { regenerateConfirmationVisible = false },
@@ -498,6 +537,26 @@ private fun InvoicePublicLinkCard(
             }
         )
     }
+    if (createConfirmationVisible) {
+        AlertDialog(
+            onDismissRequest = { createConfirmationVisible = false },
+            title = { Text("لینک عمومی ساخته شود؟") },
+            text = {
+                Text("این درخواست لینک تازه صادر می‌کند؛ در صورت وجود لینک فعال فعلی، آن لینک باطل می‌شود.")
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        createConfirmationVisible = false
+                        onCreate()
+                    }
+                ) { Text("بله، ساخت لینک") }
+            },
+            dismissButton = {
+                TextButton(onClick = { createConfirmationVisible = false }) { Text("انصراف") }
+            }
+        )
+    }
     AppCard(
         modifier = Modifier.fillMaxWidth(),
         containerColor = colors.softBg,
@@ -510,26 +569,43 @@ private fun InvoicePublicLinkCard(
                 color = colors.text,
                 modifier = Modifier.weight(1f)
             )
-            InfoPill(text = "اعتبار ۳۰ روز", tint = colors.link, background = colors.surface)
+            InfoPill(
+                text = when {
+                    link == null -> "بدون لینک فعال"
+                    expiryDate.isNotBlank() -> "اعتبار تا $expiryDate"
+                    else -> "لینک فعال"
+                },
+                tint = if (link == null) colors.text3 else colors.link,
+                background = colors.surface
+            )
         }
         Spacer(modifier = Modifier.height(6.dp))
-        if (url == null) {
+        if (link == null) {
             Text(
-                text = "برای ارسال فاکتور به مشتری، یک لینک کوتاه و امن بسازید.",
+                text = "لینک فعال را بررسی کنید؛ برای ساخت لینک جدید تأیید شما لازم است.",
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.text2
             )
             Spacer(modifier = Modifier.height(10.dp))
             AppButton(
+                text = if (loading) "در حال بررسی…" else "بررسی لینک موجود",
+                onClick = onCheck,
+                icon = DropIcons.Search,
+                enabled = !loading,
+                variant = com.hydro.salimvand.ui.components.AppButtonVariant.Soft,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            AppButton(
                 text = if (loading) "در حال ساخت لینک…" else "ساخت لینک برای مشتری",
-                onClick = onCreate,
+                onClick = { createConfirmationVisible = true },
                 icon = DropIcons.Link,
                 enabled = !loading,
                 modifier = Modifier.fillMaxWidth()
             )
         } else {
             Text(
-                text = url,
+                text = link.url,
                 style = MaterialTheme.typography.bodyMedium,
                 color = colors.link,
                 maxLines = 2,
@@ -542,23 +618,32 @@ private fun InvoicePublicLinkCard(
             ) {
                 AppButton(
                     text = "کپی لینک",
-                    onClick = { onCopy(url) },
+                    onClick = { onCopy(link.url) },
                     icon = DropIcons.Copy,
-                    enabled = !loading,
+                    enabled = !loading && link.isUsable(),
                     modifier = Modifier.weight(1f)
                 )
                 AppButton(
-                    text = if (loading) "در حال ساخت…" else "لینک جدید",
-                    onClick = { regenerateConfirmationVisible = true },
-                    icon = DropIcons.Refresh,
+                    text = if (loading) "در حال بررسی…" else "بررسی لینک",
+                    onClick = onCheck,
+                    icon = DropIcons.Search,
                     enabled = !loading,
-                    variant = com.hydro.salimvand.ui.components.AppButtonVariant.Outline,
+                    variant = com.hydro.salimvand.ui.components.AppButtonVariant.Soft,
                     modifier = Modifier.weight(1f)
                 )
             }
+            Spacer(modifier = Modifier.height(8.dp))
+            AppButton(
+                text = if (loading) "در حال ساخت…" else "لینک جدید",
+                onClick = { regenerateConfirmationVisible = true },
+                icon = DropIcons.Refresh,
+                enabled = !loading,
+                variant = com.hydro.salimvand.ui.components.AppButtonVariant.Outline,
+                modifier = Modifier.fillMaxWidth()
+            )
             Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = "ساخت لینک جدید، لینک فعلی را باطل می‌کند.",
+                text = "بررسی، لینک ذخیره‌شده را بدون باطل‌کردن می‌خواند؛ لینک جدید لینک فعلی را باطل می‌کند.",
                 style = MaterialTheme.typography.labelSmall,
                 color = colors.text3
             )

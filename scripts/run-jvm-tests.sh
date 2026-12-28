@@ -16,6 +16,11 @@ KOTLINC="${KOTLINC:-/tmp/kotlinc/bin/kotlinc}"
 LIBS="${TESTLIBS:-/tmp/testlibs}"
 OUT="$(mktemp -d)"
 CP="$LIBS/kotlinx-serialization-json-jvm-1.9.0.jar:$LIBS/kotlinx-serialization-core-jvm-1.9.0.jar:$LIBS/zxing-core-3.5.3.jar"
+# تست‌های کوروتینی pagination از همین compiler distribution استفاده می‌کنند.
+COROUTINES_JAR="${COROUTINES_JAR:-$(dirname "$KOTLINC")/../lib/kotlinx-coroutines-core-jvm.jar}"
+if [ -f "$COROUTINES_JAR" ]; then
+  CP="$CP:$COROUTINES_JAR"
+fi
 
 mkdir -p "$OUT/stubs/org/junit" "$OUT/stubs/androidx/room" "$OUT/runner"
 
@@ -116,7 +121,7 @@ python3 "$ROOT/scripts/check-kt-jvm-clashes.py" \
 # دیده نمی‌شود (مثل استفاده از متغیری که داخل بلوک remember تعریف شده). فقط فایل‌های
 # حاوی تغییرات بررسی می‌شوند تا اجرای تست‌ها کند نشود.
 if command -v git >/dev/null 2>&1 && [ -x "$ROOT/scripts/check-kt-scope.py" ]; then
-  CHANGED_KT="$(cd "$ROOT" && { git diff --name-only; git ls-files -o --exclude-standard; } 2>/dev/null | grep '\.kt$' | sort -u | sed "s|^|$ROOT/|")"
+  CHANGED_KT="$(cd "$ROOT" && { git diff --name-only; git ls-files -o --exclude-standard; } 2>/dev/null | { grep '\.kt$' || true; } | sort -u | sed "s|^|$ROOT/|")"
   if [ -n "$CHANGED_KT" ]; then
     echo "— بررسی دامنهٔ متغیر در فایل‌های تغییریافته…"
     python3 "$ROOT/scripts/check-kt-scope.py" $CHANGED_KT || exit 1
@@ -133,9 +138,11 @@ fi
 echo "— کامپایل سورس‌های اصلی…"
 "$KOTLINC" -nowarn -cp "$CP" -d "$OUT/main" \
   "$OUT/stubs/org/junit/Junit.kt" "$OUT/stubs/androidx/room/Room.kt" \
-  "$SRC/util/Format.kt" "$SRC/util/Jalali.kt" "$SRC/data/Models.kt" "$SRC/data/CartRules.kt" "$SRC/data/ShelfTargets.kt" "$SRC/data/local/SyncEntities.kt" \
+  "$SRC/util/Format.kt" "$SRC/util/Jalali.kt" "$SRC/util/AppTextScale.kt" "$SRC/data/Models.kt" "$SRC/data/CartRules.kt" "$SRC/data/LocationOrder.kt" "$SRC/data/ReferenceCreateRules.kt" "$SRC/data/ShelfTargets.kt" "$SRC/data/SyncConcurrency.kt" "$SRC/data/SyncRecovery.kt" "$SRC/data/InventorySnapshot.kt" "$SRC/data/SyncMetrics.kt" "$SRC/data/local/SyncEntities.kt" "$SRC/data/local/InventorySupplierSummary.kt" "$SRC/data/CategoryCreateRules.kt" \
   "$SRC/data/remote/ApiConfig.kt" "$SRC/data/remote/ApiError.kt" "$SRC/data/remote/AckCursorPolicy.kt" "$SRC/data/remote/JsonPick.kt" \
-  "$SRC/data/remote/MobileSearchDtos.kt" \
+  "$SRC/data/remote/CursorPagination.kt" "$SRC/data/remote/SyncDtos.kt" \
+  "$SRC/data/remote/InvoicePublicLinkMapper.kt" "$SRC/data/remote/InventoryDtos.kt" "$SRC/data/remote/InventoryItemMapper.kt" \
+  "$SRC/data/remote/MobileSearchDtos.kt" "$SRC/data/remote/MobileProductSearchCriteria.kt" \
   "$SRC/data/remote/OperationPayloads.kt" "$SRC/data/remote/EntityMapper.kt" \
   "$SRC/data/search/FaSearch.kt" \
   "$SRC/data/voice/VoiceOrder.kt" "$SRC/data/voice/VoiceProductMatcher.kt" "$SRC/data/voice/VoiceSearchQuery.kt" \
@@ -146,7 +153,10 @@ mkdir -p "$OUT/testsrc"
 cp "$TESTS/SyncErrorRoutingTest.kt" "$TESTS/AckCursorPolicyTest.kt" "$TESTS/ApiErrorTest.kt" "$TESTS/FormatTest.kt" \
    "$TESTS/JalaliTest.kt" "$TESTS/JsonPickTest.kt" "$TESTS/VoiceParserTest.kt" "$TESTS/OperationPayloadsTest.kt" \
    "$TESTS/EntityMapperTest.kt" "$TESTS/BarcodeScanTest.kt" "$TESTS/ShelfTargetsTest.kt" "$TESTS/CartRulesTest.kt" \
-   "$TESTS/FaSearchTest.kt" "$TESTS/MobileSearchMapperTest.kt" "$OUT/testsrc/"
+   "$TESTS/LocationOrderTest.kt" "$TESTS/ReferenceCreateRulesTest.kt" "$TESTS/InvoicePublicLinkMapperTest.kt" \
+   "$TESTS/FaSearchTest.kt" "$TESTS/MobileSearchMapperTest.kt" "$TESTS/MobileProductSearchCriteriaTest.kt" \
+   "$TESTS/CursorPaginationTest.kt" "$TESTS/InventoryItemMapperTest.kt" "$TESTS/InventoryMapperParityTest.kt" "$TESTS/InventorySupplierSummaryTest.kt" "$TESTS/SyncConcurrencyTest.kt" "$TESTS/SyncRecoveryTest.kt" "$TESTS/SyncMetricsTest.kt" \
+   "$TESTS/AppTextScaleTest.kt" "$TESTS/CategoryCreateRulesTest.kt" "$OUT/testsrc/"
 sed 's/import org.junit.Assert.\*/import org.junit.Assert.assertEquals/' \
   "$TESTS/ExampleUnitTest.kt" > "$OUT/testsrc/ExampleUnitTest.kt"
 "$KOTLINC" -nowarn -cp "$CP:$OUT/main" -d "$OUT/test" "$OUT/testsrc/"*.kt "$OUT/runner/Runner.kt"
@@ -162,10 +172,23 @@ java -Dfile.encoding=UTF-8 \
   com.hydro.salimvand.VoiceParserTest \
   com.hydro.salimvand.BarcodeScanTest \
   com.hydro.salimvand.ShelfTargetsTest \
+  com.hydro.salimvand.LocationOrderTest \
+  com.hydro.salimvand.ReferenceCreateRulesTest \
+  com.hydro.salimvand.InvoicePublicLinkMapperTest \
   com.hydro.salimvand.CartRulesTest \
   com.hydro.salimvand.JsonPickTest \
   com.hydro.salimvand.OperationPayloadsTest \
   com.hydro.salimvand.EntityMapperTest \
   com.hydro.salimvand.FaSearchTest \
   com.hydro.salimvand.MobileSearchMapperTest \
+  com.hydro.salimvand.MobileProductSearchCriteriaTest \
+  com.hydro.salimvand.CursorPaginationTest \
+  com.hydro.salimvand.InventoryItemMapperTest \
+  com.hydro.salimvand.InventoryMapperParityTest \
+  com.hydro.salimvand.InventorySupplierSummaryTest \
+  com.hydro.salimvand.SyncConcurrencyTest \
+  com.hydro.salimvand.SyncRecoveryTest \
+  com.hydro.salimvand.SyncMetricsTest \
+  com.hydro.salimvand.AppTextScaleTest \
+  com.hydro.salimvand.CategoryCreateRulesTest \
   com.hydro.salimvand.ExampleUnitTest

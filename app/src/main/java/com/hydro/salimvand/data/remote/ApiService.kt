@@ -4,6 +4,7 @@ import android.util.Log
 import com.hydro.salimvand.BuildConfig
 import com.hydro.salimvand.data.InvoicePublicLink
 import com.hydro.salimvand.data.SecureStore
+import com.hydro.salimvand.data.SyncMetrics
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -16,6 +17,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import okhttp3.ConnectionPool
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
@@ -49,9 +51,12 @@ class ApiService(private val store: SecureStore) {
 
     private val client: OkHttpClient by lazy {
         OkHttpClient.Builder()
-            .connectTimeout(20, TimeUnit.SECONDS)
-            .readTimeout(30, TimeUnit.SECONDS)
+            .connectionPool(ConnectionPool(10, 5, TimeUnit.MINUTES))
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(60, TimeUnit.SECONDS)
             .writeTimeout(30, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(true)
+            // عمداً Cache برای API پویا فعال نیست؛ موجودی و قیمت فقط از pull تازه می‌شوند.
             .build()
     }
 
@@ -82,10 +87,17 @@ class ApiService(private val store: SecureStore) {
      */
     private suspend fun executeAuthenticated(
         retryAuthentication: Boolean = true,
+        requestBytes: Long = 0,
         requestFactory: (String?) -> Request
     ): Response {
         val tokenAtStart = store.accessToken
-        val first = execute(requestFactory(tokenAtStart))
+        suspend fun attempt(token: String?): Response {
+            // هر attempt، حتی attemptِ 401 یا ناموفق در شبکه، یک request است.
+            SyncMetrics.current()?.recordRequest(requestBytes)
+            return execute(requestFactory(token))
+        }
+
+        val first = attempt(tokenAtStart)
         if (!retryAuthentication || first.code != 401) return first
         if (!refreshAccessToken(tokenAtStart)) {
             // همهٔ مسیرهای خصوصی (نه فقط صف) باید UI را از نشستِ واقعاً منقضی
@@ -93,8 +105,13 @@ class ApiService(private val store: SecureStore) {
             store.accessToken = null
             return first
         }
-        first.close()
-        return execute(requestFactory(store.accessToken))
+        // پاسخ میانی 401 را می‌خوانیم و می‌بندیم؛ response نهایی توسط caller
+        // خوانده و با recordResponse حساب می‌شود تا دوبار request نشمرد.
+        val firstBytes: ByteArray = withContext(Dispatchers.IO) {
+            first.use { response -> response.body?.bytes() ?: ByteArray(0) }
+        }
+        SyncMetrics.current()?.recordResponse(firstBytes.size.toLong())
+        return attempt(store.accessToken)
     }
 
     private suspend fun call(
@@ -104,22 +121,28 @@ class ApiService(private val store: SecureStore) {
         retryAuthentication: Boolean = true
     ): RawResponse {
         val startedAt = System.nanoTime()
-        val response = executeAuthenticated(retryAuthentication) { token ->
+        val requestBody = if (method == "GET") null else body ?: "{}"
+        val requestBytes = requestBody?.toByteArray(Charsets.UTF_8)?.size?.toLong() ?: 0L
+        val response = executeAuthenticated(retryAuthentication, requestBytes) { token ->
             val builder = requestBuilder(url, token)
             if (method == "GET") builder.get()
-            else builder.post((body ?: "{}").toRequestBody(JSON_MEDIA))
+            else builder.post(requestBody.orEmpty().toRequestBody(JSON_MEDIA))
             builder.build()
         }
         // بلافاصله بدنه را در IO می‌خوانیم تا هیچ‌کس روی Main به .body.string() دست نزند.
-        val (code, raw) = withContext(Dispatchers.IO) {
-            response.use { resp -> resp.code to resp.body?.string().orEmpty() }
+        val (code, raw, bodyBytes) = withContext(Dispatchers.IO) {
+            response.use { resp ->
+                val bytes: ByteArray = resp.body?.bytes() ?: ByteArray(0)
+                Triple(resp.code, String(bytes, Charsets.UTF_8), bytes.size)
+            }
         }
         val totalMs = (System.nanoTime() - startedAt) / 1_000_000
         // فاز ۱ بهینه‌سازی سرور: هدر X-Response-Time زمان پردازش سمت سرور است؛
         // «کل − سرور» تقریب تأخیر شبکه (DNS/TLS/RTT/دانلود) می‌شود تا کندی‌ها
         // همیشه تفکیک‌شده در لاگ ثبت شوند (شبکه یا سرور؟).
         val serverMs = parseServerTimeMs(response.header("X-Response-Time"))
-        logTiming(response.request.method, code, totalMs, serverMs, raw.length)
+        logTiming(response.request.method, code, totalMs, serverMs, bodyBytes)
+        SyncMetrics.current()?.recordResponse(bodyBytes.toLong())
         return RawResponse(code, raw, response.request.method)
     }
 
@@ -171,6 +194,18 @@ class ApiService(private val store: SecureStore) {
         query: Map<String, String> = emptyMap()
     ): T = parse<T>(call(buildUrl(path, query), "GET", null))
 
+    /** decode مستقیم envelope برای مسیرهای داغ، بدون parseToJsonElement میانی. */
+    private suspend inline fun <reified T> getData(
+        path: String,
+        query: Map<String, String> = emptyMap()
+    ): T {
+        val raw = responseBodyOrThrow(call(buildUrl(path, query), "GET", null))
+        val body = raw.ifBlank { "{}" }
+        val envelope = json.decodeFromString<ApiEnvelope<T>>(body)
+        // برخی نسخه‌های قدیمی بدنه را مستقیم بدون envelope می‌فرستادند.
+        return envelope.data ?: json.decodeFromString<T>(body)
+    }
+
     private suspend inline fun <reified T, reified B : Any> post(path: String, body: B): T {
         val payload = json.encodeToString<B>(body)
         val url = ApiConfig.url(path)
@@ -212,6 +247,8 @@ class ApiService(private val store: SecureStore) {
             responseBodyOrThrow(
                 call(ApiConfig.url(ApiConfig.AUTH_LOGOUT), "POST", body, retryAuthentication = false)
             )
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (_: Exception) {
         }
     }
@@ -261,14 +298,19 @@ class ApiService(private val store: SecureStore) {
         }
 
         try {
+            val payload = json.encodeToString(RefreshRequest(currentRefresh))
+            val requestBytes = payload.toByteArray(Charsets.UTF_8).size.toLong()
+            SyncMetrics.current()?.recordRequest(requestBytes)
             val request = requestBuilder(ApiConfig.url(ApiConfig.AUTH_REFRESH), null)
-                .post(json.encodeToString(RefreshRequest(currentRefresh)).toRequestBody(JSON_MEDIA))
+                .post(payload.toRequestBody(JSON_MEDIA))
                 .build()
-            val (code, raw) = withContext(Dispatchers.IO) {
+            val (code, raw, responseBytes) = withContext(Dispatchers.IO) {
                 execute(request).use { resp ->
-                    resp.code to resp.body?.string().orEmpty()
+                    val bytes: ByteArray = resp.body?.bytes() ?: ByteArray(0)
+                    Triple(resp.code, String(bytes, Charsets.UTF_8), bytes.size)
                 }
             }
+            SyncMetrics.current()?.recordResponse(responseBytes.toLong())
             Log.i(TAG, "تمدید نشست ${ApiConfig.AUTH_REFRESH}: کد پاسخ $code")
             if (code !in 200..299) return@withLock false
 
@@ -281,6 +323,8 @@ class ApiService(private val store: SecureStore) {
             tokens.userName?.let { store.userName = it }
             Log.i(TAG, "نشست با موفقیت تمدید شد")
             true
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.w(TAG, "تمدید نشست ناموفق بود: ${e.javaClass.simpleName}")
             false
@@ -293,17 +337,63 @@ class ApiService(private val store: SecureStore) {
         post<Unit, DeviceRequest>(ApiConfig.SYNC_DEVICES, DeviceRequest(store.deviceId, name))
     }
 
-    suspend fun bootstrap(): BootstrapData = get(ApiConfig.SYNC_BOOTSTRAP)
+    suspend fun bootstrap(): BootstrapData {
+        val data = getData<BootstrapData>(ApiConfig.SYNC_BOOTSTRAP)
+        SyncMetrics.current()?.recordRows(data.products.size + data.inventory.size)
+        return data
+    }
 
     /** Snapshot گزینه‌های تأمین‌کننده؛ تغییرات supplier در Sync فعلاً invalidation-only است. */
     suspend fun suppliers(): List<JsonElement> = rows(ApiConfig.SUPPLIERS)
 
-    /** ردیف‌های موجودی (تب محصولات). مبالغ پاسخ ریال هستند. */
-    suspend fun inventoryItems(query: Map<String, String> = emptyMap()): List<JsonElement> =
-        rows(ApiConfig.INVENTORY_ITEMS, query)
+    /** حلقهٔ مشترک cursor؛ decoder فقط شکل DTO هر مسیر را مشخص می‌کند. */
+    private suspend fun <T> inventoryItemPages(
+        query: Map<String, String>,
+        decodePage: (String) -> CursorPage<T>,
+        onPage: suspend (List<T>) -> Unit
+    ) {
+        forEachCursorPage(
+            query = query,
+            pageSize = ApiConfig.INVENTORY_ITEMS_PAGE_LIMIT,
+            fetchPage = { params ->
+                val raw = responseBodyOrThrow(
+                    call(buildUrl(ApiConfig.INVENTORY_ITEMS, params), "GET", null)
+                )
+                val page = decodePage(raw.ifBlank { "{}" })
+                SyncMetrics.current()?.recordRows(page.rows.size)
+                page
+            },
+            onPage = onPage
+        )
+    }
+
+    /**
+     * ردیف‌های موجودی با cursor واقعی و DTO تایپ‌دار. هر صفحه پس از decode به onPage
+     * تحویل می‌شود تا Room همان صفحه را upsert کند و کل پاسخ در حافظه انباشته نشود.
+     */
+    suspend fun inventoryItems(
+        query: Map<String, String> = emptyMap(),
+        onPage: suspend (List<InventoryItemRow>) -> Unit
+    ) = inventoryItemPages(
+        query = query,
+        decodePage = { raw -> decodeCursorPage<InventoryItemRow>(json, raw) },
+        onPage = onPage
+    )
 
     /** مشخصات کامل یک محصول: GET /products/{id}. */
     suspend fun productDetail(productId: String): JsonObject = get(ApiConfig.productDetail(productId))
+
+    /** ایجاد آنلاین دسته؛ پاسخ data همان آبجکت دستهٔ سروری است. */
+    suspend fun createCategory(request: CategoryCreateRequest): JsonObject =
+        post<JsonObject, CategoryCreateRequest>(ApiConfig.CATEGORIES, request)
+
+    /** ایجاد آنلاین برند؛ پاسخ data همان آبجکت برند سروری است. */
+    suspend fun createBrand(request: BrandCreateRequest): JsonObject =
+        post<JsonObject, BrandCreateRequest>(ApiConfig.BRANDS, request)
+
+    /** ایجاد آنلاین تأمین‌کننده؛ فیلدهای خالی optional حذف می‌شوند. */
+    suspend fun createSupplier(request: SupplierCreateRequest): JsonObject =
+        post<JsonObject, SupplierCreateRequest>(ApiConfig.SUPPLIERS, request)
 
     /** انتشار محصول در کانال‌های تلگرام و بله؛ endpoint مطابق پنل وب است. */
     suspend fun publishProduct(productId: String): ProductPublishResult {
@@ -326,6 +416,9 @@ class ApiService(private val store: SecureStore) {
      * جست‌وجوی هوشمند محصولات: GET /mobile/products/search
      * پاسخ پوشش استاندارد دارد ولی متا (صفحه‌بندی و توکن‌ها) هم‌سطح data است؛
      * پس برخلاف get<T>، بدنه اینجا یک‌جا خوانده و data/meta جداگانه decode می‌شوند.
+     *
+     * این overload قدیمی فقط پارامترهای قبلی را می‌فرستد؛ بنابراین کلاینت‌های
+     * موجود و مسیر legacy سرور بدون تغییر می‌مانند.
      */
     suspend fun mobileProductSearch(
         q: String?,
@@ -346,6 +439,25 @@ class ApiService(private val store: SecureStore) {
             if (!brandId.isNullOrBlank()) put("brandId", brandId)
             if (!status.isNullOrBlank()) put("status", status)
         }
+        return mobileProductSearch(params, page, pageSize)
+    }
+
+    /** نسخهٔ کامل دیالوگ فیلتر؛ همهٔ مقادیر جدید اختیاری‌اند و snapshot را می‌فرستند. */
+    suspend fun mobileProductSearch(
+        criteria: MobileProductSearchCriteria,
+        page: Int = 1,
+        pageSize: Int = 24
+    ): MobileSearchResponse = mobileProductSearch(
+        MobileProductSearchContract.queryParams(criteria, page, pageSize),
+        page,
+        pageSize
+    )
+
+    private suspend fun mobileProductSearch(
+        params: Map<String, String>,
+        page: Int,
+        pageSize: Int
+    ): MobileSearchResponse {
         val raw = responseBodyOrThrow(
             call(buildUrl(ApiConfig.MOBILE_PRODUCTS_SEARCH, params), "GET", null)
         )
@@ -401,8 +513,11 @@ class ApiService(private val store: SecureStore) {
     // ------------------------------------------------------------------ فاکتورها (دریافت)
 
     /** فهرست فاکتورهای صادرشده: GET /invoices. */
-    suspend fun invoices(query: Map<String, String> = emptyMap()): List<JsonElement> =
-        rows(ApiConfig.INVOICES, query)
+    suspend fun invoices(query: Map<String, String> = emptyMap()): List<JsonElement> {
+        val result = rows(ApiConfig.INVOICES, query)
+        SyncMetrics.current()?.recordRows(result.size)
+        return result
+    }
 
     /** جزئیات یک فاکتور صادرشده: GET /invoices/{id} */
     suspend fun invoiceDetail(invoiceId: String): JsonObject = get(ApiConfig.invoiceDetail(invoiceId))
@@ -432,24 +547,35 @@ class ApiService(private val store: SecureStore) {
     }
 
     /**
-     * لینک کوتاهِ قابل ارسال به مشتری را از سرور می‌گیرد.
-     * پاسخ‌های فاکتور عمداً token/link را برنمی‌گردانند؛ این endpoint تنها راه
-     * رسمی گرفتن short code است و فراخوانی مجددش لینک قبلی را باطل می‌کند.
+     * فقط لینک فعالِ قبلی را می‌خواند. GET هرگز لینک را rotate نمی‌کند و در
+     * صورت نبود لینک فعال null برمی‌گرداند؛ caller باید صدور صریح را جدا کند.
+     */
+    suspend fun getInvoicePublicLink(invoiceId: String): InvoicePublicLink? {
+        val raw = responseBodyOrThrow(
+            call(ApiConfig.url(ApiConfig.invoiceLink(invoiceId)), "GET", null)
+        )
+        return InvoicePublicLinkMapper.fromResponse(
+            invoiceId,
+            json.parseToJsonElement(raw.ifBlank { "{}" })
+        )
+    }
+
+    /**
+     * صدور/چرخش صریح لینک عمومی. POST لینک قبلی را باطل می‌کند؛ بنابراین این
+     * متد فقط از مسیر «ساخت/لینک جدید» با تأیید کاربر صدا زده می‌شود.
      */
     suspend fun createInvoicePublicLink(invoiceId: String): InvoicePublicLink {
         val raw = responseBodyOrThrow(
             call(ApiConfig.url(ApiConfig.invoiceLink(invoiceId)), "POST", "{}")
         )
-        val node = dataNode(json.parseToJsonElement(raw.ifBlank { "{}" })) as? JsonObject
-        val shortCode = node?.let { JsonPick.text(it, "publicShortCode") }?.trim()
-        if (shortCode.isNullOrBlank()) {
+        val link = InvoicePublicLinkMapper.fromResponse(
+            invoiceId,
+            json.parseToJsonElement(raw.ifBlank { "{}" })
+        )
+        if (link == null) {
             throw ApiException(200, "پاسخ سرور شامل لینک عمومی فاکتور نبود")
         }
-        return InvoicePublicLink(
-            invoiceId = invoiceId,
-            url = ApiConfig.publicInvoiceUrl(shortCode),
-            expiresAt = node.let { JsonPick.text(it, "linkExpiresAt") }
-        )
+        return link
     }
 
     /**
@@ -496,25 +622,31 @@ class ApiService(private val store: SecureStore) {
             }
             .build()
         val startedAt = System.nanoTime()
+        val requestBytes = runCatching { body.contentLength() }
+            .getOrNull()
+            ?.takeIf { it >= 0 }
+            ?: file.length()
         val raw = withContext(Dispatchers.IO) {
-            val resp = executeAuthenticated { token ->
+            val resp = executeAuthenticated(requestBytes = requestBytes) { token ->
                 requestBuilder(ApiConfig.url(ApiConfig.productImageUpload(productId)), token)
                     .post(body)
                     .build()
             }
             resp.use { r ->
                 val code = r.code
-                val bodyStr = r.body?.string().orEmpty()
+                val bytes: ByteArray = r.body?.bytes() ?: ByteArray(0)
+                val bodyStr = String(bytes, Charsets.UTF_8)
                 val totalMs = (System.nanoTime() - startedAt) / 1_000_000
                 logTiming(
                     r.request.method,
                     code,
                     totalMs,
                     parseServerTimeMs(r.header("X-Response-Time")),
-                    bodyStr.length
+                    bytes.size
                 )
+                SyncMetrics.current()?.recordResponse(bytes.size.toLong())
                 if (code !in 200..299) {
-                    Log.w(TAG, "HTTP $code ${r.request.method}; uploadResponseBytes=${bodyStr.length}")
+                    Log.w(TAG, "HTTP $code ${r.request.method}; uploadResponseBytes=${bytes.size}")
                     throw ApiException(code, bodyStr)
                 }
                 bodyStr
@@ -535,8 +667,14 @@ class ApiService(private val store: SecureStore) {
     /** آمار کل انبار: تعداد اقلام، مجموع موجودی، ارزش خرید و فروش، کم‌موجود و ناموجود */
     suspend fun inventorySummary(): JsonObject = get(ApiConfig.INVENTORY_SUMMARY)
 
-    suspend fun pull(cursor: String, limit: Int = 500): PullData =
-        get(ApiConfig.SYNC_PULL, mapOf("cursor" to cursor, "limit" to limit.toString()))
+    suspend fun pull(cursor: String, limit: Int = 500): PullData {
+        val data = getData<PullData>(
+            ApiConfig.SYNC_PULL,
+            mapOf("cursor" to cursor, "limit" to limit.toString())
+        )
+        SyncMetrics.current()?.recordRows(data.changes.size)
+        return data
+    }
 
     suspend fun sendOperation(request: OperationRequest): OperationAck = post(ApiConfig.SYNC_OPERATIONS, request)
 

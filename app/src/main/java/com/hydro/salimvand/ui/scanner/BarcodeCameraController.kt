@@ -29,8 +29,8 @@ import java.util.concurrent.atomic.AtomicBoolean
  * - بعد از هر خواندن موفق حدود [postScanPauseMs] مکث می‌کند (یک اسکن فیزیکی
  *   نباید چند بار شمرده شود)
  * - همان کد تا [duplicateWindowMs] دوباره گزارش نمی‌شود
- * - اسکنرهای دستی/بلوتوثی از مسیر [submitManualCode] می‌آیند که این محدودیت‌ها را
- *   ندارد (هر اسکن عمدی است)
+ * - ورود دستی کد اختیاری از مسیر [submitManualCode] می‌آید که این محدودیت‌ها را
+ *   ندارد؛ برای اسکن عادی فقط دوربین موبایل استفاده می‌شود.
  */
 class BarcodeCameraController(
     private val context: Context,
@@ -245,7 +245,7 @@ class BarcodeCameraController(
         }
     }
 
-    /** اسکنر دستی/بلوتوثی (HID) یا ورود دستی کد — بدون محدودیت تکرار */
+    /** ورود دستی کد اختیاری — بدون محدودیت تکرار؛ مسیر اصلی اسکن دوربین است. */
     fun submitManualCode(code: String) {
         val text = code.trim()
         if (text.isEmpty()) return

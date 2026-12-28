@@ -1,7 +1,16 @@
 package com.hydro.salimvand.ui
-import com.hydro.salimvand.ui.icons.DropIcons
 
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.Crossfade
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
+import com.hydro.salimvand.ui.icons.DropIcons
+import com.hydro.salimvand.ui.voice.VoiceSearchSession
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,6 +24,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -30,6 +40,7 @@ import com.hydro.salimvand.ui.components.AppHeader
 import com.hydro.salimvand.ui.components.AppSheet
 import com.hydro.salimvand.ui.components.AppToast
 import com.hydro.salimvand.ui.components.BottomNav
+import com.hydro.salimvand.ui.components.InputDismissProvider
 import com.hydro.salimvand.ui.screens.CreateProductScreen
 import com.hydro.salimvand.ui.screens.InvoiceScreen
 import com.hydro.salimvand.ui.screens.LoginScreen
@@ -43,6 +54,7 @@ import com.hydro.salimvand.ui.sheets.PriceHistoryContent
 import com.hydro.salimvand.ui.sheets.ProductPickerContent
 import com.hydro.salimvand.ui.sheets.StockSheetContent
 import com.hydro.salimvand.ui.sheets.SyncQueueContent
+import com.hydro.salimvand.ui.sheets.SettingsSheetContent
 import com.hydro.salimvand.ui.sheets.TransactionsContent
 import com.hydro.salimvand.ui.sheets.BarcodeContent
 import com.hydro.salimvand.ui.sheets.BarcodeScanContent
@@ -56,82 +68,102 @@ import com.hydro.salimvand.ui.theme.Motion
  */
 @Composable
 fun AppRoot(state: AppState) {
-    when (state.authState) {
-        AuthState.LOGGED_IN -> MainShell(state)
-        AuthState.LOGGED_OUT, AuthState.LOGGING_IN -> LoginScreen(state)
-    }
+    InputDismissProvider {
+        when (state.authState) {
+            AuthState.LOGGED_IN -> MainShell(state)
+            AuthState.LOGGED_OUT, AuthState.LOGGING_IN -> LoginScreen(state)
+        }
 
-    state.logoutWarning?.let { pending ->
-        AlertDialog(
-            onDismissRequest = { if (!state.logoutBusy) state.cancelLogout() },
-            title = { Text("کارهای محلی هنوز حل نشده‌اند") },
-            text = {
-                Column {
-                    Text(
-                        "${pending.operations} عملیات صف، ${pending.invoiceDrafts} پیش‌نویس فاکتور، " +
-                            "${pending.productDrafts} پیش‌نویس محصول، ${pending.pendingImages} تصویرِ ارسال‌نشده و " +
-                            "${pending.conflicts} تضاد باز وجود دارد. " +
-                            "ابتدا همگام‌سازی کنید؛ حذف و خروج این موارد را برای همیشه از دستگاه پاک می‌کند."
-                    )
-                    TextButton(onClick = { state.discardAndLogout() }, enabled = !state.logoutBusy) {
-                        Text("با حذف دائمی، خروج انجام شود")
+        state.logoutWarning?.let { pending ->
+            AlertDialog(
+                onDismissRequest = { if (!state.logoutBusy) state.cancelLogout() },
+                title = { Text("کارهای محلی هنوز حل نشده‌اند") },
+                text = {
+                    Column {
+                        Text(
+                            "${pending.operations} عملیات صف، ${pending.invoiceDrafts} پیش‌نویس فاکتور، " +
+                                "${pending.productDrafts} پیش‌نویس محصول، ${pending.pendingImages} تصویرِ ارسال‌نشده و " +
+                                "${pending.conflicts} تضاد باز وجود دارد. " +
+                                "ابتدا همگام‌سازی کنید؛ حذف و خروج این موارد را برای همیشه از دستگاه پاک می‌کند."
+                        )
+                        TextButton(onClick = { state.discardAndLogout() }, enabled = !state.logoutBusy) {
+                            Text("با حذف دائمی، خروج انجام شود")
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { state.syncThenLogout() }, enabled = !state.logoutBusy) {
+                        Text(if (state.logoutBusy) "در حال بررسی…" else "همگام‌سازی و خروج")
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { state.cancelLogout() }, enabled = !state.logoutBusy) {
+                        Text("انصراف")
                     }
                 }
-            },
-            confirmButton = {
-                TextButton(onClick = { state.syncThenLogout() }, enabled = !state.logoutBusy) {
-                    Text(if (state.logoutBusy) "در حال بررسی…" else "همگام‌سازی و خروج")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { state.cancelLogout() }, enabled = !state.logoutBusy) {
-                    Text("انصراف")
-                }
-            }
-        )
-    }
+            )
+        }
 
-    state.accountSwitchWarning?.let { pending ->
-        AlertDialog(
-            onDismissRequest = { if (!state.logoutBusy) state.cancelAccountSwitch() },
-            title = { Text("تعویض حساب متوقف شد") },
-            text = {
-                if (state.accountSwitchPreviousOwnerKnown) {
-                    Text(
-                        "صف هنوز ${pending.operations} عملیات، ${pending.invoiceDrafts} پیش‌نویس فاکتور، " +
-                            "${pending.productDrafts} پیش‌نویس محصول، ${pending.pendingImages} تصویرِ ارسال‌نشده و " +
-                            "${pending.conflicts} تضاد باز از حساب قبلی دارد. " +
-                            "برای جلوگیری از ارسال آن‌ها با حساب اشتباه، با حساب قبلی وارد شوید و همگام کنید؛ " +
-                            "یا فقط اگر از حذف دائمی مطمئن هستید داده‌های قبلی را پاک کنید."
-                    )
-                } else {
-                    Text(
-                        "این دستگاه ${pending.operations} عملیات، ${pending.invoiceDrafts} پیش‌نویس فاکتور، " +
-                            "${pending.productDrafts} پیش‌نویس محصول، ${pending.pendingImages} تصویرِ ارسال‌نشده و " +
-                            "${pending.conflicts} تضاد باز دارد، " +
-                            "اما هویت مالک قبلی پس از نصب/بازیابی قابل تشخیص نیست. برای جلوگیری از ارسال ناخواسته، " +
-                            "نمی‌توان همگام‌سازی را به حساب فعلی نسبت داد؛ تنها راه ادامه، حذف صریح داده‌های محلی است."
-                    )
+        state.accountSwitchWarning?.let { pending ->
+            AlertDialog(
+                onDismissRequest = { if (!state.logoutBusy) state.cancelAccountSwitch() },
+                title = { Text("تعویض حساب متوقف شد") },
+                text = {
+                    if (state.accountSwitchPreviousOwnerKnown) {
+                        Text(
+                            "صف هنوز ${pending.operations} عملیات، ${pending.invoiceDrafts} پیش‌نویس فاکتور، " +
+                                "${pending.productDrafts} پیش‌نویس محصول، ${pending.pendingImages} تصویرِ ارسال‌نشده و " +
+                                "${pending.conflicts} تضاد باز از حساب قبلی دارد. " +
+                                "برای جلوگیری از ارسال آن‌ها با حساب اشتباه، با حساب قبلی وارد شوید و همگام کنید؛ " +
+                                "یا فقط اگر از حذف دائمی مطمئن هستید داده‌های قبلی را پاک کنید."
+                        )
+                    } else {
+                        Text(
+                            "این دستگاه ${pending.operations} عملیات، ${pending.invoiceDrafts} پیش‌نویس فاکتور، " +
+                                "${pending.productDrafts} پیش‌نویس محصول، ${pending.pendingImages} تصویرِ ارسال‌نشده و " +
+                                "${pending.conflicts} تضاد باز دارد، " +
+                                "اما هویت مالک قبلی پس از نصب/بازیابی قابل تشخیص نیست. برای جلوگیری از ارسال ناخواسته، " +
+                                "نمی‌توان همگام‌سازی را به حساب فعلی نسبت داد؛ تنها راه ادامه، حذف صریح داده‌های محلی است."
+                        )
+                    }
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = { state.discardPreviousAccountDataForSwitch() },
+                        enabled = !state.logoutBusy
+                    ) { Text("حذف دادهٔ حساب قبلی") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { state.cancelAccountSwitch() }, enabled = !state.logoutBusy) {
+                        Text("بازگشت به ورود")
+                    }
                 }
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = { state.discardPreviousAccountDataForSwitch() },
-                    enabled = !state.logoutBusy
-                ) { Text("حذف دادهٔ حساب قبلی") }
-            },
-            dismissButton = {
-                TextButton(onClick = { state.cancelAccountSwitch() }, enabled = !state.logoutBusy) {
-                    Text("بازگشت به ورود")
-                }
-            }
-        )
+            )
+        }
     }
 }
 
 /** پوستهٔ اصلی برنامه: سه تب + شیت‌ها + پیام‌های لحظه‌ای */
 @Composable
 private fun MainShell(state: AppState) {
+    // تاریخچهٔ تب‌ها فقط برای بک دستگاه است؛ انتخاب تب با داک همان مسیر را ادامه می‌دهد.
+    // این handler زودتر از محتوای تب ثبت می‌شود تا callback فیلد فوکوس‌شده اولویت بگیرد.
+    var tabHistory by remember { mutableStateOf(listOf(state.tab)) }
+    LaunchedEffect(state.tab) {
+        if (tabHistory.lastOrNull() != state.tab) {
+            tabHistory = tabHistory + state.tab
+        }
+    }
+    BackHandler(
+        enabled = state.activeSheet == null && tabHistory.size > 1
+    ) {
+        val previousTab = tabHistory.getOrNull(tabHistory.lastIndex - 1)
+        if (previousTab != null) {
+            tabHistory = tabHistory.dropLast(1)
+            state.tab = previousTab
+        }
+    }
+
     val colors = LocalAppColors.current
     // state اسکرول بیرون از AnimatedContent نگه داشته می‌شود تا با خروج موقت
     // یک تب از composition، کاربر به ابتدای صفحه پرتاب نشود.
@@ -139,7 +171,69 @@ private fun MainShell(state: AppState) {
     val invoiceListState = rememberLazyListState()
     val createProductListState = rememberLazyListState()
 
-    // داک پنج‌خانهٔ تصویر مرجع (آینهٔ راست‌چین): محصولات، فاکتور، اسکن مرکزی، محصول جدید، جست‌وجو.
+    val context = LocalContext.current
+    val voiceSession = remember { VoiceSearchSession(context) }
+    val navVoiceHeld = remember { mutableStateOf(false) }
+    var navOwnsSession by remember { mutableStateOf(false) }
+    DisposableEffect(Unit) {
+        onDispose { voiceSession.release() }
+    }
+
+    /** فقط جلسه‌ای که خود ناوبری شروع کرده باشد با release ناوبری متوقف می‌شود. */
+    fun startOwnedNavVoiceSession() {
+        if (!navVoiceHeld.value || voiceSession.listening) return
+        if (!voiceSession.available) {
+            navOwnsSession = false
+            navVoiceHeld.value = false
+            voiceSession.showError("تشخیص گفتار روی این دستگاه در دسترس نیست.")
+            return
+        }
+        navOwnsSession = true
+        voiceSession.start()
+    }
+
+    val navMicPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (!navVoiceHeld.value) return@rememberLauncherForActivityResult
+        if (granted) {
+            // اگر در فاصلهٔ مجوز، سرچ‌باکس جلسه را شروع کرده باشد ناوبری مالک نمی‌شود.
+            startOwnedNavVoiceSession()
+        } else {
+            navOwnsSession = false
+            navVoiceHeld.value = false
+            voiceSession.showError("بدون دسترسی میکروفون، جست‌وجوی صوتی ممکن نیست.")
+        }
+    }
+
+    fun startNavVoiceSearch() {
+        if (navVoiceHeld.value) return
+        navVoiceHeld.value = true
+        navOwnsSession = false
+        state.tab = AppTab.PRODUCTS
+        // جلسهٔ سرچ‌باکس متعلق به ناوبری نیست و release ناوبری نباید آن را متوقف کند.
+        if (voiceSession.listening) return
+        if (!voiceSession.available) {
+            voiceSession.showError("تشخیص گفتار روی این دستگاه در دسترس نیست.")
+            navVoiceHeld.value = false
+            return
+        }
+        val granted = ContextCompat.checkSelfPermission(
+            context, Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
+        if (granted) startOwnedNavVoiceSession()
+        else navMicPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+    }
+
+    fun stopNavVoiceSearch() {
+        navVoiceHeld.value = false
+        if (navOwnsSession) {
+            navOwnsSession = false
+            voiceSession.stop()
+        }
+    }
+
+    // داک پنج‌خانهٔ تصویر مرجع (آینهٔ راست‌چین): محصولات، فاکتور، میکروفون مرکزی، محصول جدید، جست‌وجو.
     // «جست‌وجو» به تب محصولات برمی‌گردد و فهرست را به بالای صفحه (کارت موجودی و فیلد جست‌وجو) می‌برد.
     val navScope = rememberCoroutineScope()
     val navItems = listOf(
@@ -156,12 +250,15 @@ private fun MainShell(state: AppState) {
             selected = state.tab == AppTab.INVOICE
         ) { state.tab = AppTab.INVOICE },
         BottomNavItemData(
-            label = "اسکن بارکد",
-            outlinedIcon = DropIcons.Scan,
-            filledIcon = DropIcons.Scan,
-            selected = false,
-            center = true
-        ) { state.startBarcodeScan(AppState.BarcodeScanMode.LOOKUP) },
+            label = "جست‌وجوی صوتی — نگه دارید",
+            outlinedIcon = DropIcons.Mic,
+            filledIcon = DropIcons.Mic,
+            selected = voiceSession.listening,
+            center = true,
+            onHoldStart = { startNavVoiceSearch() },
+            onHoldEnd = { stopNavVoiceSearch() },
+            onClick = {}
+        ),
         BottomNavItemData(
             label = "محصول جدید",
             outlinedIcon = DropIcons.Plus,
@@ -219,12 +316,14 @@ private fun MainShell(state: AppState) {
                 AppHeader(
                     title = "سلیم‌وند",
                     subtitle = headerSubtitle,
-                    darkTheme = state.darkTheme,
-                    onToggleTheme = { state.toggleTheme() },
                     pendingCount = state.pendingCount + state.openConflictCount,
                     onPendingClick = { state.openSheet(AppSheetState.Queue) },
+                    onSettingsClick = { state.openSheet(AppSheetState.Settings) },
                     onLogout = { state.logout() },
-                    elevated = headerElevated
+                    elevated = headerElevated,
+                    shellBackground = true,
+                    fastDemo = state.fastDemo,
+                    entranceKey = "shell:header:${state.tab.name}"
                 )
             }
 
@@ -241,7 +340,7 @@ private fun MainShell(state: AppState) {
                     label = "tabContent"
                 ) { tab ->
                     when (tab) {
-                        AppTab.PRODUCTS -> ProductsScreen(state, productsListState)
+                        AppTab.PRODUCTS -> ProductsScreen(state, productsListState, voiceSession)
                         AppTab.INVOICE -> InvoiceScreen(state, invoiceListState)
                         AppTab.CREATE -> CreateProductScreen(state, createProductListState)
                     }
@@ -253,6 +352,8 @@ private fun MainShell(state: AppState) {
         // صفحه و داخل ناوبری سیستم ادامه دارد؛ محتوای تب‌ها پشتش تا پایین کشیده می‌شود
         BottomNav(
             items = navItems,
+            voiceListening = voiceSession.listening,
+            voicePartial = voiceSession.partial,
             modifier = Modifier.align(Alignment.BottomCenter)
         )
 
@@ -265,8 +366,11 @@ private fun MainShell(state: AppState) {
         val sheet: AppSheetState? = lastSheet
         AppSheet(
             visible = currentSheet != null,
-            // مرجوعی endpoint مالی و غیر-idempotent دارد؛ هنگام ثبت نه با لمس بیرون
-            // و نه با back شیت را نبند تا کاربر تصور نکند عملیات لغو شده است.
+            // مرجوعی endpoint مالی و غیر-idempotent دارد؛ هنگام ثبت gesture/back/outside
+            // را غیرفعال می‌کنیم تا کاربر تصور نکند عملیات لغو شده است.
+            dismissEnabled = sheet !is AppSheetState.InvoiceReturn || !state.invoiceReturnSubmitting,
+            // ارتفاع شیت جزئیات محصول به محتوای آن بستگی دارد، نه سقف ثابت.
+            fitContent = sheet is AppSheetState.ProductDetail,
             onDismissRequest = {
                 if (sheet is AppSheetState.InvoiceReturn && state.invoiceReturnSubmitting) {
                     state.showToast("مرجوعی در حال ثبت است؛ چند لحظه صبر کنید.")
@@ -293,14 +397,15 @@ private fun MainShell(state: AppState) {
                 is AppSheetState.InvoiceReturn -> InvoiceReturnContent(state, sheet.invoiceId)
                 AppSheetState.VoiceOrder -> VoiceOrderContent(state)
                 AppSheetState.BarcodeScan -> BarcodeScanContent(state)
+                AppSheetState.Settings -> SettingsSheetContent(state)
                 null -> Unit
             }
         }
 
-        // پیام‌های لحظه‌ای
+        // پیام‌های لحظه‌ای — بالای صفحه، عین .toast مرجع (top:81px)
         Box(
             modifier = Modifier
-                .align(Alignment.BottomCenter)
+                .align(Alignment.TopCenter)
                 .fillMaxWidth()
         ) {
             AppToast(

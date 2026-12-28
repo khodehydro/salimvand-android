@@ -69,6 +69,7 @@ class JsonPickTest {
     fun `toLong اعشار را به عدد صحیح تبدیل می‌کند`() {
         assertEquals(1500L, JsonPick.toLong("1500.75"))
         assertEquals(-20L, JsonPick.toLong("-20"))
+        assertEquals(9_007_199_254_740_993L, JsonPick.toLong("9007199254740993"))
         assertNull(JsonPick.toLong("نامعتبر"))
         assertNull(JsonPick.toLong(null))
     }

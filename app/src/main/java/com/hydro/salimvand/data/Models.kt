@@ -58,11 +58,13 @@ data class Supplier(
     val name: String
 )
 
-/** مرتب‌سازی فهرست محصولات */
+/** مرتب‌سازی فهرست محصولات؛ مقادیر قدیمی STOCK و PRICE برای سازگاری با state ذخیره‌شده حفظ شده‌اند. */
 enum class ProductSort(val label: String) {
     NAME("نام"),
-    STOCK("موجودی"),
-    PRICE("قیمت")
+    STOCK("بیشترین موجودی"),
+    STOCK_ASC("کمترین موجودی"),
+    PRICE("بیشترین قیمت"),
+    PRICE_ASC("کمترین قیمت")
 }
 
 /** قفسه/مکان انبار — id برای ارسال عملیات به سرور لازم است */
@@ -191,7 +193,9 @@ data class Product(
     val priceUpdatedAtJalali: String = "",
     /** شناسه/نام تأمین‌کنندهٔ قلم نمایندهٔ این محصول؛ خالی یعنی ثبت نشده است. */
     val supplierId: String = "",
-    val supplierName: String = ""
+    val supplierName: String = "",
+    /** شناسهٔ مکان/قفسهٔ قلم نماینده؛ برای fallback با locationId لازم است. */
+    val locationId: String = ""
 ) {
     /**
      * آدرس کامل مکان کالا طبق قرارداد سرور: «انبار · قفسه · سبد»
@@ -303,7 +307,31 @@ data class InvoicePublicLink(
     val invoiceId: String,
     val url: String,
     val expiresAt: String? = null
-)
+) {
+    /** تاریخ انقضای ISO سرور به میلی‌ثانیه؛ مقدار نامعتبر null می‌ماند. */
+    val expiresAtEpochMillis: Long?
+        get() = expiresAt?.trim()?.takeIf { it.isNotBlank() }?.let {
+            runCatching { java.time.Instant.parse(it).toEpochMilli() }.getOrNull()
+        }
+
+    /** لینک کش‌شده فقط تا قبل از انقضا باید دوباره کپی یا نمایش داده شود. */
+    fun isExpired(now: Long = System.currentTimeMillis()): Boolean =
+        expiresAtEpochMillis?.let { it <= now } == true
+
+    /**
+     * اعتبار محلیِ شکل لینک و تاریخ آن. پاسخ نامعتبر هرگز به عنوان لینک آماده
+     * کپی نمی‌شود؛ نبود تاریخ در نسخه‌های قدیمی سرور مجاز است.
+     */
+    fun isUsable(now: Long = System.currentTimeMillis()): Boolean {
+        if (invoiceId.isBlank() || url.isBlank()) return false
+        val expiry = expiresAt?.trim().orEmpty()
+        if (expiry.isNotEmpty()) {
+            val expiresAtMillis = expiresAtEpochMillis ?: return false
+            if (expiresAtMillis <= now) return false
+        }
+        return true
+    }
+}
 
 /** یک رکورد تاریخچهٔ تغییرات موجودی */
 data class StockTransaction(

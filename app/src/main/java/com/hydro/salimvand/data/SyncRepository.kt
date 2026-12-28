@@ -9,6 +9,8 @@ import com.hydro.salimvand.data.local.CustomerEntity
 import com.hydro.salimvand.data.local.DraftInvoiceEntity
 import com.hydro.salimvand.data.local.InventorySupplierEntity
 import com.hydro.salimvand.data.local.ProductEntity
+import com.hydro.salimvand.data.local.ProductCachePreservation
+import com.hydro.salimvand.data.local.ProductLocalState
 import com.hydro.salimvand.data.local.summarizeInventorySuppliers
 import com.hydro.salimvand.data.local.ShelfEntity
 import com.hydro.salimvand.data.local.SyncConflictEntity
@@ -24,15 +26,24 @@ import com.hydro.salimvand.data.CartLine
 import com.hydro.salimvand.data.InventorySummary
 import com.hydro.salimvand.data.StockTransaction
 import com.hydro.salimvand.data.PriceHistoryEntry
+import com.hydro.salimvand.data.remote.BrandCreateRequest
+import com.hydro.salimvand.data.remote.CategoryCreateRequest
 import com.hydro.salimvand.data.remote.CategoryDto
 import com.hydro.salimvand.data.remote.ChangeDto
+import com.hydro.salimvand.data.remote.SupplierCreateRequest
 import com.hydro.salimvand.data.remote.CustomerDto
 import com.hydro.salimvand.data.remote.EntityMapper
 import com.hydro.salimvand.data.remote.InventoryDto
 import com.hydro.salimvand.data.remote.InvoiceOptions
+import com.hydro.salimvand.data.remote.InventoryItemMapper
+import com.hydro.salimvand.data.remote.InventoryItemRow
 import com.hydro.salimvand.data.remote.JsonPick
+import com.hydro.salimvand.data.remote.cacheItemId
+import com.hydro.salimvand.data.remote.cacheProductId
 import com.hydro.salimvand.data.remote.MobileProduct
+import com.hydro.salimvand.data.remote.MobileProductSearchCriteria
 import com.hydro.salimvand.data.remote.MobileSearchPage
+import com.hydro.salimvand.data.remote.MobileSearchResponse
 import com.hydro.salimvand.data.remote.OperationAck
 import com.hydro.salimvand.data.remote.OperationRequest
 import com.hydro.salimvand.data.remote.ProductDto
@@ -164,20 +175,37 @@ class SyncRepository(
         summary
     }
 
-    private suspend fun syncOnceLocked() {
-        registerDeviceIfNeeded()
-        recoverStuckOperations()
-        bootstrapIfNeeded()
-        syncInventory()
-        pull()
-        pushPending()
-        runCatching { uploadPendingImages() }
-        pull()
-        // بعد از اعمال عملیات، مقدار قطعی موجودی و فاکتورها دوباره از سرور گرفته می‌شود
-        syncInventory()
-        syncInvoices()
-        refreshConflicts()
-        reconcilePending()
+    private suspend fun syncOnceLocked() = measureSyncStage("syncOnce") {
+        // هویت legacy قبل از registration/status/صف باید تعیین تکلیف شود؛ در غیر این
+        // صورت ممکن است عملیات حساب قبلی با token حساب تازه ارسال شود.
+        ensureAccountScope()
+        measureSyncStage("register") { registerDeviceIfNeeded() }
+        measureSyncStage("recover") { recoverStuckOperations() }
+        // bootstrap در نخستین اجرا (یا force) تنها اسنپ‌شات کامل موجودی را می‌گیرد.
+        // در سینک عادی، pull دلتا موجودی و قیمت را به‌روز نگه می‌دارد و نباید دوباره
+        // کل /inventory/items دانلود شود.
+        measureSyncStage("bootstrap") { bootstrapIfNeeded() }
+        measureSyncStage("pull-1") { pull() }
+        // بعد از pull اول فقط دو زنجیرهٔ مستقل موازی می‌شوند؛ هیچ pull کرسوری داخلشان نیست.
+        // قفل accountTransitionMutex همچنان در syncOnceLocked نگه داشته می‌شود.
+        runIndependentSyncChains(
+            first = {
+                measureSyncStage("push") { pushPending() }
+                measureSyncStage("upload-images") { runCatchingSync { uploadPendingImages() } }
+                Unit
+            },
+            second = {
+                // syncInvoices در این زنجیره pull داخلی ندارد؛ صفحات cursor قبلاً ترتیبی اعمال شده‌اند.
+                measureSyncStage("invoices") { syncInvoices(pullBeforeRefresh = false) }
+                measureSyncStage("conflicts") { refreshConflicts() }
+                Unit
+            },
+            onError = { chain, error ->
+                Log.w(TAG, "زنجیرهٔ مستقل $chain ناموفق بود: ${safeErrorLabel(error)}")
+            }
+        )
+        measureSyncStage("pull-2") { pull() }
+        measureSyncStage("reconcile") { reconcilePending() }
     }
 
     /**
@@ -189,13 +217,15 @@ class SyncRepository(
         if (!store.isLoggedIn()) return@withLock
         if (store.accountKey.isNullOrBlank()) ensureAccountScope()
         if (!store.isLoggedIn() || store.accountKey.isNullOrBlank()) return@withLock
-        recoverStuckOperations()
-        runCatching { pull(maxPages = 3) }
-        runCatching { pushPending() }
-        runCatching { uploadPendingImages() }
-        runCatching { syncInventory() }
-        runCatching { syncInvoices() }
-        runCatching { refreshConflicts() }
+        measureSyncStage("realtime") {
+            // delta pull، آزادسازی عملیات stuck، push و آپلود تصویر. recovery فقط
+            // وقتی stuck وجود داشته باشد شبکه می‌زند؛ در حالت عادی یک query محلی است.
+            measureSyncStage("pull") { runCatchingSync { pull(maxPages = 3) } }
+            measureSyncStage("recover") { runCatchingSync { recoverStuckOperations() } }
+            measureSyncStage("push") { runCatchingSync { pushPending() } }
+            measureSyncStage("upload-images") { runCatchingSync { uploadPendingImages() } }
+            Unit
+        }
     }
 
     /** ورود امنِ چندحسابی: عملیات حساب قبلی هرگز با token حساب جدید ارسال نمی‌شود. */
@@ -207,6 +237,8 @@ class SyncRepository(
         // کاربریِ واردشده fallback می‌شود و رمز هرگز ذخیره نمی‌شود.
         val me = try {
             api.me()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.w(TAG, "دریافت پروفایل انجام نشد: ${safeErrorLabel(e)}")
             null
@@ -230,7 +262,7 @@ class SyncRepository(
             if (pending.hasWork) {
                 // نشست حساب جدید را تا حد ممکن revoke می‌کنیم؛ accountKey/DB قبلی
                 // حفظ می‌ماند تا کاربر بتواند با حساب مالک دوباره وارد شود.
-                runCatching { api.logout() }
+                runCatchingSync { api.logout() }
                 store.clearSession()
                 throw AccountSwitchBlockedException(pending, previousOwnerKnown = !unknownOwner)
             }
@@ -269,6 +301,21 @@ class SyncRepository(
     private fun safeErrorLabel(error: Throwable): String =
         if (error is ApiException) "HTTP ${error.statusCode}" else error.javaClass.simpleName
 
+    private suspend fun <T> measureSyncStage(
+        name: String,
+        block: suspend SyncMetrics.() -> T
+    ): T = SyncMetrics.track(
+        stage = name,
+        onComplete = { metric ->
+            Log.i(
+                TAG,
+                "SyncStage ${metric.stage} duration=${metric.durationMs}ms " +
+                    "rows=${metric.rows} bytes=${metric.bytes} requests=${metric.requests}"
+            )
+        },
+        block = block
+    )
+
     /** جلوگیری از تکرار لاگ خلاصهٔ شمارشیِ bootstrap در همین نمونهٔ repository. */
     private var sampleLogged = false
 
@@ -280,6 +327,8 @@ class SyncRepository(
         try {
             api.registerDevice("Android Admin")
             store.deviceRegistered = true
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.w(TAG, "ثبت دستگاه انجام نشد" + ": ${safeErrorLabel(e)}")
         }
@@ -292,6 +341,8 @@ class SyncRepository(
         if (!store.isLoggedIn() || !store.accountKey.isNullOrBlank()) return
         val profile = try {
             api.me()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (_: Exception) {
             // قطع موقت شبکه مانع استفاده از cache همان نشست نمی‌شود؛ ورودهای جدید
             // همچنان در login() به‌صورت سخت‌گیرانه بررسی می‌شوند.
@@ -311,7 +362,7 @@ class SyncRepository(
         if (changedAccount) {
             val pending = pendingBeforeScope
             if (pending.hasWork) {
-                runCatching { api.logout() }
+                runCatchingSync { api.logout() }
                 store.clearSession()
                 throw AccountSwitchBlockedException(pending, previousOwnerKnown = !unknownOwner)
             }
@@ -345,7 +396,9 @@ class SyncRepository(
         }
         Log.i(TAG, "در حال دریافت bootstrap از سرور…")
         val data = try {
-            api.bootstrap()
+            measureSyncStage("bootstrap-payload") { api.bootstrap() }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.e(TAG, "bootstrap ناموفق بود" + ": ${safeErrorLabel(e)}")
             throw e
@@ -364,8 +417,13 @@ class SyncRepository(
         }
         Log.i(TAG, "bootstrap کامل شد: products=${data.products.size} inventory=${data.inventory.size} customers=${data.customers.size}")
         syncShelfLayoutIfNeeded()
-        // دادهٔ واقعی موجودی و قیمت‌ها از /inventory/items می‌آید
-        syncInventory()
+        // bootstrap پایهٔ محصولات/موجودی را می‌دهد، اما /inventory/items روابط غنی
+        // محصول، برند و مکان را هم دارد. به همین دلیل این تنها traversal صفحه‌بندی‌شدهٔ
+        // کامل در مسیر syncOnce است؛ caller پس از آن فقط pull دلتا می‌کند و syncInventory()
+        // دیگری ندارد. دو payload جدا لاگ می‌شوند تا حجم و نیاز فیلدهای غنی قابل مقایسه باشد.
+        // حذف این فراخوانی بدون logcat واقعی اولین bootstrap و parity فیلدها انجام نمی‌شود؛
+        // جزئیات و قالب اندازه‌گیری در docs/sync-bootstrap-audit.md ثبت شده است.
+        measureSyncStage("inventory-payload") { syncInventory() }
     }
 
     /**
@@ -393,34 +451,37 @@ class SyncRepository(
      */
     suspend fun fetchInventoryItems(query: Map<String, String>): Boolean {
         if (!store.isLoggedIn()) return false
+        val isFullSnapshot = query.isEmpty()
+        val snapshotIds = InventoryRowIds()
         // جست‌وجوی سروری برای نقش seller که /inventory/items را نمی‌بیند روی
         // کش محلی انجام می‌شود (loadInvoiceOptions و bootstrap قبلاً آن را پر کرده‌اند).
-        if (query.isNotEmpty()) {
-            return try {
-                val rows = api.inventoryItems(query)
-                upsertFetchedInventory(rows, false)
-                true
-            } catch (e: ApiException) {
-                if (e.statusCode == 403) {
-                    Log.i(TAG, "جست‌وجوی سروری برای نقش seller مقدور نیست؛ از نتیجهٔ محلی استفاده می‌شود")
-                    true
-                } else {
-                    Log.w(TAG, "جست‌وجوی سروری ناموفق بود" + ": ${safeErrorLabel(e)}")
-                    false
-                }
-            } catch (e: Exception) {
-                Log.w(TAG, "جست‌وجوی سروری ناموفق بود" + ": ${safeErrorLabel(e)}")
-                false
-            }
-        }
         return try {
-            val rows = api.inventoryItems(query)
-            upsertFetchedInventory(rows, true)
+            api.inventoryItems(query) { rows ->
+                // هر صفحه جدا و بدون markServerProductsMissing upsert می‌شود.
+                // شناسه‌ها برای finalize بعد از آخرین صفحه نگه داشته می‌شوند.
+                snapshotIds.add(upsertFetchedInventory(rows))
+            }
+            // اگر هر صفحه خطا بدهد، کنترل به catch می‌رود و markComplete اجرا نمی‌شود.
+            snapshotIds.markComplete()
+            if (isFullSnapshot && snapshotIds.canFinalizeSnapshot()) {
+                // این خط فقط بعد از اتمام موفق همهٔ صفحات و با شناسهٔ معتبر اجرا می‌شود؛
+                // در خطای میانی یا data:[] هیچ محصولی نرم‌حذف نمی‌شود.
+                finalizeInventorySnapshot(snapshotIds, System.currentTimeMillis())
+            } else if (isFullSnapshot) {
+                Log.w(TAG, "snapshot موجودی خالی یا بدون شناسه بود؛ finalize انجام نشد")
+            }
             true
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: ApiException) {
             if (e.statusCode == 403) {
-                Log.i(TAG, "دسترسی به /inventory/items (403)؛ کاتالوگ از /invoices/options پر می‌شود")
-                syncInventoryFromInvoiceOptions()
+                if (isFullSnapshot) {
+                    Log.i(TAG, "دسترسی به /inventory/items (403)؛ کاتالوگ از /invoices/options پر می‌شود")
+                    syncInventoryFromInvoiceOptions()
+                } else {
+                    Log.i(TAG, "جست‌وجوی سروری برای نقش seller مقدور نیست؛ از نتیجهٔ محلی استفاده می‌شود")
+                    true
+                }
             } else {
                 Log.w(TAG, "دریافت ردیف‌های موجودی ناموفق بود" + ": ${safeErrorLabel(e)}")
                 false
@@ -431,40 +492,163 @@ class SyncRepository(
         }
     }
 
-    private suspend fun markServerProductsMissing(remoteProductIds: List<String>, deletedAt: Long) {
-        val remoteIds = remoteProductIds.toHashSet()
-        val missingIds = catalogDao.activeServerProductIds().filterNot { it in remoteIds }
+    private suspend fun markServerProductsMissing(ids: InventoryRowIds, deletedAt: Long) {
+        val missingIds = ids.missingProductIds(catalogDao.activeServerProductIds())
         // Avoid SQLite's bind-parameter limit for large product catalogs.
         missingIds.chunked(500).forEach { catalogDao.softDeleteServerProducts(it, deletedAt) }
     }
 
-    private suspend fun upsertFetchedInventory(rows: List<JsonElement>, isFullSnapshot: Boolean) {
+    private suspend fun upsertFetchedInventory(
+        rows: List<InventoryItemRow>
+    ): InventoryRowIds {
         val locationNames = buildLocationNames()
         val supplierNames = catalogDao.suppliersOnce().associate { it.id to it.name }
+        val initialAssignments = catalogDao.inventorySuppliersOnce()
+        val assignmentsByItem = initialAssignments.associateBy { it.itemId }.toMutableMap()
+        val assignmentsByProduct = initialAssignments.groupBy { it.productId }
+            .mapValues { (_, assignments) -> assignments.toMutableList() }
+            .toMutableMap()
+        val productIds = rows.mapNotNull { it.cacheProductId() }.distinct()
+        // یک batch کامل برای حفظ inventory و projectionهای سبک برای state محلی؛
+        // هیچ queryای داخل حلقهٔ ردیف‌ها وجود ندارد.
+        val cachedById = loadProductsById(productIds)
+        val preservationById = cachedById.mapValues { (_, product) ->
+            ProductCachePreservation(
+                id = product.id,
+                pendingImagePath = product.pendingImagePath,
+                priceUpdatedAtJalali = product.priceUpdatedAtJalali
+            )
+        }
+        val localStateById = cachedById.mapValues { (_, product) ->
+            ProductLocalState(
+                id = product.id,
+                pendingOperationId = product.pendingOperationId,
+                supplierId = product.supplierId,
+                supplierName = product.supplierName,
+                unit = product.unit,
+                isLocalDraft = product.isLocalDraft
+            )
+        }.toMutableMap()
         val now = System.currentTimeMillis()
-        val mapped = rows
-            .map { EntityMapper.product(it, emptyMap(), emptyMap(), locationNames, now) }
-            .filter { it.id.isNotBlank() }
-            .map { entity ->
-                if (entity.supplierName.isNotBlank()) entity
-                else entity.copy(supplierName = supplierNames[entity.supplierId].orEmpty())
-            }
+        val mapped = rows.mapNotNull { raw ->
+            InventoryItemMapper.product(raw, locationNames = locationNames, now = now)
+                .takeIf { it.id.isNotBlank() }
+                ?.let { raw to it }
+        }
+        val ids = InventoryRowIds(
+            // شناسهٔ خام ردیف حتی اگر mapping نامعتبر باشد هم از finalize حذف نمی‌شود.
+            productIds = rows.mapNotNullTo(mutableSetOf()) { it.cacheProductId() },
+            itemIds = rows.mapNotNullTo(mutableSetOf()) { it.cacheItemId() },
+            rowCount = rows.size
+        )
         db.withTransaction {
-            // رفرش سرور نباید فایل تصویرِ آمادهٔ آپلود را که فقط در دستگاه است پاک کند.
-            val entities = mapped.map { preservePendingImage(it) }
-            if (entities.isNotEmpty()) catalogDao.upsertProducts(entities)
-            applyInventory(rows, now, locationNames)
-            // فقط پاسخ بدون فیلتر snapshot کامل است. پاسخ کاملِ خالی کاملاً معتبر است
-            // (فروشگاه تازه‌راه‌اندازی‌شده) و باید cache سروری قدیمی را حذف نرم کند.
-            if (isFullSnapshot) {
-                markServerProductsMissing(entities.map { it.id }.distinct(), now)
-                reconcileInventorySuppliers(rows)
+            val changedAssignments = mutableMapOf<String, InventorySupplierEntity>()
+            val productsNeedingSupplierSummary = linkedSetOf<String>()
+            // supplier explicit در پاسخ‌های قدیم را در حافظه اعمال می‌کنیم تا summary
+            // همهٔ ردیف‌های همین صفحه با assignment تازه محاسبه شود.
+            mapped.forEach { (_, remote) ->
+                if (remote.itemId.isNotBlank() && remote.supplierId.isNotBlank()) {
+                    val previous = assignmentsByItem[remote.itemId]
+                    if (previous != null && previous.productId != remote.id) {
+                        productsNeedingSupplierSummary += previous.productId
+                    }
+                    productsNeedingSupplierSummary += remote.id
+                    val assignment = InventorySupplierEntity(
+                        itemId = remote.itemId,
+                        productId = remote.id,
+                        supplierId = remote.supplierId,
+                        supplierName = remote.supplierName.ifBlank {
+                            supplierNames[remote.supplierId].orEmpty()
+                        }.ifBlank { previous?.supplierName.orEmpty() }
+                    )
+                    previous?.let { old ->
+                        assignmentsByProduct[old.productId]?.removeAll { it.itemId == remote.itemId }
+                    }
+                    assignmentsByItem[remote.itemId] = assignment
+                    assignmentsByProduct.getOrPut(remote.id) { mutableListOf() }.apply {
+                        removeAll { it.itemId == remote.itemId }
+                        add(assignment)
+                    }
+                    changedAssignments[remote.itemId] = assignment
+                }
+            }
+            val workingByProduct = cachedById.toMutableMap()
+            val entities = mapped.map { (raw, remote) ->
+                val localState = localStateById[remote.id]
+                val productAssignments = assignmentsByProduct[remote.id].orEmpty()
+                val supplier = InventoryItemMapper.resolveSupplier(
+                    remote = remote,
+                    localState = localState,
+                    assignments = productAssignments,
+                    supplierNames = supplierNames
+                )
+                val merged = InventoryItemMapper.mergeCacheState(
+                    remote = remote,
+                    preservation = preservationById[remote.id],
+                    localState = localState,
+                    supplier = supplier,
+                    cached = workingByProduct[remote.id],
+                    raw = raw
+                )
+                val result = if (productAssignments.isEmpty()) merged else {
+                    val summary = summarizeInventorySuppliers(productAssignments)
+                    merged.copy(supplierId = summary.supplierId, supplierName = summary.supplierName)
+                }
+                workingByProduct[remote.id] = result
+                localStateById[remote.id] = ProductLocalState(
+                    id = result.id,
+                    pendingOperationId = result.pendingOperationId,
+                    supplierId = result.supplierId,
+                    supplierName = result.supplierName,
+                    unit = result.unit,
+                    isLocalDraft = result.isLocalDraft
+                )
+                result
+            }
+            // چند قلم برای یک محصول، آخرین merge را به‌عنوان یک row upsert می‌کنیم.
+            val entitiesById = entities.associateBy { it.id }.toMutableMap()
+            // اگر assignment از محصول قدیمی به محصول تازه منتقل شده باشد، محصول
+            // قدیمی هم summary را از دست می‌دهد؛ حتی اگر ردیف تازه‌ای نداشته باشد.
+            val missingSummaryProducts = productsNeedingSupplierSummary
+                .filter { it !in workingByProduct }
+            workingByProduct.putAll(loadProductsById(missingSummaryProducts))
+            productsNeedingSupplierSummary.forEach { productId ->
+                val product = workingByProduct[productId] ?: return@forEach
+                val summary = summarizeInventorySuppliers(assignmentsByProduct[productId].orEmpty())
+                val updated = product.copy(
+                    supplierId = summary.supplierId,
+                    supplierName = summary.supplierName
+                )
+                workingByProduct[productId] = updated
+                entitiesById[productId] = updated
+            }
+            if (entitiesById.isNotEmpty()) {
+                catalogDao.upsertProducts(entitiesById.values.toList())
+            }
+            changedAssignments.values.toList().chunked(500).forEach {
+                catalogDao.upsertInventorySuppliers(it)
             }
         }
+        // finalize فقط توسط fetchInventoryItems و بعد از اتمام موفق کل cursor انجام می‌شود.
         if (!sampleLogged && mapped.isNotEmpty()) {
             sampleLogged = true
             if (com.hydro.salimvand.BuildConfig.DEBUG) {
                 Log.d(TAG, "دریافت موجودی انجام شد؛ rows=${rows.size} (بدون ثبت مقادیر ردیف‌ها)")
+            }
+        }
+        return ids
+    }
+
+    /** حذف نرم و بازسازی supplier فقط با snapshot واقعاً کامل و یکپارچه. */
+    private suspend fun finalizeInventorySnapshot(ids: InventoryRowIds, deletedAt: Long) {
+        if (!ids.canFinalizeSnapshot()) {
+            Log.w(TAG, "شناسهٔ snapshot موجودی کافی نیست؛ soft-delete انجام نشد")
+            return
+        }
+        db.withTransaction {
+            markServerProductsMissing(ids, deletedAt)
+            if (ids.itemIds.isNotEmpty()) {
+                reconcileInventorySuppliersByItemIds(ids.itemIds.toList())
             }
         }
     }
@@ -482,6 +666,8 @@ class SyncRepository(
             val options = api.invoiceOptions()
             applyInvoiceOptionsCatalog(options.items)
             true
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.w(TAG, "دریافت کاتالوگ از /invoices/options ناموفق بود" + ": ${safeErrorLabel(e)}")
             false
@@ -492,10 +678,19 @@ class SyncRepository(
         if (items.isEmpty()) return
         val locationNames = buildLocationNames()
         val now = System.currentTimeMillis()
+        val rows = items.mapNotNull { raw ->
+            val itemId = JsonPick.text(raw, "id", "_id").orEmpty()
+            if (itemId.isBlank()) null else raw to itemId
+        }
+        val productIds = rows.map { (raw, itemId) ->
+            val product = raw["product"] as? JsonObject
+            product?.let { JsonPick.text(it, "id", "_id") }.orEmpty()
+                .ifBlank { "sale-$itemId" }
+        }.distinct()
         db.withTransaction {
-            items.forEach { raw ->
-                val itemId = JsonPick.text(raw, "id", "_id").orEmpty()
-                if (itemId.isBlank()) return@forEach
+            val workingByProduct = loadProductsById(productIds).toMutableMap()
+            val updatedProducts = mutableMapOf<String, ProductEntity>()
+            for ((raw, itemId) in rows) {
                 val product = raw["product"] as? JsonObject
                 val brand = raw["brand"] as? JsonObject
                 val location = raw["location"] as? JsonObject
@@ -512,7 +707,7 @@ class SyncRepository(
                 val stock = JsonPick.count(raw, "quantity", "qty") ?: 0
                 val sellPrice = JsonPick.number(raw, "salePrice", "price") ?: 0L
                 val barcode = JsonPick.text(raw, "barcode").orEmpty()
-                val existing = catalogDao.product(productId)
+                val existing = workingByProduct[productId]
                 val entity = ProductEntity(
                     id = productId,
                     name = name.ifBlank { existing?.name ?: "" },
@@ -538,8 +733,7 @@ class SyncRepository(
                     itemId = itemId,
                     locationId = locationId.ifBlank { existing?.locationId ?: "" },
                     imageUrl = imageUrl.ifBlank { existing?.imageUrl ?: "" },
-                    // GET /inventory/items هنوز thumbUrl نمی‌دهد؛ خالی ماندنش تصویر
-                    // فهرست را می‌پراند — با قاعدهٔ سرور از imageUrl مشتق می‌شود
+                    // thumb خالی را با همان قاعدهٔ سرور از imageUrl می‌سازیم.
                     thumbUrl = thumbUrl
                         .ifBlank { existing?.thumbUrl ?: "" }
                         .ifBlank { EntityMapper.thumbFromImageUrl(imageUrl.ifBlank { existing?.imageUrl ?: "" }) },
@@ -550,8 +744,10 @@ class SyncRepository(
                     isLocalDraft = existing?.isLocalDraft ?: false,
                     pendingOperationId = existing?.pendingOperationId
                 )
-                catalogDao.upsertProducts(listOf(entity))
+                workingByProduct[productId] = entity
+                updatedProducts[productId] = entity
             }
+            updatedProducts.values.toList().chunked(500).forEach { catalogDao.upsertProducts(it) }
         }
     }
 
@@ -564,8 +760,40 @@ class SyncRepository(
         val current = catalogDao.product(remote.id) ?: return remote
         return remote.copy(
             pendingImagePath = current.pendingImagePath,
-            priceUpdatedAtJalali = remote.priceUpdatedAtJalali.ifBlank { current.priceUpdatedAtJalali }
+            priceUpdatedAtJalali = remote.priceUpdatedAtJalali.ifBlank { current.priceUpdatedAtJalali },
+            pendingOperationId = current.pendingOperationId,
+            isLocalDraft = current.isLocalDraft
         )
+    }
+
+    /** نسخهٔ batchِ preservation برای bootstrap؛ هیچ queryای به ازای هر محصول نیست. */
+    private suspend fun preservePendingImages(remotes: List<ProductEntity>): List<ProductEntity> {
+        val currentById = loadProductsById(remotes.map { it.id })
+        return remotes.map { remote ->
+            val current = currentById[remote.id]
+            if (current == null) remote else remote.copy(
+                pendingImagePath = current.pendingImagePath,
+                priceUpdatedAtJalali = remote.priceUpdatedAtJalali.ifBlank { current.priceUpdatedAtJalali },
+                pendingOperationId = current.pendingOperationId,
+                isLocalDraft = current.isLocalDraft
+            )
+        }
+    }
+
+    private suspend fun loadProductsById(productIds: List<String>): Map<String, ProductEntity> {
+        val ids = productIds.filter { it.isNotBlank() }.distinct()
+        if (ids.isEmpty()) return emptyMap()
+        return ids.chunked(500)
+            .flatMap { catalogDao.productsByIds(it) }
+            .associateBy { it.id }
+    }
+
+    private suspend fun loadInventorySuppliersByProductIds(
+        productIds: List<String>
+    ): List<InventorySupplierEntity> {
+        val ids = productIds.filter { it.isNotBlank() }.distinct()
+        if (ids.isEmpty()) return emptyList()
+        return ids.chunked(500).flatMap { catalogDao.inventorySuppliersForProducts(it) }
     }
 
     /** نامِ خوانای مکان‌ها بر اساس شناسه یا کد (برای نمایش قفسه روی کارت محصول) */
@@ -595,12 +823,12 @@ class SyncRepository(
         }
         recoverStuckOperations()
         pushPending()
-        runCatching { uploadPendingImages() }
-        // قیمتِ تأییدشده و تاریخ مؤثر آن در sync change می‌آید؛ Pull بلافاصله بعد
-        // از ارسال باعث می‌شود badge منتظر polling دوره‌ای نماند.
-        runCatching { pull(maxPages = 3) }
-        syncInventory()
-        runCatching { syncInvoices() }
+        runCatchingSync { uploadPendingImages() }
+        // قیمتِ تأییدشده و تاریخ مؤثر آن در sync change می‌آید؛ همین pull دلتا بعد
+        // از ارسال badge را تازه می‌کند و نباید با syncInventory() اسنپ‌شات کامل دوم بسازد.
+        runCatchingSync { pull(maxPages = 3) }
+        // pull بالا cursor را جلو برده است؛ syncInvoices دوباره همان delta را نگیرد.
+        runCatchingSync { syncInvoices(pullBeforeRefresh = false) }
     }
 
     /**
@@ -616,15 +844,18 @@ class SyncRepository(
      * netTotal) و items/returns را نمی‌دهد — این همان چیزی است که لیست نیاز دارد.
      * جزئیات کامل (آیتم‌ها، مرجوعی‌ها) در صورت باز کردن شیت از GET /invoices/:id کشیده می‌شود.
      */
-    suspend fun syncInvoices(): Boolean {
+    suspend fun syncInvoices(pullBeforeRefresh: Boolean = true): Boolean {
         if (!store.isLoggedIn()) return false
         var ok = true
-        // اول تغییرات افزایشی pull را اعمال می‌کنیم (برای همگامی لحظه‌ای بعد از صدور)
-        runCatching { pull(maxPages = 3) }
-            .onFailure {
-                Log.w(TAG, "pull برای به‌روزرسانی فاکتورها ناموفق بود: ${safeErrorLabel(it)}")
-                ok = false
-            }
+        // فراخوان‌های جامع معمولاً pull را قبل از این متد انجام داده‌اند. در آن مسیر
+        // pullBeforeRefresh=false می‌گیرد تا cursor هم‌زمان یا دو بار جلو نرود.
+        if (pullBeforeRefresh) {
+            runCatchingSync { pull(maxPages = 3) }
+                .onFailure {
+                    Log.w(TAG, "pull برای به‌روزرسانی فاکتورها ناموفق بود: ${safeErrorLabel(it)}")
+                    ok = false
+                }
+        }
         // بعد لیست خلاصهٔ اخیر را می‌کشیم تا از وجود حداقل ۲۰۰ فاکتور اخیر در cache مطمئن شویم
         try {
             val rows = api.invoices(mapOf("limit" to "200"))
@@ -646,6 +877,8 @@ class SyncRepository(
                 }
                 Log.i(TAG, "لیست فاکتورها به‌روز شد: ${entities.size} فاکتور از سرور دریافت شد")
             }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.w(TAG, "دریافت لیست خلاصه فاکتورها ناموفق بود" + ": ${safeErrorLabel(e)}")
             ok = false
@@ -828,8 +1061,8 @@ class SyncRepository(
         val entities = products
             .map { EntityMapper.product(it, stockMap, itemMap, locationNames, now) }
             .filter { it.id.isNotBlank() }
-            .map { preservePendingImage(it) }
-        if (entities.isNotEmpty()) catalogDao.upsertProducts(entities)
+        val preserved = preservePendingImages(entities)
+        if (preserved.isNotEmpty()) catalogDao.upsertProducts(preserved)
         // Bootstrap inventory payload includes the server-formatted price date.
         // Apply it after product snapshots exist so no badge is lost on first launch.
         // locationNames همان نمایهٔ locations بوت‌استرپ است تا برچسب سبد (basketId)
@@ -854,6 +1087,7 @@ class SyncRepository(
         now: Long = System.currentTimeMillis(),
         locationNames: Map<String, String> = emptyMap()
     ) {
+        if (inventory.isEmpty()) return
         val supplierNames = catalogDao.suppliersOnce().associate { it.id to it.name }
         val initialAssignments = catalogDao.inventorySuppliersOnce()
         val assignmentsByItem = initialAssignments.associateBy { it.itemId }.toMutableMap()
@@ -861,15 +1095,28 @@ class SyncRepository(
             .groupBy { it.productId }
             .mapValues { (_, rows) -> rows.toMutableList() }
             .toMutableMap()
+
+        // حال و آیندهٔ هر محصول فقط در حافظه نگه داشته می‌شود. حتی وقتی چند قلم
+        // برای یک محصول می‌آید، query و upsert به ازای ردیف انجام نمی‌شود.
+        val productIds = inventory.mapNotNull { raw ->
+            val obj = raw as? JsonObject ?: return@mapNotNull null
+            val productNode = obj["product"]
+            JsonPick.text(obj, "productId", "product_id").orEmpty()
+                .ifBlank { JsonPick.text(productNode, "id", "_id").orEmpty() }
+        }.filter { it.isNotBlank() }.distinct()
+        val workingByProduct = loadProductsById(productIds).toMutableMap()
+        val updatedProducts = mutableMapOf<String, ProductEntity>()
+        val changedAssignments = mutableMapOf<String, InventorySupplierEntity>()
+        val deletedAssignments = mutableSetOf<String>()
         val productsNeedingSupplierSummary = linkedSetOf<String>()
 
-        inventory.forEach { raw ->
-            val rawObject = raw as? JsonObject
-            val productNode = rawObject?.get("product")
+        for (raw in inventory) {
+            val rawObject = raw as? JsonObject ?: continue
+            val productNode = rawObject["product"]
             val productId = JsonPick.text(raw, "productId", "product_id").orEmpty()
                 .ifBlank { JsonPick.text(productNode, "id", "_id").orEmpty() }
-            if (productId.isBlank()) return@forEach
-            val current = catalogDao.product(productId) ?: return@forEach
+            if (productId.isBlank()) continue
+            val current = workingByProduct[productId] ?: continue
             val mapped = EntityMapper.product(raw, emptyMap(), emptyMap(), emptyMap(), now)
             val itemId = mapped.itemId.trim()
             val previousAssignment = itemId.takeIf { it.isNotBlank() }
@@ -879,9 +1126,9 @@ class SyncRepository(
             // نبود کلید یعنی payload قدیمی/جزئی و باید مقدار همان قلم حفظ شود؛
             // null یا رشتهٔ خالی صریحاً یعنی «بدون تأمین‌کننده».
             val supplierKey = listOf("supplierId", "supplier_id", "supplier")
-                .firstOrNull { rawObject?.containsKey(it) == true }
+                .firstOrNull { rawObject.containsKey(it) }
             val supplierFieldPresent = supplierKey != null
-            val supplierElement = supplierKey?.let { rawObject?.get(it) }
+            val supplierElement = supplierKey?.let { rawObject[it] }
             val explicitSupplierId = when (supplierElement) {
                 null, JsonNull -> ""
                 is JsonObject -> JsonPick.text(supplierElement, "id", "_id").orEmpty()
@@ -903,7 +1150,7 @@ class SyncRepository(
                 current.supplierId == supplierId -> current.supplierName
                 else -> ""
             }
-            val basketElement = rawObject?.get("basketId")
+            val basketElement = rawObject["basketId"]
             val (basketId, basketLabel) = when {
                 basketElement == null -> current.basketId to current.basket
                 basketElement is JsonNull -> "" to ""
@@ -932,11 +1179,15 @@ class SyncRepository(
                     productsNeedingSupplierSummary += previousAssignment.productId
                 }
                 if (nextAssignment == null) {
-                    if (previousAssignment != null) catalogDao.deleteInventorySupplier(itemId)
+                    if (previousAssignment != null) {
+                        deletedAssignments += itemId
+                        changedAssignments.remove(itemId)
+                    }
                     assignmentsByItem.remove(itemId)
                     assignmentsByProduct[productId]?.removeAll { it.itemId == itemId }
                 } else {
-                    catalogDao.upsertInventorySupplier(nextAssignment)
+                    deletedAssignments.remove(itemId)
+                    changedAssignments[itemId] = nextAssignment
                     assignmentsByItem[itemId] = nextAssignment
                     val rowsForProduct = assignmentsByProduct.getOrPut(productId) { mutableListOf() }
                     rowsForProduct.removeAll { it.itemId == itemId }
@@ -945,49 +1196,64 @@ class SyncRepository(
                 productsNeedingSupplierSummary += productId
             }
 
-            // انبار ممکن است چند قلم برای یک محصول داشته باشد؛ فیلدهای اصلیِ
-            // موجودی هنوز همان رفتار cache قبلی را دارند، اما supplier summary
-            // از جدول per-item محاسبه و بعد از پردازش همهٔ ردیف‌ها به‌روز می‌شود.
-            catalogDao.upsertProducts(
-                listOf(
-                    current.copy(
-                        stock = JsonPick.count(raw, "quantity", "qty", "stock") ?: current.stock,
-                        itemId = mapped.itemId.ifBlank { current.itemId },
-                        supplierId = if (itemId.isBlank() && currentAssignments.isEmpty()) supplierId else current.supplierId,
-                        supplierName = if (itemId.isBlank() && currentAssignments.isEmpty()) supplierName else current.supplierName,
-                        buyPrice = JsonPick.number(raw, "purchasePrice", "buyPrice") ?: current.buyPrice,
-                        sellPrice = JsonPick.number(raw, "salePrice", "sellPrice") ?: current.sellPrice,
-                        minStock = JsonPick.count(raw, "minStock", "minimumStock") ?: current.minStock,
-                        locationId = JsonPick.text(raw, "locationId", "location_id").orEmpty()
-                            .ifBlank { current.locationId },
-                        // سبد (inventory-baskets): غیبت کلید یعنی عدم تغییر؛ null صریح یعنی حذف.
-                        basketId = basketId,
-                        basket = basketLabel,
-                        // تاریخ شمسی قیمت فقط جلو می‌رود و مقدار خالیِ payloadهای جزئی
-                        // نباید badge معتبر قبلی را پاک کند.
-                        priceUpdatedAtJalali = mapped.priceUpdatedAtJalali
-                            .ifBlank { current.priceUpdatedAtJalali },
-                        updatedAt = now
-                    )
-                )
+            val updated = current.copy(
+                stock = JsonPick.count(raw, "quantity", "qty", "stock") ?: current.stock,
+                itemId = mapped.itemId.ifBlank { current.itemId },
+                supplierId = if (itemId.isBlank() && currentAssignments.isEmpty()) supplierId else current.supplierId,
+                supplierName = if (itemId.isBlank() && currentAssignments.isEmpty()) supplierName else current.supplierName,
+                buyPrice = JsonPick.number(raw, "purchasePrice", "buyPrice") ?: current.buyPrice,
+                sellPrice = JsonPick.number(raw, "salePrice", "sellPrice") ?: current.sellPrice,
+                minStock = JsonPick.count(raw, "minStock", "minimumStock") ?: current.minStock,
+                locationId = JsonPick.text(raw, "locationId", "location_id").orEmpty()
+                    .ifBlank { current.locationId },
+                // غیبت basketId یعنی عدم تغییر؛ null صریح یعنی حذف.
+                basketId = basketId,
+                basket = basketLabel,
+                priceUpdatedAtJalali = mapped.priceUpdatedAtJalali
+                    .ifBlank { current.priceUpdatedAtJalali },
+                updatedAt = now
+            )
+            workingByProduct[productId] = updated
+            updatedProducts[productId] = updated
+        }
+
+        // summary محصول‌هایی که assignmentشان جابه‌جا شده ولی ردیف تازه ندارند هم
+        // با همین batch خوانده و یک‌بار نوشته می‌شوند.
+        val missingSummaryProducts = productsNeedingSupplierSummary
+            .filter { it !in workingByProduct }
+        workingByProduct.putAll(loadProductsById(missingSummaryProducts))
+        productsNeedingSupplierSummary.forEach { productId ->
+            val product = workingByProduct[productId] ?: return@forEach
+            val summary = summarizeInventorySuppliers(assignmentsByProduct[productId].orEmpty())
+            updatedProducts[productId] = product.copy(
+                supplierId = summary.supplierId,
+                supplierName = summary.supplierName
             )
         }
 
-        productsNeedingSupplierSummary.forEach { productId ->
-            val product = catalogDao.product(productId) ?: return@forEach
-            val summary = summarizeInventorySuppliers(assignmentsByProduct[productId].orEmpty())
-            catalogDao.upsertProducts(
-                listOf(product.copy(supplierId = summary.supplierId, supplierName = summary.supplierName))
-            )
+        updatedProducts.values.toList().chunked(500).forEach { catalogDao.upsertProducts(it) }
+        deletedAssignments.toList().chunked(500).forEach { catalogDao.deleteInventorySuppliers(it) }
+        changedAssignments.values.toList().chunked(500).forEach {
+            catalogDao.upsertInventorySuppliers(it)
         }
     }
 
     private suspend fun refreshSupplierSummary(productId: String) {
-        val product = catalogDao.product(productId) ?: return
-        val summary = summarizeInventorySuppliers(catalogDao.inventorySuppliersForProduct(productId))
-        catalogDao.upsertProducts(
-            listOf(product.copy(supplierId = summary.supplierId, supplierName = summary.supplierName))
-        )
+        refreshSupplierSummaries(listOf(productId))
+    }
+
+    /** به‌روزرسانی summary چند محصول با دو batch query، نه query به ازای هر محصول. */
+    private suspend fun refreshSupplierSummaries(productIds: List<String>) {
+        val ids = productIds.filter { it.isNotBlank() }.distinct()
+        if (ids.isEmpty()) return
+        val products = loadProductsById(ids)
+        if (products.isEmpty()) return
+        val assignmentsByProduct = loadInventorySuppliersByProductIds(ids)
+            .groupBy { it.productId }
+        products.values.map { product ->
+            val summary = summarizeInventorySuppliers(assignmentsByProduct[product.id].orEmpty())
+            product.copy(supplierId = summary.supplierId, supplierName = summary.supplierName)
+        }.chunked(500).forEach { catalogDao.upsertProducts(it) }
     }
 
     private suspend fun applySupplierChange(
@@ -1011,7 +1277,7 @@ class SyncRepository(
             catalogDao.updateInventorySupplierName(supplierId, supplier.name)
             catalogDao.updateLegacyProductSupplierName(supplierId, supplier.name)
         }
-        affectedProducts.forEach { refreshSupplierSummary(it) }
+        refreshSupplierSummaries(affectedProducts)
     }
 
     private suspend fun removeInventorySupplier(itemId: String) {
@@ -1023,11 +1289,15 @@ class SyncRepository(
 
     /** Keep per-inventory supplier assignments in lockstep with an authoritative full snapshot. */
     private suspend fun reconcileInventorySuppliers(inventory: List<JsonElement>) {
-        val before = catalogDao.inventorySupplierProductIds()
         val itemIds = inventory.mapNotNull { raw ->
             JsonPick.text(raw, "id", "_id", "itemId", "inventoryItemId", "inventory_item_id")
                 ?.takeIf { it.isNotBlank() }
-        }.distinct()
+        }
+        reconcileInventorySuppliersByItemIds(itemIds)
+    }
+
+    private suspend fun reconcileInventorySuppliersByItemIds(itemIds: List<String>) {
+        val before = catalogDao.inventorySupplierProductIds()
         val keepIds = itemIds.toHashSet()
         val staleIds = catalogDao.inventorySuppliersOnce()
             .asSequence()
@@ -1037,7 +1307,7 @@ class SyncRepository(
             .toList()
         staleIds.chunked(500).forEach { catalogDao.deleteInventorySuppliers(it) }
         val after = catalogDao.inventorySupplierProductIds()
-        (before + after).distinct().forEach { refreshSupplierSummary(it) }
+        refreshSupplierSummaries(before + after)
     }
 
     private suspend fun applyCategories(items: List<JsonElement>) {
@@ -1065,7 +1335,7 @@ class SyncRepository(
         val assignments = catalogDao.inventorySuppliersOnce()
         val refreshed = assignments.map { it.copy(supplierName = names[it.supplierId].orEmpty()) }
         if (refreshed.isNotEmpty()) catalogDao.upsertInventorySuppliers(refreshed)
-        assignments.map { it.productId }.distinct().forEach { refreshSupplierSummary(it) }
+        refreshSupplierSummaries(assignments.map { it.productId })
     }
 
     private suspend fun applyShelves(items: List<JsonElement>) {
@@ -1110,6 +1380,8 @@ class SyncRepository(
         if (syncDao.state(KEY_SHELF_LAYOUT) != null) return
         val report = try {
             refreshShelves()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.i(TAG, "دریافت چیدمان قفسه‌ها در این اجرا ناموفق بود؛ اجرای بعدی تلاش می‌کند" + ": ${safeErrorLabel(e)}")
             return
@@ -1283,6 +1555,7 @@ class SyncRepository(
     private suspend fun pushPendingLocked(limit: Int) {
         val now = System.currentTimeMillis()
         val items = syncDao.dueOperations(now, limit)
+        SyncMetrics.current()?.recordRows(items.size)
         if (items.isEmpty()) return
         // فاز ۳ (سرور da76fb2): صف چندتایی در یک RTT با /operations/batch تخلیه
         // می‌شود؛ تک‌آیتم همان مسیر تک‌عملیاتی می‌ماند. اگر سرور قدیمی بود (404)،
@@ -1395,8 +1668,8 @@ class SyncRepository(
         when (ack.status?.lowercase()) {
             // سرور می‌تواند تضاد را داخل ack اعلام کند، نه فقط با 409
             "conflict", "conflicted" -> {
+                // markConflict همان refresh تضادها را یک‌بار انجام می‌دهد.
                 markConflict(item, ack.conflictId ?: "تضاد اعلام‌شده در پاسخ سرور")
-                refreshConflicts()
             }
             // برای تکراری‌ها همیشه از /operations/status وضعیت قطعی را بپرسیم،
             // چون ack دوبلیکیت برای رکوردهای failed پیام خطا را در خود ندارد.
@@ -1486,6 +1759,8 @@ class SyncRepository(
                 Log.i(TAG, "ack-changes اعمال شد: n=${ack.changes.size} cursorUpdated=${next != null}")
             }
             ack.changes.isNotEmpty()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             // شکست اعمال ack نباید عملیات applied را خراب کند؛ pull بعدی جبران می‌کند
             Log.w(TAG, "اعمال changes های ack ناموفق بود؛ به pull بعدی موکول شد" + ": ${safeErrorLabel(e)}")
@@ -1581,19 +1856,20 @@ class SyncRepository(
                             // تصویرِ در انتظار: چون آنلاین هستیم، همان‌جا آپلود می‌شود؛
                             // اگر شکست خورد، مسیر می‌ماند و در چرخه‌های بعدی Retry می‌شود
                             if (swapped.pendingImagePath.isNotBlank()) {
-                                runCatching { uploadSingleImage(swapped) }
+                                runCatchingSync { uploadSingleImage(swapped) }
                             }
-                            // فاز ۲: اگر ack غنی‌شده changes داشت، snapshot کامل محصول و
-                            // قلم‌های موجودی همین‌جا روی کش اعمال شده — refetch کامل انبار
-                            // (رفت‌وبرگشت سنگین بعد از هر ثبت) دیگر لازم نیست. فقط برای
-                            // سرورهای قدیمی بدون changes به مسیر قبلی برمی‌گردیم.
+                            // اگر ack غنی‌شده changes داشت، همان‌جا اعمال شده است. در پاسخ
+                            // قدیمی بدون changes هم pull بعدی همان چرخه delta را از cursor می‌گیرد؛
+                            // fetchInventoryItems(emptyMap()) اینجا اسنپ‌شات کامل دوم می‌ساخت.
                             if (!ackChangesApplied) {
-                                runCatching { fetchInventoryItems(emptyMap()) }
+                                Log.d(TAG, "ack بدون changes؛ موجودی با pull دلتا بعد از push به‌روز می‌شود")
                             }
                         }
                     }
                 }
             }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.w(TAG, "به‌روزرسانی نتیجه روی کش انجام نشد" + ": ${safeErrorLabel(e)}")
         }
@@ -1654,9 +1930,10 @@ class SyncRepository(
         if (!store.isLoggedIn()) return
         val items = catalogDao.productsWithPendingImages()
             .filter { !it.isLocalDraft && it.pendingOperationId.isNullOrBlank() }
+        SyncMetrics.current()?.recordRows(items.size)
         // حلقهٔ for (نه forEach) چون بدنه suspend است
         for (entity in items) {
-            runCatching { uploadSingleImage(entity) }
+            runCatchingSync { uploadSingleImage(entity) }
         }
     }
 
@@ -1744,7 +2021,7 @@ class SyncRepository(
         )
         // تضاد فاکتور: پیش‌نویس محلی هم CONFLICT می‌شود (حذف نمی‌شود) تا بنر UI قفل نماند
         if (item.type == ApiConfig.OP_INVOICE_CREATE) {
-            runCatching {
+            runCatchingSync {
                 val draft = catalogDao.draftByOperationId(item.operationId)
                 if (draft != null) {
                     catalogDao.upsertDraft(
@@ -1753,8 +2030,8 @@ class SyncRepository(
                 }
             }
         }
-        // قرارداد: بعد از تضاد (مثلاً کمبود موجودی)، موجودی دوباره از سرور گرفته می‌شود
-        runCatching { syncInventory() }
+        // موجودی پس از تضاد با pull دلتا چرخهٔ جامع (یا polling بعدی) به‌روز می‌شود.
+        // syncInventory() اینجا یک snapshot کامل داخل زنجیرهٔ push ایجاد می‌کرد.
         refreshConflicts()
     }
 
@@ -1768,24 +2045,13 @@ class SyncRepository(
             stuck.forEach { op ->
                 val remote = statuses[op.operationId]
                 val status = remote?.status?.lowercase()
-                val result = remote?.result?.toString()
-                syncDao.update(
-                    op.copy(
-                        status = when (status) {
-                            "applied" -> ApiConfig.STATUS_APPLIED
-                            "conflict" -> ApiConfig.STATUS_CONFLICT
-                            "failed" -> ApiConfig.STATUS_FAILED
-                            else -> ApiConfig.STATUS_PENDING
-                        },
-                        resultJson = result ?: op.resultJson,
-                        nextRetryAt = 0,
-                        updatedAt = now
-                    )
-                )
+                syncDao.update(recoverStuckOperationEntity(op, remote, now))
                 // Crash ممکن است دقیقاً بعد از پاسخ سرور رخ دهد. Status=applied
                 // کافی نیست؛ نتیجه باید روی Draft/شناسهٔ محصول محلی هم اعمال شود.
                 if (status == "applied") onApplied(op, null, remote?.result)
             }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             // اگر وضعیت را نتوانستیم بپرسیم، با همان operationId دوباره امتحان می‌کنیم
             stuck.forEach { op ->
@@ -1922,6 +2188,8 @@ class SyncRepository(
                     }
                 }
             }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.w(TAG, "استعلام وضعیت نوع ${item.type} ناموفق بود: ${safeErrorLabel(e)}")
             scheduleRetry(item, e.message ?: "خطا در استعلام وضعیت عملیات")
@@ -1936,6 +2204,7 @@ class SyncRepository(
     suspend fun reconcilePending() {
         val local = syncDao.reconcilable()
             .filter { it.status == ApiConfig.STATUS_PENDING || it.status == ApiConfig.STATUS_SENDING }
+        SyncMetrics.current()?.recordRows(local.size)
         if (local.isEmpty()) return
         try {
             val statuses = api.operationStatuses(local.map { it.operationId }).associateBy { it.operationId }
@@ -1959,6 +2228,8 @@ class SyncRepository(
                     // pending/processing/sending → دست نزن؛ در چرخهٔ عادی ارسال می‌شود
                 }
             }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.w(TAG, "تطبیق وضعیت عملیات با سرور ناموفق بود" + ": ${safeErrorLabel(e)}")
         }
@@ -1969,6 +2240,7 @@ class SyncRepository(
     suspend fun refreshConflicts() {
         try {
             val list = api.conflicts("open")
+            SyncMetrics.current()?.recordRows(list.size)
             list.forEach { c ->
                 syncDao.upsertConflict(
                     SyncConflictEntity(
@@ -1988,6 +2260,8 @@ class SyncRepository(
                     syncDao.deleteLocalConflictForOperation(c.operationId)
                 }
             }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.w(TAG, "دریافت تضادها ناموفق بود" + ": ${safeErrorLabel(e)}")
         }
@@ -2075,6 +2349,8 @@ class SyncRepository(
                     updatedAt = now
                 )
             )
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.w(TAG, "ساخت پیش‌نویس جدید از روی عملیات ناموفق بود" + ": ${safeErrorLabel(e)}")
         }
@@ -2126,9 +2402,76 @@ class SyncRepository(
 
     // ------------------------------------------------------------------ دریافت‌های آنلاینِ تک‌موردی
 
+    /**
+     * ایجاد آنلاین دسته و upsert فوری پاسخ در کش. این عملیات در صف sync قرار نمی‌گیرد.
+     * قفل حساب همانند سایر درخواست‌های تک‌موردی رعایت می‌شود.
+     */
+    suspend fun createCategory(
+        name: String,
+        code: String,
+        parentId: String? = null,
+        sort: Int? = null,
+        expectedAccountKey: String? = store.accountKey
+    ): CategoryEntity = withAccountTransition(expectedAccountKey) {
+        val raw = api.createCategory(
+            CategoryCreateRequest(
+                name = name.trim(),
+                code = CategoryCreateRules.normalizeCode(code),
+                parentId = parentId?.trim()?.takeIf { it.isNotBlank() },
+                sort = sort
+            )
+        )
+        val entity = EntityMapper.category(raw, System.currentTimeMillis())
+        check(entity.id.isNotBlank() && entity.name.isNotBlank()) {
+            "پاسخ ایجاد دسته شامل شناسه یا نام نبود."
+        }
+        catalogDao.upsertCategories(listOf(entity))
+        entity
+    }
+
+    /**
+     * ایجاد آنلاین برند و upsert فوری پاسخ در کش. این عملیات هرگز به صف sync
+     * اضافه نمی‌شود؛ خطای شبکه نیز به معنی ثبت آفلاین نیست.
+     */
+    suspend fun createBrand(
+        name: String,
+        expectedAccountKey: String? = store.accountKey
+    ): com.hydro.salimvand.data.local.BrandEntity = withAccountTransition(expectedAccountKey) {
+        val raw = api.createBrand(BrandCreateRequest(name = name.trim()))
+        val entity = EntityMapper.brand(raw, System.currentTimeMillis())
+        check(entity.id.isNotBlank() && entity.name.isNotBlank()) {
+            "پاسخ ایجاد برند شامل شناسه یا نام نبود."
+        }
+        catalogDao.upsertBrands(listOf(entity))
+        entity
+    }
+
+    /** ایجاد آنلاین تأمین‌کننده؛ seller و حالت آفلاین به صف نمی‌روند. */
+    suspend fun createSupplier(
+        name: String,
+        mobile: String? = null,
+        phone: String? = null,
+        expectedAccountKey: String? = store.accountKey
+    ): com.hydro.salimvand.data.local.SupplierEntity = withAccountTransition(expectedAccountKey) {
+        val request = SupplierCreateRequest(
+            name = name.trim(),
+            mobile = mobile?.trim()?.takeIf { it.isNotBlank() },
+            phone = phone?.trim()?.takeIf { it.isNotBlank() }
+        )
+        val raw = api.createSupplier(request)
+        val entity = EntityMapper.supplier(raw)
+        check(entity.id.isNotBlank() && entity.name.isNotBlank()) {
+            "پاسخ ایجاد تأمین‌کننده شامل شناسه یا نام نبود."
+        }
+        catalogDao.upsertSuppliers(listOf(entity))
+        entity
+    }
+
     /** آمار کل انبار (برای کارت بالای تب محصولات) */
     suspend fun fetchInventorySummary(): InventorySummary? = try {
         EntityMapper.inventorySummary(api.inventorySummary())
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
     } catch (e: Exception) {
         Log.w(TAG, "دریافت آمار انبار ناموفق بود" + ": ${safeErrorLabel(e)}")
         null
@@ -2169,14 +2512,14 @@ class SyncRepository(
 
         // ۲) مسیر قدیمی؛ خطایش نادیده گرفته می‌شود چون endpoint جدید مرجع است و
         //    «پیدا نشد» نباید به پیام خطای شبکه تبدیل شود.
-        val legacyObj = runCatching { api.barcodeLookup(barcode) }.getOrNull()
+        val legacyObj = runCatchingSync { api.barcodeLookup(barcode) }.getOrNull()
         if (legacyObj != null && legacyObj.isNotEmpty()) {
             val mapped = EntityMapper.product(
                 legacyObj, emptyMap(), emptyMap(), buildLocationNames(), System.currentTimeMillis()
             )
             if (mapped.id.isNotBlank() || mapped.name.isNotBlank()) {
                 val entity = preservePendingImage(mapped)
-                runCatching { catalogDao.upsertProducts(listOf(entity)) }
+                runCatchingSync { catalogDao.upsertProducts(listOf(entity)) }
                 return entity
             }
         }
@@ -2189,7 +2532,7 @@ class SyncRepository(
         if (mapped.id.isBlank() && mapped.name.isBlank()) return null
         // پاسخ بارکد سرور تاریخ شمسی قیمت را ندارد؛ نباید badge کش‌شده را پاک کند
         val entity = preservePendingImage(mapped)
-        runCatching { catalogDao.upsertProducts(listOf(entity)) }
+        runCatchingSync { catalogDao.upsertProducts(listOf(entity)) }
         return entity
     }
 
@@ -2201,13 +2544,27 @@ class SyncRepository(
      * ردیف‌های موجودِ کش بازنویسی نمی‌شوند. قفل حساب با فراخواننده است
      * (withAccountTransition در AppState) — این تابع قفل دوباره نمی‌گیرد.
      */
-    suspend fun mobileProductSearch(query: String, page: Int = 1): MobileSearchPage {
-        val response = api.mobileProductSearch(q = query.ifBlank { null }, page = page)
+    suspend fun mobileProductSearch(query: String, page: Int = 1): MobileSearchPage =
+        mobileSearchPage(
+            api.mobileProductSearch(q = query.ifBlank { null }, page = page),
+            page
+        )
+
+    /** درخواست کامل فیلتر دیالوگ؛ صفحهٔ بعدی با همین criteria ادامه می‌یابد. */
+    suspend fun mobileProductSearch(
+        criteria: MobileProductSearchCriteria,
+        page: Int = 1
+    ): MobileSearchPage = mobileSearchPage(
+        api.mobileProductSearch(criteria, page = page),
+        page
+    )
+
+    private suspend fun mobileSearchPage(response: MobileSearchResponse, page: Int): MobileSearchPage {
         val entities = response.rows
             .map { EntityMapper.mobileProduct(it, System.currentTimeMillis()) }
             .filter { it.id.isNotBlank() && it.name.isNotBlank() }
         if (page == 1 && entities.isNotEmpty()) {
-            runCatching { catalogDao.insertProductsIfAbsent(entities) }
+            runCatchingSync { catalogDao.insertProductsIfAbsent(entities) }
                 .onFailure { Log.w(TAG, "کش‌کردن نتیجهٔ جست‌وجوی موبایل ناموفق بود: ${safeErrorLabel(it)}") }
         }
         return MobileSearchPage(
@@ -2230,6 +2587,8 @@ class SyncRepository(
             val entity = preservePendingImage(mapped)
             catalogDao.upsertProducts(listOf(entity))
             entity
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.w(TAG, "دریافت مشخصات محصول ناموفق بود" + ": ${safeErrorLabel(e)}")
             catalogDao.product(productId)
@@ -2242,6 +2601,8 @@ class SyncRepository(
         api.invoiceCustomers(query)
             .map { EntityMapper.customer(it, now) }
             .filter { it.id.isNotBlank() && it.name.isNotBlank() }
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
     } catch (e: Exception) {
         Log.w(TAG, "جست‌وجوی مشتری در سرور ناموفق بود" + ": ${safeErrorLabel(e)}")
         emptyList()
@@ -2255,20 +2616,22 @@ class SyncRepository(
     suspend fun loadInvoiceOptions(): InvoiceOptions? {
         val fresh = try {
             api.invoiceOptions().takeIf { it.items.isNotEmpty() }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.w(TAG, "دریافت گزینه‌های فاکتور ناموفق بود" + ": ${safeErrorLabel(e)}")
             null
         }
         if (fresh != null) {
-            runCatching { syncDao.upsertState(SyncStateEntity(KEY_INVOICE_OPTIONS, encodeInvoiceOptions(fresh))) }
+            runCatchingSync { syncDao.upsertState(SyncStateEntity(KEY_INVOICE_OPTIONS, encodeInvoiceOptions(fresh))) }
             // به‌روزرسانی سبک کاتالوگ از /invoices/options — برای نقش seller که
             // /inventory/items را نمی‌بیند حکم refresh کاتالوگ را دارد؛ برای بقیه
             // نقش‌ها هم price/mوجودی لحظهٔ صدور فاکتور را تازه نگه می‌دارد.
-            runCatching { applyInvoiceOptionsCatalog(fresh.items) }
+            runCatchingSync { applyInvoiceOptionsCatalog(fresh.items) }
                 .onFailure { Log.w(TAG, "اعمال کاتالوگ از invoiceOptions ناموفق بود: ${safeErrorLabel(it)}") }
             return fresh
         }
-        return runCatching { decodeInvoiceOptions(syncDao.state(KEY_INVOICE_OPTIONS)?.stateValue.orEmpty()) }
+        return runCatchingSync { decodeInvoiceOptions(syncDao.state(KEY_INVOICE_OPTIONS)?.stateValue.orEmpty()) }
             .getOrNull()
     }
 
@@ -2315,10 +2678,10 @@ class SyncRepository(
         // همان payload حداقلی که warehouse نیز اجازهٔ خواندنش را دارد. این باعث
         // می‌شود نتیجهٔ مرجوعی بدون نیاز به GET کامل فاکتور هم تازه شود.
         val refreshed = invoiceReturnContext(invoiceId)
-        // هم موجودی (در حالت restock) و هم summary/invoice cache در بهترین حالت تازه می‌شوند.
-        runCatching { syncInventory() }
+        // موجودی restock با delta pull به‌روز می‌شود؛ snapshot کامل فقط bootstrap/force است.
+        runCatchingSync { pull(maxPages = 3) }
             .onFailure { Log.w(TAG, "تازه‌سازی موجودی بعد از مرجوعی ناموفق بود: ${safeErrorLabel(it)}") }
-        runCatching { syncInvoices() }
+        runCatchingSync { syncInvoices(pullBeforeRefresh = false) }
             .onFailure { Log.w(TAG, "تازه‌سازی فهرست فاکتورها بعد از مرجوعی ناموفق بود: ${safeErrorLabel(it)}") }
         return refreshed
     }
@@ -2333,6 +2696,8 @@ class SyncRepository(
             if (entity.id.isBlank()) return cached
             catalogDao.upsertServerInvoices(listOf(entity))
             entity
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.w(TAG, "دریافت جزئیات فاکتور ناموفق بود" + ": ${safeErrorLabel(e)}")
             cached
@@ -2361,11 +2726,17 @@ class SyncRepository(
             } ?: remote
             catalogDao.upsertServerInvoices(listOf(entity))
             entity
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.w(TAG, "دریافت context مرجوعی فاکتور ناموفق بود" + ": ${safeErrorLabel(e)}")
             cached
         }
     }
+
+    /** خواندن لینک فعال با GET؛ این مسیر لینک قبلی را باطل نمی‌کند. */
+    suspend fun getInvoicePublicLink(invoiceId: String): InvoicePublicLink? =
+        api.getInvoicePublicLink(invoiceId)
 
     /**
      * صدور لینک عمومی فاکتور یک درخواست فوری و آنلاین است، نه یک Sync operation.
@@ -2591,7 +2962,10 @@ private fun CategoryDto.toEntity(now: Long): CategoryEntity =
         name = name,
         icon = safeIcon(icon),
         updatedAt = now,
-        deletedAt = if (deletedAt.isNullOrBlank()) null else now
+        deletedAt = if (deletedAt.isNullOrBlank()) null else now,
+        code = code.orEmpty(),
+        parentId = parentId?.takeIf { it.isNotBlank() },
+        sort = sort ?: 0
     )
 
 private fun CustomerDto.toEntity(now: Long): CustomerEntity =

@@ -11,7 +11,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * Smoke-test the complete legacy 1→17 migration chain against a real Android SQLite DB.
+ * Smoke-test the complete legacy 1→18 migration chain against a real Android SQLite DB.
  * The v1 schema is reconstructed from the repository's original Room entities; no schema
  * is guessed for a released version. Run with `connectedDebugAndroidTest` on an emulator.
  */
@@ -28,7 +28,20 @@ class AppDatabaseMigrationTest {
         val db = AppDatabase.buildForMigrationTest(context, name)
         try {
             val sqlite = db.openHelper.writableDatabase
-            assertEquals(17, sqlite.version)
+            assertEquals(18, sqlite.version)
+
+            val categoryInfo = sqlite.query("PRAGMA table_info(categories)")
+            try {
+                val columns = mutableSetOf<String>()
+                while (categoryInfo.moveToNext()) {
+                    columns += categoryInfo.getString(
+                        categoryInfo.getColumnIndexOrThrow("name")
+                    )
+                }
+                assertTrue(columns.containsAll(listOf("code", "parentId", "sort")))
+            } finally {
+                categoryInfo.close()
+            }
 
             val queueItem = db.syncDao().byOperationId("legacy-operation")
             assertNotNull(queueItem)

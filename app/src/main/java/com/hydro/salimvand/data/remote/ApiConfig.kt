@@ -42,6 +42,8 @@ object ApiConfig {
 
     // ---- کاتالوگ و موجودی (داکیومنت رسمی API) ----
     const val INVENTORY_ITEMS = "/inventory/items"
+    /** سقف رسمی صفحه‌بندی cursor این endpoint؛ ترتیب id desc سمت سرور حفظ می‌شود. */
+    const val INVENTORY_ITEMS_PAGE_LIMIT = 500
     const val INVENTORY_SUMMARY = "/inventory/summary"
     const val INVENTORY_LOW_STOCK = "/inventory/low-stock"
 
@@ -52,7 +54,19 @@ object ApiConfig {
      */
     const val LOCATIONS = "/locations"
     const val PRODUCTS = "/products"
+    const val CATEGORIES = "/categories"
+    const val BRANDS = "/brands"
     const val SUPPLIERS = "/suppliers"
+
+    /** ایجاد مرجع داده آنلاین؛ update/delete همچنان فقط برای مدیر است. */
+    val BRAND_CREATE_ROLES = setOf("super_admin", "manager", "warehouse", "accountant", "seller")
+    val SUPPLIER_CREATE_ROLES = setOf("super_admin", "manager", "accountant", "warehouse")
+
+    fun isBrandCreateRoleAllowed(role: String?): Boolean =
+        role.isNullOrBlank() || role.trim().lowercase() in BRAND_CREATE_ROLES
+
+    fun isSupplierCreateRoleAllowed(role: String?): Boolean =
+        role.isNullOrBlank() || role.trim().lowercase() in SUPPLIER_CREATE_ROLES
 
     /** انتشار محصول در تلگرام و بله: POST /products/{id}/publish */
     fun productPublish(productId: String): String = "/products/$productId/publish"
@@ -111,8 +125,8 @@ object ApiConfig {
     fun invoiceReturns(invoiceId: String): String = "/invoices/$invoiceId/returns"
 
     /**
-     * صدور لینک عمومی کوتاه برای مشتری: POST /invoices/{id}/link.
-     * این فراخوانی لینک قبلی را باطل می‌کند، پس فقط هنگام نیاز کاربر صدا زده می‌شود.
+     * مسیر لینک عمومی: GET فقط لینک ذخیره‌شده را می‌خواند و POST فقط برای
+     * صدور/چرخش صریح است؛ POST مجدد لینک قبلی را باطل می‌کند.
      */
     fun invoiceLink(invoiceId: String): String = "/invoices/$invoiceId/link"
 

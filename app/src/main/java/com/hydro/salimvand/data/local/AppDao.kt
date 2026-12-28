@@ -119,6 +119,24 @@ interface CatalogDao {
     @Query("SELECT * FROM products WHERE id = :id LIMIT 1")
     suspend fun product(id: String): ProductEntity?
 
+    /** خواندن batch برای merge snapshot؛ caller شناسه‌ها را در دسته‌های ۵۰۰ تایی می‌دهد. */
+    @Query("SELECT * FROM products WHERE id IN (:productIds)")
+    suspend fun productsByIds(productIds: List<String>): List<ProductEntity>
+
+    /** فقط فیلدهای محلی موردنیاز upsert؛ برای کاتالوگ بزرگ N+1 ایجاد نمی‌کند. */
+    @Query(
+        "SELECT id, pendingImagePath, priceUpdatedAtJalali FROM products " +
+            "WHERE id IN (:productIds)"
+    )
+    suspend fun productCachePreservation(productIds: List<String>): List<ProductCachePreservation>
+
+    /** حالت محلی فقط برای همان batch؛ هرگز query به ازای هر ردیف ندارد. */
+    @Query(
+        "SELECT id, pendingOperationId, supplierId, supplierName, unit, isLocalDraft FROM products " +
+            "WHERE id IN (:productIds)"
+    )
+    suspend fun productLocalState(productIds: List<String>): List<ProductLocalState>
+
     /** جست‌وجوی محلی با بارکد (قبل از پرسش از سرور) */
     @Query("SELECT * FROM products WHERE barcode = :barcode AND deletedAt IS NULL LIMIT 1")
     suspend fun productByBarcode(barcode: String): ProductEntity?
@@ -210,6 +228,9 @@ interface CatalogDao {
 
     @Query("SELECT * FROM inventory_suppliers WHERE productId = :productId")
     suspend fun inventorySuppliersForProduct(productId: String): List<InventorySupplierEntity>
+
+    @Query("SELECT * FROM inventory_suppliers WHERE productId IN (:productIds)")
+    suspend fun inventorySuppliersForProducts(productIds: List<String>): List<InventorySupplierEntity>
 
     @Query("SELECT DISTINCT productId FROM inventory_suppliers")
     suspend fun inventorySupplierProductIds(): List<String>

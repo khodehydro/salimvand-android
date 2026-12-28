@@ -14,6 +14,8 @@ import com.hydro.salimvand.data.CategoryIcon
 import com.hydro.salimvand.data.InvoiceDraftView
 import com.hydro.salimvand.data.InvoicePublicLink
 import com.hydro.salimvand.data.InventorySummary
+import com.hydro.salimvand.data.LocationOrder
+import com.hydro.salimvand.data.ReferenceCreateRules
 import com.hydro.salimvand.data.PendingLocalWork
 import com.hydro.salimvand.data.AccountSwitchBlockedException
 import com.hydro.salimvand.data.ProductStatus
@@ -31,8 +33,10 @@ import com.hydro.salimvand.data.remote.ApiConfig
 import com.hydro.salimvand.data.remote.ApiException
 import com.hydro.salimvand.data.remote.serverMessage
 import com.hydro.salimvand.data.remote.EntityMapper
+import com.hydro.salimvand.data.remote.MobileProductSearchCriteria
 import com.hydro.salimvand.data.remote.OperationPayloads
 import com.hydro.salimvand.data.Category
+import com.hydro.salimvand.data.CategoryCreateRules
 import com.hydro.salimvand.data.ConflictDecision
 import com.hydro.salimvand.data.Customer
 import com.hydro.salimvand.data.SyncConflict
@@ -46,6 +50,7 @@ import com.hydro.salimvand.data.Shelf
 import com.hydro.salimvand.data.StockMode
 import com.hydro.salimvand.data.StockReason
 import com.hydro.salimvand.data.SyncStatus
+import com.hydro.salimvand.util.AppTextScale
 import com.hydro.salimvand.util.money
 import com.hydro.salimvand.util.moneyRial
 import com.hydro.salimvand.util.normalizeDigits
@@ -100,6 +105,8 @@ sealed class AppSheetState {
     object VoiceOrder : AppSheetState()
     /** اسکن بارکد کالا و افزودن به فاکتور (بارکدخوان فروشگاهی) */
     object BarcodeScan : AppSheetState()
+    /** تنظیمات نمایش و اندازهٔ متن اپلیکیشن */
+    object Settings : AppSheetState()
 }
 
 /**
@@ -116,16 +123,19 @@ private const val REALTIME_POLL_MS = 15_000L
 /** مکث تایپ‌به‌تایپ جست‌وجوی محصول طبق قرارداد endpoint (سقف نرخ ۳۰۰ درخواست/دقیقه) */
 private const val MOBILE_SEARCH_DEBOUNCE_MS = 300L
 
-/** پیش‌فرضِ بدون اثر برای ذخیرهٔ انتخاب پوسته (وقتی فراخواننده‌ای ذخیره نمی‌خواهد). */
-private val NoopDarkThemeChanged: (Boolean) -> Unit = {}
-
 @Stable
-class AppState(private val scope: CoroutineScope, initialDarkTheme: Boolean = false, private val onDarkThemeChanged: (Boolean) -> Unit = NoopDarkThemeChanged) {
+class AppState(
+    private val scope: CoroutineScope,
+    val fastDemo: Boolean = false,
+    initialTextScale: Float = AppTextScale.DEFAULT,
+    private val onTextScaleSaved: (Float) -> Unit = {}
+) {
 
-    // ---------- پوسته و ناوبری ----------
-    var darkTheme by mutableStateOf(initialDarkTheme)
-        private set
+    // ---------- ناوبری ----------
     var tab by mutableStateOf(AppTab.PRODUCTS)
+    /** مقیاس متن اپ؛ سیستم‌عامل و تنظیم فونت گوشی روی آن اثر نمی‌گذارند. */
+    var textScale by mutableStateOf(AppTextScale.coerce(initialTextScale))
+        private set
     var activeSheet by mutableStateOf<AppSheetState?>(null)
         private set
     var toast by mutableStateOf<String?>(null)
@@ -157,10 +167,23 @@ class AppState(private val scope: CoroutineScope, initialDarkTheme: Boolean = fa
     /**
      * آیا این فهرست‌ها از سرور آمده‌اند یا هنوز نمونه‌اند؟
      * شناسه‌های نمونه هرگز به سرور فرستاده نمی‌شوند (جلوگیری از 400/404).
+     * در fast demo این flag‌ها برای فعال‌سازی فرم‌های محلی true هستند.
      */
-    var categoriesFromServer by mutableStateOf(false)
+    var categoriesFromServer by mutableStateOf(fastDemo)
         private set
-    var shelvesFromServer by mutableStateOf(false)
+    var categoryCreating by mutableStateOf(false)
+        private set
+    var categoryError by mutableStateOf<String?>(null)
+        private set
+    var brandCreating by mutableStateOf(false)
+        private set
+    var brandError by mutableStateOf<String?>(null)
+        private set
+    var supplierCreating by mutableStateOf(false)
+        private set
+    var supplierError by mutableStateOf<String?>(null)
+        private set
+    var shelvesFromServer by mutableStateOf(fastDemo)
         private set
 
     /** وضعیت دریافت فهرست قفسه‌ها از GET /locations */
@@ -172,7 +195,7 @@ class AppState(private val scope: CoroutineScope, initialDarkTheme: Boolean = fa
     /** گزارش آخرین دریافت مکان‌ها از سرور (شمردن کل/حذف‌شده/بی‌برچسب) */
     var shelvesReport by mutableStateOf<ShelfSyncReport?>(null)
         private set
-    var customersFromServer by mutableStateOf(false)
+    var customersFromServer by mutableStateOf(fastDemo)
         private set
 
     /** صف عملیات محلی (SyncQueue) */
@@ -182,6 +205,9 @@ class AppState(private val scope: CoroutineScope, initialDarkTheme: Boolean = fa
 
     /** آمار کل انبار از GET /inventory/summary */
     var inventorySummary by mutableStateOf<InventorySummary?>(null)
+        private set
+    /** آیا دریافت خلاصهٔ سرور settle شده است؛ پیش از آن fallback محلی نمایش داده نمی‌شود. */
+    var inventorySummarySettled by mutableStateOf(fastDemo)
         private set
     var invoicesLoading by mutableStateOf(false)
         private set
@@ -201,13 +227,23 @@ class AppState(private val scope: CoroutineScope, initialDarkTheme: Boolean = fa
     var invoiceReturnSubmitting by mutableStateOf(false)
         private set
 
+    // ---------- احراز هویت ----------
+    private val storeOrNull: SecureStore?
+        get() = if (!fastDemo && ServiceLocator.isReady()) ServiceLocator.store() else null
+
     /** برای نمایش action مرجوعی فقط به نقش‌های مجاز؛ نقش ناشناخته تا GET /me قفل نمی‌شود. */
     val canReturnInvoices: Boolean
         get() = ApiConfig.isInvoiceReturnRoleAllowed(storeOrNull?.userRole)
 
+    val canCreateBrand: Boolean
+        get() = ApiConfig.isBrandCreateRoleAllowed(storeOrNull?.userRole)
+
+    val canCreateSupplier: Boolean
+        get() = ApiConfig.isSupplierCreateRoleAllowed(storeOrNull?.userRole)
+
     /**
-     * لینک‌های عمومی فقط در RAM نگه داشته می‌شوند. endpoint سرور هر بار لینک قبلی
-     * را باطل می‌کند، پس یک بار ساختن برای هر فاکتور در طول نشست کافی است.
+     * لینک‌های عمومی فقط در RAM نگه داشته می‌شوند. خواندن با GET امن است؛
+     * فقط صدور/چرخش صریح با POST لینک قبلی را باطل می‌کند.
      */
     private val invoicePublicLinks = mutableStateMapOf<String, InvoicePublicLink>()
     private val invoicePublicLinkLoadingIds = mutableStateListOf<String>()
@@ -253,6 +289,12 @@ class AppState(private val scope: CoroutineScope, initialDarkTheme: Boolean = fa
     /** عبارتی که نتایج فعلی به آن تعلق دارند (نرمال‌شده با ارقام لاتین) */
     var mobileSearchQuery by mutableStateOf("")
         private set
+    /** snapshot کامل فیلترهای نتیجهٔ فعلی؛ pagination با همین مقدار ادامه می‌یابد. */
+    var mobileSearchCriteria by mutableStateOf(MobileProductSearchCriteria())
+        private set
+    /** true فقط بعد از پاسخ موفق/ناموفق برای criteria جاری؛ برای تشخیص نتیجهٔ خالی لازم است. */
+    var mobileSearchReady by mutableStateOf(false)
+        private set
     var mobileSearchLoading by mutableStateOf(false)
         private set
     /** دریافت صفحهٔ بعدی نتایج در پس‌زمینه (footer «نتایج بیشتر») */
@@ -273,7 +315,9 @@ class AppState(private val scope: CoroutineScope, initialDarkTheme: Boolean = fa
         private set
 
     private var mobileSearchJob: Job? = null
-    /** شناسهٔ درخواست برای دور ریختن پاسخ دیرهنگام یک عبارت قدیمی */
+    /** criteria درخواستی فعلی؛ برای دور ریختن پاسخ دیرهنگام استفاده می‌شود. */
+    private var mobileSearchRequestedCriteria: MobileProductSearchCriteria? = null
+    /** شناسهٔ درخواست برای دور ریختن پاسخ دیرهنگام یک عبارت/فیلتر قدیمی */
     private var mobileSearchRequestId = 0L
 
     // ---------- فاکتور ----------
@@ -295,13 +339,6 @@ class AppState(private val scope: CoroutineScope, initialDarkTheme: Boolean = fa
      */
     var invoiceDiscountPercent by mutableStateOf(0)
 
-    /**
-     * حالت «بارکدخوان رومیزی»: وقتی روشن است، صفحه فاکتور یک فیلد تایپ همیشه
-     * focus‌شده دارد و هر کدِ خوانده‌شده از بارکدخوان بلوتوث (HID) که با Enter
-     * تمام می‌شود، مستقیم به سبد افزوده می‌شود؛ بدون باز کردن شیت اسکن.
-     */
-    var quickScanMode by mutableStateOf(false)
-
     var draftNumber by mutableStateOf<String?>(null)
         private set
     var officialNumber by mutableStateOf<String?>(null)
@@ -318,14 +355,16 @@ class AppState(private val scope: CoroutineScope, initialDarkTheme: Boolean = fa
     /**
      * قرارداد بک‌اند: فرم صدور فقط بعد از دریافت موفق GET /invoices/options
      * فعال می‌شود. چون ورود خودش آنلاین است، گزینه‌ها همان‌جا کش می‌شوند و
-     * بعداً آفلاین هم فرم قفل نمی‌ماند.
+     * بعداً آفلاین هم فرم قفل نمی‌ماند. در fast demo گزینه‌ها از DemoData آماده‌اند.
      */
-    var invoiceOptionsLoaded by mutableStateOf(false)
+    var invoiceOptionsLoaded by mutableStateOf(fastDemo)
         private set
     var invoiceOptionsLoading by mutableStateOf(false)
         private set
     /** اقلام قابل فروش از GET /invoices/options — منبع انتخاب کالا در فاکتور */
-    var invoiceSaleItems by mutableStateOf<List<Product>>(emptyList())
+    var invoiceSaleItems by mutableStateOf<List<Product>>(
+        if (fastDemo) DemoData.products.filter { it.stock > 0 } else emptyList()
+    )
         private set
     /** مشخصات فروشگاه از سطح اصلی پاسخ options (بیرون از data) */
     var storeAddress by mutableStateOf("")
@@ -373,18 +412,15 @@ class AppState(private val scope: CoroutineScope, initialDarkTheme: Boolean = fa
         private set
 
     // ---------- احراز هویت ----------
-    private val storeOrNull: SecureStore?
-        get() = if (ServiceLocator.isReady()) ServiceLocator.store() else null
-
     private val repositoryOrNull: SyncRepository?
-        get() = if (ServiceLocator.isReady()) ServiceLocator.repository() else null
+        get() = if (!fastDemo && ServiceLocator.isReady()) ServiceLocator.repository() else null
 
     var authState by mutableStateOf(
-        if (repositoryOrNull?.isLoggedIn() == true) AuthState.LOGGED_IN else AuthState.LOGGED_OUT
+        if (fastDemo || repositoryOrNull?.isLoggedIn() == true) AuthState.LOGGED_IN else AuthState.LOGGED_OUT
     )
         private set
     /** آیا دادهٔ واقعی (یا نتیجهٔ قطعی همگام‌سازی) آماده است؟ برای نمایش اسکلتون */
-    var dataLoaded by mutableStateOf(false)
+    var dataLoaded by mutableStateOf(fastDemo)
         private set
 
     var authError by mutableStateOf<String?>(null)
@@ -411,7 +447,7 @@ class AppState(private val scope: CoroutineScope, initialDarkTheme: Boolean = fa
     }
 
     init {
-        if (authState == AuthState.LOGGED_IN) {
+        if (!fastDemo && authState == AuthState.LOGGED_IN) {
             observeLocalData()
             refreshProducts(silent = true)
         }
@@ -556,13 +592,6 @@ class AppState(private val scope: CoroutineScope, initialDarkTheme: Boolean = fa
     val cartTotal: Long get() = (cartSubtotal - cartDiscountRial).coerceAtLeast(0L)
 
     // ---------- اقدامات عمومی ----------
-    fun toggleTheme() {
-        darkTheme = !darkTheme
-        // انتخاب کاربر ماندگار می‌شود (از طریق MainActivity در ترجیحات ذخیره می‌شود)
-        onDarkThemeChanged(darkTheme)
-        showToast(if (darkTheme) "پوستهٔ تاریک فعال شد." else "پوستهٔ روشن فعال شد.")
-    }
-
     fun showToast(message: String, kind: ToastKind = ToastKind.Info) {
         toast = message
         toastKind = kind
@@ -572,17 +601,216 @@ class AppState(private val scope: CoroutineScope, initialDarkTheme: Boolean = fa
         toast = null
     }
 
+    /** تغییر اسلایدر بلافاصله روی رابط اثر می‌گذارد؛ ذخیره فقط هنگام بستن شیت انجام می‌شود. */
+    fun updateTextScale(value: Float) {
+        textScale = AppTextScale.coerce(value)
+    }
+
+    private fun saveTextScaleIfSettingsIsOpen() {
+        if (activeSheet is AppSheetState.Settings) {
+            onTextScaleSaved(textScale)
+        }
+    }
+
     fun openSheet(sheet: AppSheetState) {
+        // اگر شیت دیگری به‌جای تنظیمات باز شود، آن هم به معنی بستن شیت تنظیمات است.
+        if (activeSheet is AppSheetState.Settings && sheet !is AppSheetState.Settings) {
+            saveTextScaleIfSettingsIsOpen()
+        }
         activeSheet = sheet
     }
 
     fun closeSheet() {
+        saveTextScaleIfSettingsIsOpen()
         activeSheet = null
     }
 
     fun productById(id: String): Product? = products.firstOrNull { it.id == id }
         ?: invoiceSaleItems.firstOrNull { it.id == id }
     fun categoryById(id: String): Category? = categories.firstOrNull { it.id == id }
+
+    fun clearCategoryError() {
+        categoryError = null
+    }
+
+    /**
+     * ایجاد آنلاین دسته. نتیجهٔ سرور بلافاصله در state و کش Room می‌نشیند؛
+     * هیچ Command یا آیتمی به صف آفلاین اضافه نمی‌شود.
+     */
+    fun createCategory(
+        name: String,
+        code: String,
+        parentId: String? = null,
+        onSuccess: (Category) -> Unit = {}
+    ) {
+        val validationError = CategoryCreateRules.validate(name, code)
+        if (validationError != null) {
+            categoryError = validationError
+            return
+        }
+        val repository = repositoryOrNull
+        if (repository == null) {
+            categoryError = CategoryCreateRules.OFFLINE_MESSAGE
+            return
+        }
+        if (categoryCreating) return
+        categoryCreating = true
+        categoryError = null
+        val expectedAccountKey = repository.accountKeySnapshot
+        scope.launch {
+            try {
+                val entity = repository.createCategory(
+                    name = name,
+                    code = code,
+                    parentId = parentId,
+                    expectedAccountKey = expectedAccountKey
+                )
+                if (repository.accountKeySnapshot != expectedAccountKey) return@launch
+                val category = Category(
+                    id = entity.id,
+                    name = entity.name,
+                    icon = runCatching { CategoryIcon.valueOf(entity.icon) }
+                        .getOrDefault(CategoryIcon.ALL)
+                )
+                val existingIndex = categories.indexOfFirst { it.id == category.id }
+                if (existingIndex >= 0) categories[existingIndex] = category
+                else categories.add(category)
+                categoriesFromServer = true
+                onSuccess(category)
+                showToast("دسته «${category.name}» ایجاد شد.", ToastKind.Success)
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                if (repository.accountKeySnapshot == expectedAccountKey) {
+                    categoryError = when (e) {
+                        is ApiException -> {
+                            // ApiService قبل از رسیدن خطا، یک refresh و retry برای 401 انجام داده است.
+                            if (e.statusCode == 401) handleUnauthorized()
+                            if (e.statusCode == 400 || e.statusCode == 409) {
+                                // متن فارسی سرور برای خطای اعتبارسنجی/تکراری بدون تغییر نمایش داده شود.
+                                e.serverMessage().ifBlank { errorMessage(e) }
+                            } else {
+                                errorMessage(e)
+                            }
+                        }
+                        is java.io.IOException -> CategoryCreateRules.OFFLINE_MESSAGE
+                        else -> e.message?.takeIf { it.isNotBlank() }
+                            ?: "ایجاد دسته ناموفق بود؛ دوباره تلاش کنید."
+                    }
+                }
+            } finally {
+                // این flag حالتِ UI است و نباید با تغییر حساب در حالت in-flight بماند.
+                categoryCreating = false
+            }
+        }
+    }
+
+    fun clearBrandError() {
+        brandError = null
+    }
+
+    fun clearSupplierError() {
+        supplierError = null
+    }
+
+    /**
+     * ایجاد آنلاین برند، مشابه دسته. نتیجهٔ سرور در state و Room می‌نشیند و
+     * هیچ Command یا آیتمی به صف آفلاین اضافه نمی‌شود.
+     */
+    fun createBrand(name: String, onSuccess: (Brand) -> Unit = {}) {
+        val validationError = ReferenceCreateRules.validateBrand(name)
+        if (validationError != null) {
+            brandError = validationError
+            return
+        }
+        if (!canCreateBrand) {
+            brandError = "نقش کاربری شما اجازهٔ ایجاد برند ندارد."
+            return
+        }
+        val repository = repositoryOrNull
+        if (repository == null) {
+            brandError = ReferenceCreateRules.OFFLINE_MESSAGE
+            return
+        }
+        if (brandCreating) return
+        brandCreating = true
+        brandError = null
+        val expectedAccountKey = repository.accountKeySnapshot
+        scope.launch {
+            try {
+                val entity = repository.createBrand(
+                    name = name,
+                    expectedAccountKey = expectedAccountKey
+                )
+                if (repository.accountKeySnapshot != expectedAccountKey) return@launch
+                val created = Brand(id = entity.id, name = entity.name)
+                val index = brands.indexOfFirst { it.id == created.id }
+                if (index >= 0) brands[index] = created else brands.add(created)
+                onSuccess(created)
+                showToast("برند «${created.name}» ایجاد شد.", ToastKind.Success)
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                if (repository.accountKeySnapshot == expectedAccountKey) {
+                    brandError = referenceError(e, "ایجاد برند ناموفق بود؛ دوباره تلاش کنید.")
+                }
+            } finally {
+                brandCreating = false
+            }
+        }
+    }
+
+    /**
+     * ایجاد آنلاین تأمین‌کننده. seller مجاز نیست و در حالت آفلاین نیز هیچ
+     * عملیات همگام‌سازی ساخته نمی‌شود.
+     */
+    fun createSupplier(
+        name: String,
+        mobile: String? = null,
+        phone: String? = null,
+        onSuccess: (Supplier) -> Unit = {}
+    ) {
+        val normalizedMobile = ReferenceCreateRules.normalizeMobile(mobile)
+        val validationError = ReferenceCreateRules.validateSupplier(name, normalizedMobile, phone)
+        if (validationError != null) {
+            supplierError = validationError
+            return
+        }
+        if (!canCreateSupplier) {
+            supplierError = ReferenceCreateRules.SUPPLIER_ROLE_MESSAGE
+            return
+        }
+        val repository = repositoryOrNull
+        if (repository == null) {
+            supplierError = ReferenceCreateRules.OFFLINE_MESSAGE
+            return
+        }
+        if (supplierCreating) return
+        supplierCreating = true
+        supplierError = null
+        val expectedAccountKey = repository.accountKeySnapshot
+        scope.launch {
+            try {
+                val entity = repository.createSupplier(
+                    name = name,
+                    mobile = normalizedMobile.ifBlank { null },
+                    phone = phone?.trim()?.ifBlank { null },
+                    expectedAccountKey = expectedAccountKey
+                )
+                if (repository.accountKeySnapshot != expectedAccountKey) return@launch
+                val created = Supplier(id = entity.id, name = entity.name)
+                val index = suppliers.indexOfFirst { it.id == created.id }
+                if (index >= 0) suppliers[index] = created else suppliers.add(created)
+                onSuccess(created)
+                showToast("تأمین‌کنندهٔ «${created.name}» ایجاد شد.", ToastKind.Success)
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                if (repository.accountKeySnapshot == expectedAccountKey) {
+                    supplierError = referenceError(e, "ایجاد تأمین‌کننده ناموفق بود؛ دوباره تلاش کنید.")
+                }
+            } finally {
+                supplierCreating = false
+            }
+        }
+    }
 
     // ---------- موجودی ----------
     /**
@@ -1475,7 +1703,7 @@ class AppState(private val scope: CoroutineScope, initialDarkTheme: Boolean = fa
     }
 
     /**
-     * ورودی هر اسکن — از دوربین یا از بارکدخوان دستی/بلوتوثی (HID).
+     * ورودی هر اسکن — از دوربین موبایل یا ورود دستی اختیاری کد.
      *
      * اگر کالا در فاکتور باشد تعداد همان ردیف یکی بیشتر می‌شود و ردیف تکراری ساخته
      * نمی‌شود؛ سقف تعداد، موجودی انبار است. هیچ اسکنی بدون کالای متناظر ثبت نمی‌شود.
@@ -2260,46 +2488,73 @@ class AppState(private val scope: CoroutineScope, initialDarkTheme: Boolean = fa
         return true
     }
 
-    /** لینک ساخته‌شده برای این نشست؛ برای جلوگیری از invalidate شدن لینک قبلی دوباره POST نمی‌شود. */
-    fun publicInvoiceLink(invoiceId: String): InvoicePublicLink? = invoicePublicLinks[invoiceId]
+    private enum class InvoiceLinkRequest { READ, ISSUE, ROTATE }
+
+    /** لینک ساخته/خوانده‌شده برای این نشست؛ کپی و اشتراک هرگز POST نمی‌زنند. */
+    fun publicInvoiceLink(invoiceId: String): InvoicePublicLink? =
+        invoicePublicLinks[invoiceId]?.takeIf { it.isUsable() }
 
     fun isInvoicePublicLinkLoading(invoiceId: String): Boolean =
         invoiceId in invoicePublicLinkLoadingIds
 
     /**
-     * دریافت/ساخت لینک کوتاه عمومی. در صورت وجود کشِ حافظه همان لینک برگردانده
-     * می‌شود؛ بنابراین یک لمس تکراری هیچ لینک مشتری را باطل نمی‌کند.
+     * لینک فعال قبلی را با GET از سرور می‌خواند. کش فقط برای نمایش/کپی استفاده
+     * می‌شود؛ بنابراین «بررسی لینک» واقعاً سرور را تازه می‌کند. اگر لینک فعال
+     * وجود نداشته باشد onUnavailable فراخوانده می‌شود و هیچ POST انجام نمی‌شود.
      */
     fun loadInvoicePublicLink(
         invoiceId: String,
+        onUnavailable: () -> Unit = {},
         onReady: (InvoicePublicLink) -> Unit = {}
-    ) = requestInvoicePublicLink(invoiceId, replaceExisting = false, onReady = onReady)
+    ) = requestInvoicePublicLink(
+        invoiceId,
+        InvoiceLinkRequest.READ,
+        onUnavailable,
+        onReady
+    )
 
-    /**
-     * ساخت لینک تازه. طبق قرارداد Backend، POST مجدد لینک قبلی را revoke می‌کند؛
-     * UI فقط پس از تأیید آگاهانهٔ کاربر این متد را صدا می‌زند.
-     */
+    /** صدور اولیهٔ لینک؛ caller فقط پس از تأیید صریح کاربر این متد را صدا می‌زند. */
+    fun issueInvoicePublicLink(
+        invoiceId: String,
+        onReady: (InvoicePublicLink) -> Unit = {}
+    ) = requestInvoicePublicLink(
+        invoiceId,
+        InvoiceLinkRequest.ISSUE,
+        onUnavailable = {},
+        onReady = onReady
+    )
+
+    /** چرخش صریح؛ POST مجدد لینک قبلی را revoke می‌کند. */
     fun regenerateInvoicePublicLink(
         invoiceId: String,
         onReady: (InvoicePublicLink) -> Unit = {}
-    ) = requestInvoicePublicLink(invoiceId, replaceExisting = true, onReady = onReady)
+    ) = requestInvoicePublicLink(
+        invoiceId,
+        InvoiceLinkRequest.ROTATE,
+        onUnavailable = {},
+        onReady = onReady
+    )
 
     private fun requestInvoicePublicLink(
         invoiceId: String,
-        replaceExisting: Boolean,
+        operation: InvoiceLinkRequest,
+        onUnavailable: () -> Unit,
         onReady: (InvoicePublicLink) -> Unit
     ) {
         val id = invoiceId.trim()
         if (id.isBlank()) return
-        if (!replaceExisting) {
-            invoicePublicLinks[id]?.let {
-                onReady(it)
-                return
+        if (operation == InvoiceLinkRequest.READ) {
+            invoicePublicLinks[id]?.let { cached ->
+                if (!cached.isUsable()) {
+                    // لینک منقضی یا پاسخ قبلی نامعتبر نباید دوباره کپی شود.
+                    invoicePublicLinks.remove(id)
+                }
             }
         }
         val repository = repositoryOrNull
         if (repository == null) {
-            showToast("برای ساخت لینک عمومی، اتصال به سرور لازم است.", ToastKind.Error)
+            val action = if (operation == InvoiceLinkRequest.READ) "خواندن" else "ساخت"
+            showToast("برای $action لینک عمومی، اتصال به سرور لازم است.", ToastKind.Error)
             return
         }
         val expectedAccountKey = repository.accountKeySnapshot
@@ -2309,18 +2564,44 @@ class AppState(private val scope: CoroutineScope, initialDarkTheme: Boolean = fa
         scope.launch {
             try {
                 repository.withAccountTransition(expectedAccountKey) {
-                    val link = createInvoicePublicLink(id)
-                    invoicePublicLinks[id] = link
-                    showToast(
-                        if (replaceExisting) "لینک جدید آماده شد؛ لینک قبلی باطل شد."
-                        else "لینک عمومی فاکتور آماده شد.",
-                        ToastKind.Success
-                    )
-                    onReady(link)
+                    val link = when (operation) {
+                        InvoiceLinkRequest.READ -> getInvoicePublicLink(id)
+                        InvoiceLinkRequest.ISSUE, InvoiceLinkRequest.ROTATE ->
+                            createInvoicePublicLink(id)
+                    }?.takeIf { it.isUsable() }
+                    if (link == null) {
+                        if (operation == InvoiceLinkRequest.READ) {
+                            // پاسخ available=false یعنی نسخهٔ کش‌شده هم دیگر قابل استفاده نیست.
+                            invoicePublicLinks.remove(id)
+                            showToast(
+                                "لینک فعال ذخیره‌شده‌ای پیدا نشد؛ برای صدور لینک جدید از جزئیات فاکتور استفاده کنید.",
+                                ToastKind.Info
+                            )
+                            onUnavailable()
+                        } else {
+                            invoicePublicLinks.remove(id)
+                            throw ApiException(200, "پاسخ سرور شامل لینک عمومی معتبر نبود")
+                        }
+                    } else {
+                        invoicePublicLinks[id] = link
+                        showToast(
+                            when (operation) {
+                                InvoiceLinkRequest.READ -> "لینک عمومی فاکتور خوانده شد."
+                                InvoiceLinkRequest.ISSUE -> "لینک عمومی فاکتور صادر شد."
+                                InvoiceLinkRequest.ROTATE -> "لینک جدید آماده شد؛ لینک قبلی باطل شد."
+                            },
+                            ToastKind.Success
+                        )
+                        onReady(link)
+                    }
                 }
             } catch (e: Exception) {
                 if (repository.accountKeySnapshot == expectedAccountKey) {
-                    val action = if (replaceExisting) "ساخت لینک جدید" else "ساخت لینک"
+                    val action = when (operation) {
+                        InvoiceLinkRequest.READ -> "دریافت لینک"
+                        InvoiceLinkRequest.ISSUE -> "صدور لینک"
+                        InvoiceLinkRequest.ROTATE -> "ساخت لینک جدید"
+                    }
                     showToast("$action فاکتور ناموفق بود: ${errorMessage(e)}", ToastKind.Error)
                 }
             } finally {
@@ -2332,17 +2613,30 @@ class AppState(private val scope: CoroutineScope, initialDarkTheme: Boolean = fa
     }
 
     fun loadSummary() {
-        val repository = repositoryOrNull ?: return
+        if (isRefreshing) return
+        val repository = repositoryOrNull
+        if (repository == null) {
+            inventorySummarySettled = true
+            return
+        }
         val expectedAccountKey = repository.accountKeySnapshot
+        inventorySummarySettled = false
         scope.launch {
             try {
                 repository.withAccountTransition(expectedAccountKey) {
                     fetchInventorySummary()?.let { inventorySummary = it }
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 if (repository.accountKeySnapshot == expectedAccountKey) {
                     showToast("دریافت آمار انبار ناموفق: ${errorMessage(e)}", ToastKind.Error)
                 }
+            }
+            if (repository.accountKeySnapshot == expectedAccountKey) {
+                // fetchInventorySummary خطا را به null برمی‌گرداند؛ در هر دو حالت
+                // درخواست settle شده و fallback محلی مجاز است.
+                inventorySummarySettled = true
             }
         }
     }
@@ -2419,6 +2713,9 @@ class AppState(private val scope: CoroutineScope, initialDarkTheme: Boolean = fa
     fun lookupBarcode(code: String) {
         val query = code.trim()
         if (query.isEmpty()) return
+        // نتیجهٔ جست‌وجوی قبلی نباید با نتیجهٔ کد جدید مخلوط شود.
+        barcodeResult = null
+        barcodeError = null
         // اول اقلام قابل فروش فاکتور (موجودی لحظه‌ای)، بعد کاتالوگ محلی، بعد سرور
         // (ترتیب مشابه resolveScannedProduct برای یکپارچگی رفتار اسکن/جست‌وجو)
         BarcodeCodes.matchLocal(query, invoiceSaleItems)?.let {
@@ -2482,19 +2779,17 @@ class AppState(private val scope: CoroutineScope, initialDarkTheme: Boolean = fa
     }
 
     /**
-     * جست‌وجوی هوشمند محصول (قرارداد docs/android-product-search-guide):
-     * آنلاین → GET /mobile/products/search با debounce ۳۰۰ms؛ صفحهٔ ۱ کش می‌شود
-     * (insert-if-absent) تا شیت جزئیات/عملیات موجودی برای محصولاتی که در کش نیستند
-     * هم کار کند. آفلاین یا خطا → نمایش از کش محلی با همان نرمال‌سازی سرور
-     * (FaSearch). وقتی آنلاین، ترتیب ردیف‌ها همان رتبه‌بندی سرور است.
+     * جست‌وجوی هوشمند محصول (قرارداد docs/android-product-search-guide).
+     * overload رشته‌ای برای سازگاری باقی مانده؛ UI دیالوگ از overload criteria
+     * استفاده می‌کند تا همهٔ فیلترها در هر صفحه یکسان بمانند.
      */
     fun searchMobileProducts(query: String) {
-        val q = query.normalizeDigits().trim().take(ApiConfig.MOBILE_SEARCH_QUERY_LIMIT)
-        if (q.isEmpty()) {
-            mobileSearchJob?.cancel()
-            resetMobileSearchState()
-            return
-        }
+        searchMobileProducts(MobileProductSearchCriteria(query = query))
+    }
+
+    /** صفحهٔ اول را با snapshot کامل فیلترها می‌گیرد؛ q خالی هم لیستِ فیلترشدهٔ سرور است. */
+    fun searchMobileProducts(criteria: MobileProductSearchCriteria) {
+        val normalized = criteria.normalized()
         val repository = repositoryOrNull
         if (repository == null || authState != AuthState.LOGGED_IN) {
             // خارج از نشست: هیچ درخواستی نمی‌رود؛ UI روی فیلتر محلی می‌ماند
@@ -2502,97 +2797,130 @@ class AppState(private val scope: CoroutineScope, initialDarkTheme: Boolean = fa
             resetMobileSearchState()
             return
         }
-        if (mobileSearchQuery == q && (serverProducts.isNotEmpty() || mobileSearchLoading)) return
+        if (mobileSearchRequestedCriteria == normalized && mobileSearchJob?.isActive == true) return
         mobileSearchJob?.cancel()
+        val requestId = ++mobileSearchRequestId
+        mobileSearchRequestedCriteria = normalized
+        mobileSearchReady = false
+        mobileSearchFromCache = false
+        mobileSearchError = null
         // debounce ۳۰۰ms طبق قرارداد endpoint (سقف نرخ ۳۰۰ درخواست در دقیقه)
         mobileSearchJob = scope.launch {
             delay(MOBILE_SEARCH_DEBOUNCE_MS)
-            runMobileSearch(q, page = 1)
+            runMobileSearch(normalized, page = 1, requestId = requestId)
         }
     }
 
-    /** دریافت صفحهٔ بعدی نتایج (footer فهرست)؛ ردیف‌های فعلی حفظ می‌شوند */
+    /** پاک‌کردن نتایج آنلاین؛ UI سپس می‌تواند با فیلتر محلی/کش ادامه دهد. */
+    fun clearMobileSearch() {
+        mobileSearchJob?.cancel()
+        resetMobileSearchState()
+    }
+
+    /** دریافت صفحهٔ بعدی نتایج با همان snapshot فیلتر؛ ردیف‌های فعلی حفظ می‌شوند. */
     fun loadMoreMobileSearch() {
         val repository = repositoryOrNull ?: return
         if (authState != AuthState.LOGGED_IN) return
         if (mobileSearchLoading || mobileSearchLoadingMore) return
-        if (mobileSearchFromCache || serverProducts.isEmpty()) return
+        if (!mobileSearchReady || mobileSearchFromCache) return
         if (mobileSearchPage >= mobileSearchTotalPages) return
-        val query = mobileSearchQuery
-        if (query.isBlank()) return
+        val criteria = mobileSearchCriteria
+        val nextPage = mobileSearchPage + 1
+        val requestId = mobileSearchRequestId
         val expectedAccountKey = repository.accountKeySnapshot
         scope.launch {
             if (repository.accountKeySnapshot != expectedAccountKey) return@launch
             mobileSearchLoadingMore = true
             try {
                 repository.withAccountTransition(expectedAccountKey) {
-                    val result = this.mobileProductSearch(query, mobileSearchPage + 1)
-                    // اگر عبارت meanwhile عوض شده، صفحهٔ قدیمی دور ریخته می‌شود
+                    val result = this.mobileProductSearch(criteria, nextPage)
+                    // اگر criteria/حساب/درخواست meanwhile عوض شده، صفحهٔ قدیمی دور ریخته می‌شود
                     if (repository.accountKeySnapshot != expectedAccountKey) return@withAccountTransition
-                    if (mobileSearchQuery != query) return@withAccountTransition
+                    if (requestId != mobileSearchRequestId ||
+                        mobileSearchRequestedCriteria != criteria || mobileSearchCriteria != criteria
+                    ) return@withAccountTransition
                     mobileSearchError = null
                     serverProducts = serverProducts + result.products.map { EntityMapper.productView(it) }
+                    mobileSearchTotal = result.total
                     mobileSearchPage = result.page
                     mobileSearchTotalPages = result.totalPages.coerceAtLeast(1)
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (repository.accountKeySnapshot == expectedAccountKey) {
+                if (repository.accountKeySnapshot == expectedAccountKey &&
+                    requestId == mobileSearchRequestId
+                ) {
+                    // صفحهٔ بعدی ناموفق: ردیف‌های فعلی حفظ می‌شوند و پیام خطا کنارشان می‌آید
                     mobileSearchError = errorMessage(e)
                 }
             } finally {
-                if (repository.accountKeySnapshot == expectedAccountKey) {
+                if (repository.accountKeySnapshot == expectedAccountKey &&
+                    requestId == mobileSearchRequestId
+                ) {
                     mobileSearchLoadingMore = false
                 }
             }
         }
     }
 
-    private suspend fun runMobileSearch(query: String, page: Int) {
+    private suspend fun runMobileSearch(
+        criteria: MobileProductSearchCriteria,
+        page: Int,
+        requestId: Long
+    ) {
         val repository = repositoryOrNull ?: return
         val expectedAccountKey = repository.accountKeySnapshot
-        val requestId = ++mobileSearchRequestId
         if (page == 1) mobileSearchLoading = true else mobileSearchLoadingMore = true
         try {
             repository.withAccountTransition(expectedAccountKey) {
-                val result = this.mobileProductSearch(query, page)
-                // پاسخ عبارت/حساب قدیمی دور ریخته می‌شود
+                val result = this.mobileProductSearch(criteria, page)
+                // پاسخ عبارت/فیلتر/حساب قدیمی دور ریخته می‌شود
                 if (repository.accountKeySnapshot != expectedAccountKey) return@withAccountTransition
-                if (page == 1 && requestId != mobileSearchRequestId) return@withAccountTransition
+                if (requestId != mobileSearchRequestId ||
+                    mobileSearchRequestedCriteria != criteria
+                ) return@withAccountTransition
+                if (page > 1 && mobileSearchCriteria != criteria) return@withAccountTransition
                 mobileSearchError = null
                 mobileSearchFromCache = false
-                mobileSearchQuery = query
+                mobileSearchCriteria = criteria
+                mobileSearchQuery = criteria.query
+                mobileSearchReady = true
                 val rows = result.products.map { EntityMapper.productView(it) }
                 if (page == 1) {
                     serverProducts = rows
-                    mobileSearchTotal = result.total
                 } else {
                     serverProducts = serverProducts + rows
                 }
+                mobileSearchTotal = result.total
                 mobileSearchPage = result.page
                 mobileSearchTotalPages = result.totalPages.coerceAtLeast(1)
             }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            if (repository.accountKeySnapshot == expectedAccountKey && requestId == mobileSearchRequestId) {
+            if (repository.accountKeySnapshot == expectedAccountKey &&
+                requestId == mobileSearchRequestId && mobileSearchRequestedCriteria == criteria
+            ) {
                 if (page == 1) {
                     // آفلاین/خطا: از کش محلی استفاده می‌شود (فیلتر محلی در UI می‌ماند)
                     mobileSearchError = errorMessage(e)
                     mobileSearchFromCache = true
-                    mobileSearchQuery = query
+                    mobileSearchCriteria = criteria
+                    mobileSearchQuery = criteria.query
+                    mobileSearchReady = true
                     serverProducts = emptyList()
                     mobileSearchTotal = 0
                     mobileSearchTotalPages = 1
                     mobileSearchPage = 1
                 } else {
-                    // صفحهٔ بعدی ناموفق: ردیف‌های فعلی حفظ می‌شوند و پیام خطا کنارشان می‌آید
                     mobileSearchError = errorMessage(e)
                 }
             }
         } finally {
-            if (repository.accountKeySnapshot == expectedAccountKey) {
+            if (repository.accountKeySnapshot == expectedAccountKey &&
+                requestId == mobileSearchRequestId
+            ) {
                 if (page == 1) mobileSearchLoading = false else mobileSearchLoadingMore = false
             }
         }
@@ -2602,7 +2930,11 @@ class AppState(private val scope: CoroutineScope, initialDarkTheme: Boolean = fa
     private fun resetMobileSearchState() {
         mobileSearchJob?.cancel()
         mobileSearchJob = null
+        mobileSearchRequestedCriteria = null
+        mobileSearchRequestId++
         mobileSearchQuery = ""
+        mobileSearchCriteria = MobileProductSearchCriteria()
+        mobileSearchReady = false
         serverProducts = emptyList()
         mobileSearchLoading = false
         mobileSearchLoadingMore = false
@@ -2815,6 +3147,7 @@ class AppState(private val scope: CoroutineScope, initialDarkTheme: Boolean = fa
             return
         }
         authError = null
+        inventorySummarySettled = false
         authState = AuthState.LOGGING_IN
         scope.launch {
             try {
@@ -2990,7 +3323,7 @@ class AppState(private val scope: CoroutineScope, initialDarkTheme: Boolean = fa
         categories.clear()
         categories.addAll(DemoData.categories)
         shelves.clear()
-        shelves.addAll(DemoData.shelves)
+        shelves.addAll(LocationOrder.sortFlat(DemoData.shelves))
         customers.clear()
         customers.addAll(DemoData.customers)
         brands.clear()
@@ -3001,12 +3334,13 @@ class AppState(private val scope: CoroutineScope, initialDarkTheme: Boolean = fa
         invoicePublicLinks.clear()
         invoicePublicLinkLoadingIds.clear()
         inventorySummary = null
+        inventorySummarySettled = fastDemo
         selectedInvoice = null
         invoiceReturnSubmitting = false
         invoiceDetailLoading = false
         invoicesLoading = false
-        invoiceSaleItems = emptyList()
-        invoiceOptionsLoaded = false
+        invoiceSaleItems = if (fastDemo) DemoData.products.filter { it.stock > 0 } else emptyList()
+        invoiceOptionsLoaded = fastDemo
         invoiceOptionsLoading = false
         storeAddress = ""
         storePhone = ""
@@ -3026,16 +3360,16 @@ class AppState(private val scope: CoroutineScope, initialDarkTheme: Boolean = fa
         resetMobileSearchState()
         isRefreshing = false
         clearVoiceOrder()
-        categoriesFromServer = false
-        shelvesFromServer = false
-        customersFromServer = false
+        categoriesFromServer = fastDemo
+        shelvesFromServer = fastDemo
+        customersFromServer = fastDemo
         shelvesRefreshing = false
         shelvesError = null
         shelvesReport = null
         dismissedDraftIds.clear()
-        activeSheet = null
+        closeSheet()
         tab = AppTab.PRODUCTS
-        dataLoaded = false
+        dataLoaded = fastDemo
         products = DemoData.products
         startNewInvoice()
     }
@@ -3068,6 +3402,7 @@ class AppState(private val scope: CoroutineScope, initialDarkTheme: Boolean = fa
     }
 
     private fun startRealtimePolling() {
+        if (fastDemo) return
         if (pollingJob?.isActive == true) return
         pollingJob = scope.launch {
             while (isActive) {
@@ -3090,6 +3425,7 @@ class AppState(private val scope: CoroutineScope, initialDarkTheme: Boolean = fa
     }
 
     private fun observeLocalData() {
+        if (fastDemo) return
         val repository = repositoryOrNull ?: return
         val expectedAccountKey = repository.accountKeySnapshot?.takeIf { it.isNotBlank() } ?: return
         if (localDataObservationAccountKey == expectedAccountKey &&
@@ -3152,15 +3488,17 @@ class AppState(private val scope: CoroutineScope, initialDarkTheme: Boolean = fa
                 if (list.isNotEmpty()) {
                     shelves.clear()
                     shelves.addAll(
-                        list.map {
-                            Shelf(
-                                code = it.code.ifBlank { it.name },
-                                name = it.name,
-                                id = it.id,
-                                parentId = it.parentId,
-                                type = it.type
-                            )
-                        }
+                        LocationOrder.sortFlat(
+                            list.map {
+                                Shelf(
+                                    code = it.code,
+                                    name = it.name,
+                                    id = it.id,
+                                    parentId = it.parentId,
+                                    type = it.type
+                                )
+                            }
+                        )
                     )
                     // فقط مکان‌های نوع «قفسه» با شناسهٔ سرور مقصد انتقال‌اند
                     shelvesFromServer = ShelfTargets.hasSelectableShelves(shelves)
@@ -3431,6 +3769,19 @@ class AppState(private val scope: CoroutineScope, initialDarkTheme: Boolean = fa
         else -> "ارتباط با سرور برقرار نشد؛ اتصال اینترنت را بررسی کنید."
     }
 
+    private fun referenceError(e: Exception, fallback: String): String = when (e) {
+        is java.io.IOException -> ReferenceCreateRules.OFFLINE_MESSAGE
+        is ApiException -> when (e.statusCode) {
+            401 -> {
+                handleUnauthorized()
+                "نشست منقضی شده؛ دوباره وارد شوید."
+            }
+            400, 403, 409 -> e.serverMessage().ifBlank { errorMessage(e) }
+            else -> errorMessage(e)
+        }
+        else -> e.message?.takeIf { it.isNotBlank() } ?: fallback
+    }
+
     private fun errorMessage(e: Exception): String = when (e) {
         is ApiException -> when (e.statusCode) {
             401 -> "نشست منقضی شده؛ دوباره وارد شوید."
@@ -3502,6 +3853,12 @@ class AppState(private val scope: CoroutineScope, initialDarkTheme: Boolean = fa
      * کِرسور تنها پس از اعمال موفق تغییرات جلو می‌رود.
      */
     fun refreshProducts(silent: Boolean = false) {
+        if (fastDemo) {
+            inventorySummarySettled = true
+            dataLoaded = true
+            if (!silent) showToast("نمای سریع: دادهٔ نمونهٔ آفلاین آماده است.")
+            return
+        }
         if (isRefreshing) return
         val repository = repositoryOrNull
         if (repository == null) {
@@ -3509,24 +3866,30 @@ class AppState(private val scope: CoroutineScope, initialDarkTheme: Boolean = fa
                 isRefreshing = true
                 delay(650)
                 isRefreshing = false
+                inventorySummarySettled = true
                 dataLoaded = true
                 if (!silent) showToast("فهرست به‌روز شد (دادهٔ نمونه).")
             }
             return
         }
         val expectedAccountKey = repository.accountKeySnapshot
+        inventorySummarySettled = false
         scope.launch {
             if (repository.accountKeySnapshot != expectedAccountKey) return@launch
             isRefreshing = true
             try {
                 repository.syncForUi(expectedAccountKey) { summary ->
                     summary?.let { inventorySummary = it }
+                    inventorySummarySettled = true
                     dataLoaded = true
                     if (!silent) showToast("موجودی و قیمت‌ها از سرور به‌روزرسانی شد.")
                 }
                 if (authState == AuthState.LOGGED_IN && repository.isLoggedIn()) observeLocalData()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 if (repository.accountKeySnapshot == expectedAccountKey) {
+                    inventorySummarySettled = true
                     when {
                         e is AccountSwitchBlockedException -> {
                             stopRealtimePolling()
@@ -3555,6 +3918,13 @@ class AppState(private val scope: CoroutineScope, initialDarkTheme: Boolean = fa
     private fun enqueue(type: String, title: String, onApplied: () -> Unit) {
         val operationId = nextOperationId(type)
         operations.add(0, OperationLog(operationId, type, title, SyncStatus.PENDING))
+        if (fastDemo) {
+            // در نمای سریع هیچ delay شبیه‌سازی‌شده‌ای وجود ندارد؛ نتیجهٔ
+            // محلی بلافاصله اعمال می‌شود و عملیات در صف قابل مشاهده می‌ماند.
+            updateOperation(operationId, SyncStatus.APPLIED)
+            onApplied()
+            return
+        }
         scope.launch {
             // TODO(فاز بعد): این بخش با WorkManager و POST /api/v1/sync/operations جایگزین می‌شود.
             // operationId در تمام تلاش‌ها ثابت می‌ماند تا ارسال مجدد duplicate نسازد.
